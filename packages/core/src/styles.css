@@ -248,9 +248,28 @@
   border-inline-start: var(--mdw-blockquote-border-width, 3px) solid var(--mdw-color-border, #d1d5db);
 }
 
-.mdw-host .ProseMirror ul,
-.mdw-host .ProseMirror ol {
+/* Prose lists declare their own markers explicitly so host resets (such as Tailwind
+   Preflight's `ol, ul { list-style: none }`) cannot strip bullets or numbers, while
+   excluding `.mdw-atom` subtrees (e.g. TOC or custom component widgets). */
+.mdw-host .ProseMirror :is(ul, ol):where(:not(.mdw-atom *)) {
   padding-inline-start: var(--mdw-list-indent, 1.5rem);
+  list-style-position: outside;
+}
+
+.mdw-host .ProseMirror ul:where(:not(.mdw-atom *)) {
+  list-style-type: disc;
+}
+
+.mdw-host .ProseMirror :where(ul, ol) ul:where(:not(.mdw-atom *)) {
+  list-style-type: circle;
+}
+
+.mdw-host .ProseMirror :where(ul, ol) :where(ul, ol) ul:where(:not(.mdw-atom *)) {
+  list-style-type: square;
+}
+
+.mdw-host .ProseMirror ol:where(:not(.mdw-atom *)) {
+  list-style-type: decimal;
 }
 
 .mdw-host .ProseMirror li + li {

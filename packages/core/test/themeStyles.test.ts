@@ -114,4 +114,16 @@ describe("public theme styles", () => {
     expect(copyScript).toContain('resolve(packageRoot, "dist/themes.css")');
     expect(copyScript).toContain("writeFile(themesOutputPath, themes)");
   });
+
+  it("declares prose list markers resilient to host CSS resets without leaking into atom widgets", () => {
+    expect(coreStyles).toContain(".mdw-host .ProseMirror :is(ul, ol):where(:not(.mdw-atom *))");
+    expect(coreStyles).toContain("list-style-position: outside;");
+    expect(coreStyles).toContain(".mdw-host .ProseMirror ul:where(:not(.mdw-atom *))");
+    expect(coreStyles).toContain("list-style-type: disc;");
+    expect(coreStyles).toContain("list-style-type: circle;");
+    expect(coreStyles).toContain("list-style-type: square;");
+    expect(coreStyles).toContain(".mdw-host .ProseMirror ol:where(:not(.mdw-atom *))");
+    expect(coreStyles).toContain("list-style-type: decimal;");
+    expect(coreStyles).toContain('.mdw-host .ProseMirror li[data-task="true"]');
+  });
 });
