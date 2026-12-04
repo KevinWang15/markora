@@ -104,4 +104,50 @@ describe("shared editor host ownership", () => {
     const remounted = track(createMinimalEditor({ element: host, markdown: "recovered" }));
     expect(remounted.getMarkdown()).toBe("recovered");
   });
+
+  it("sets data-mdw-host and restores mdw-host when a framework overwrites host.className", async () => {
+    for (const factory of [createRootEditor, createMinimalEditor]) {
+      const host = createHost();
+      host.className = "caller-base";
+      const editor = track(factory({ element: host, markdown: "hello" }));
+
+      expect(host.hasAttribute("data-mdw-host")).toBe(true);
+      expect(host.classList.contains("mdw-host")).toBe(true);
+      expect(host.classList.contains("caller-base")).toBe(true);
+
+      // Simulate React/Vue/Solid toggling a dynamic className on the mount host.
+      host.className = "caller-base hidden";
+      expect(host.hasAttribute("data-mdw-host")).toBe(true);
+      await Promise.resolve();
+      expect(host.classList.contains("mdw-host")).toBe(true);
+      expect(host.classList.contains("caller-base")).toBe(true);
+      expect(host.classList.contains("hidden")).toBe(true);
+
+      host.className = "caller-base";
+      expect(host.hasAttribute("data-mdw-host")).toBe(true);
+      await Promise.resolve();
+      expect(host.classList.contains("mdw-host")).toBe(true);
+      expect(host.classList.contains("caller-base")).toBe(true);
+
+      editor.destroy();
+      expect(host.hasAttribute("data-mdw-host")).toBe(false);
+      expect(host.classList.contains("mdw-host")).toBe(false);
+      expect(host.className).toBe("caller-base");
+
+      // Observer is disconnected on destroy: subsequent className writes stay untouched.
+      host.className = "after-destroy";
+      await Promise.resolve();
+      expect(host.classList.contains("mdw-host")).toBe(false);
+      expect(host.className).toBe("after-destroy");
+    }
+  });
+
+  it("preserves a pre-existing data-mdw-host attribute across mount and destroy", () => {
+    const host = createHost();
+    host.setAttribute("data-mdw-host", "custom");
+    const editor = track(createRootEditor({ element: host, markdown: "hello" }));
+    expect(host.hasAttribute("data-mdw-host")).toBe(true);
+    editor.destroy();
+    expect(host.getAttribute("data-mdw-host")).toBe("custom");
+  });
 });
