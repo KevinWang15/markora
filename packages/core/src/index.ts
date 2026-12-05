@@ -2,6 +2,7 @@ export type { MarkdownEditorClipboard, MarkdownEditorClipboardContent, MarkdownE
 export { createEditor } from "./createEditor";
 export { defaultMarkdownEditorMessages } from "./editorMessages";
 export type {
+  MarkdownEditorAssetUploadMessageContext,
   MarkdownEditorCodeBlockLanguageMessageContext,
   MarkdownEditorMessageOverrides,
   MarkdownEditorMessages,

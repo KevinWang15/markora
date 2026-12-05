@@ -704,4 +704,131 @@ describe('asset upload integration policy and lifecycle', () => {
       },
     });
   });
+
+  it('supports programmatic editor.assets.upload() for images and arbitrary attachments including empty MIME types', async () => {
+    const requests: MarkdownEditorAssetUploadRequest[] = [];
+    const editor = track(createRootEditor({
+      element: createHost(),
+      markdown: 'Hello ',
+      resources: {
+        assets: {
+          allowedMimeTypes: ['*/*'],
+          upload(request) {
+            requests.push(request);
+            return request.file.type.startsWith('image/')
+              ? { kind: 'image', url: `/assets/${request.file.name}` }
+              : { kind: 'link', label: request.file.name, url: `/assets/${request.file.name}` };
+          },
+        },
+      },
+    }));
+    const events = subscribeToAssets(editor);
+    editor.focus('end');
+
+    const img = createFile('diagram.png', 'image/png', 'png');
+    // Browsers often report an empty MIME type for .yaml / .md / .log files.
+    const spec = createFile('config.yaml', '', 'key: value');
+    const started = editor.assets.upload([img, spec]);
+
+    expect(Object.isFrozen(started)).toBe(true);
+    expect(started).toHaveLength(2);
+    expect(started.every((item) => item.source === 'upload' && item.status === 'uploading')).toBe(true);
+
+    await flushMicrotasks();
+
+    expect(requests.map((r) => [r.source, r.file.name])).toEqual([
+      ['upload', 'diagram.png'],
+      ['upload', 'config.yaml'],
+    ]);
+    expect(events.map(({ reason }) => reason)).toEqual(['started', 'started', 'completed', 'completed']);
+    expect(editor.getMarkdown()).toContain('![diagram.png](/assets/diagram.png)');
+    expect(editor.getMarkdown()).toContain('[config.yaml](/assets/config.yaml)');
+  });
+
+  it('validates editor.assets.upload() inputs and returns empty when assets are unconfigured', () => {
+    const unconfigured = track(createRootEditor({
+      element: createHost(),
+      markdown: '',
+    }));
+    expect(unconfigured.assets.upload([createFile('a.png')])).toEqual([]);
+    expect(() => unconfigured.assets.upload(null as never)).toThrow(TypeError);
+    expect(() => unconfigured.assets.upload(['not-a-file' as never])).toThrow(TypeError);
+  });
+
+  it('renders inline upload placeholders across progress, failure, retry, and completion without mutating the document', async () => {
+    const attempts: Array<Deferred<MarkdownEditorAssetUploadResult>> = [];
+    const requests: MarkdownEditorAssetUploadRequest[] = [];
+    const host = createHost();
+    const editor = track(createRootEditor({
+      element: host,
+      markdown: 'Body',
+      messages: {
+        assetUploadingLabel: ({ fileName, progress }) => (
+          progress === null ? `Saving ${fileName}` : `Saving ${fileName} ${Math.round(progress * 100)}%`
+        ),
+        assetUploadFailedLabel: ({ fileName }) => `Failed ${fileName}`,
+      },
+      resources: {
+        assets: {
+          allowedMimeTypes: ['*/*'],
+          upload(request) {
+            requests.push(request);
+            const attempt = deferred<MarkdownEditorAssetUploadResult>();
+            attempts.push(attempt);
+            return attempt.promise;
+          },
+        },
+      },
+    }));
+
+    const [started] = editor.assets.upload([createFile('notes.pdf', 'application/pdf')]);
+    const placeholder = () => host.querySelector<HTMLElement>('.mdw-upload-placeholder');
+
+    expect(placeholder()?.dataset.mdwUploadId).toBe(started.id);
+    expect(placeholder()?.dataset.mdwUploadStatus).toBe('uploading');
+    expect(placeholder()?.textContent).toBe('Saving notes.pdf');
+    expect(editor.getMarkdown()).toBe('Body');
+
+    requests[0].reportProgress(0.5);
+    expect(placeholder()?.textContent).toBe('Saving notes.pdf 50%');
+    expect(editor.getMarkdown()).toBe('Body');
+
+    attempts[0].reject(new Error('network error'));
+    await flushMicrotasks();
+    expect(placeholder()?.dataset.mdwUploadStatus).toBe('failed');
+    expect(placeholder()?.querySelector('.mdw-upload-label')?.textContent).toBe('Failed notes.pdf');
+
+    expect(editor.assets.retry(started.id)).toBe(true);
+    expect(placeholder()?.dataset.mdwUploadStatus).toBe('uploading');
+    expect(placeholder()?.textContent).toBe('Saving notes.pdf');
+
+    attempts[1].resolve({ kind: 'link', label: 'notes.pdf', url: '/files/notes.pdf' });
+    await flushMicrotasks();
+    expect(placeholder()).toBeNull();
+    expect(editor.getMarkdown()).toContain('[notes.pdf](/files/notes.pdf)');
+  });
+
+  it('sets data-mdw-file-drag while dragging files over an upload-enabled editor and clears it on leave or drop', () => {
+    const editor = track(createRootEditor({
+      element: createHost(),
+      markdown: '',
+      resources: {
+        assets: {
+          upload: () => ({ kind: 'image', url: '/uploads/x.png' }),
+        },
+      },
+    }));
+    const dragover = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragover, 'dataTransfer', {
+      configurable: true,
+      value: { dropEffect: 'none', files: [createFile('a.png')], items: [], types: ['Files'] },
+    });
+    editor.view.dom.dispatchEvent(dragover);
+    expect(editor.view.dom.dataset.mdwFileDrag).toBe('true');
+
+    const dragleave = new Event('dragleave', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragleave, 'relatedTarget', { configurable: true, value: document.body });
+    editor.view.dom.dispatchEvent(dragleave);
+    expect(editor.view.dom.dataset.mdwFileDrag).toBeUndefined();
+  });
 });

@@ -3,6 +3,7 @@ export { createEditor } from "./minimalEditor";
 export { ManagedBlockCursor } from "./managedBlockCursor";
 export { defaultMarkdownEditorMessages } from "./editorMessages";
 export type {
+  MarkdownEditorAssetUploadMessageContext,
   MarkdownEditorCodeBlockLanguageMessageContext,
   MarkdownEditorMessageOverrides,
   MarkdownEditorMessages,

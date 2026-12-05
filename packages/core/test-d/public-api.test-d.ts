@@ -28,6 +28,7 @@ import {
   type MarkdownEditorMarkdownUpdateOptions,
   type MarkdownEditorMessageOverrides,
   type MarkdownEditorMessages,
+  type MarkdownEditorAssetUploadMessageContext,
   type MarkdownEditorAssetUploadRequest,
   type MarkdownEditorAssetUploadResult,
   type MarkdownEditorSelectionSnapshot,
@@ -67,6 +68,8 @@ const typing: MarkdownEditorTypingOptions = {
 };
 const defaultMessages: MarkdownEditorMessages = defaultMarkdownEditorMessages;
 const messages: MarkdownEditorMessageOverrides = {
+  assetUploadFailedLabel: ({ fileName }: MarkdownEditorAssetUploadMessageContext) => `Failed ${fileName}`,
+  assetUploadingLabel: ({ fileName, progress }: MarkdownEditorAssetUploadMessageContext) => `${fileName}:${progress ?? ''}`,
   codeBlockPlainTextLabel: "texto sin formato",
   codeBlockEditLanguageLabel: ({ language, languageLabel }) => `${language}:${languageLabel}`,
   opaqueKindLabels: { frontmatter: "Cabecera" },
@@ -223,6 +226,8 @@ const unsubscribeAsset = editor.subscribe("asset", (event) => {
 const uploads = editor.assets.getUploads();
 editor.assets.cancel(uploads[0]?.id ?? "missing");
 editor.assets.retry(uploads[0]?.id ?? "missing");
+const uploaded = editor.assets.upload([] as File[]);
+void uploaded[0]?.source;
 const eventMap: MarkdownEditorEventMap = null as never;
 unsubscribeUpdate();
 unsubscribeSelection();

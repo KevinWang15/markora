@@ -1,6 +1,6 @@
 import { Fragment, type Node as ProseMirrorNode, type Schema } from "prosemirror-model";
 import { Plugin, PluginKey, type Transaction } from "prosemirror-state";
-import type { EditorView } from "prosemirror-view";
+import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import {
   getTransferData,
   getTransferredFiles,
@@ -39,7 +39,8 @@ type UploadAnchorState = ReadonlyMap<string, UploadAnchor>;
 type UploadAnchorMeta =
   | Readonly<{ anchors: readonly UploadAnchor[]; type: "add" }>
   | Readonly<{ ids: readonly string[]; type: "complete" }>
-  | Readonly<{ id: string; type: "remove" }>;
+  | Readonly<{ id: string; type: "remove" }>
+  | Readonly<{ type: "refresh" }>;
 
 type NormalizedUploadResult = Readonly<{
   alt: string | null;
@@ -76,7 +77,10 @@ export type CreateAssetUploadControllerOptions = {
   ) => void;
   getView: () => EditorView | null;
   isActive: () => boolean;
-  messages?: Pick<MarkdownEditorMessages, "uploadedFileLabel">;
+  messages?: Pick<
+    MarkdownEditorMessages,
+    "assetUploadFailedLabel" | "assetUploadingLabel" | "uploadedFileLabel"
+  >;
   ownerWindow: Window & typeof globalThis;
   reportUnhandled: (error: unknown) => void;
   resources: NormalizedMarkdownEditorResources;
@@ -233,6 +237,38 @@ function createRejectedSnapshot(
   });
 }
 
+function isFileLike(value: unknown, ownerWindow: Window & typeof globalThis): value is File {
+  return (typeof ownerWindow.File === "function" && value instanceof ownerWindow.File)
+    || (typeof File === "function" && value instanceof File);
+}
+
+function normalizeInputFiles(
+  files: Iterable<File> | ArrayLike<File>,
+  ownerWindow: Window & typeof globalThis,
+): File[] {
+  if (files == null || typeof files !== "object") {
+    throw new TypeError("Asset upload files must be an iterable or array-like list of File objects.");
+  }
+
+  const list = Symbol.iterator in files
+    ? Array.from(files as Iterable<unknown>)
+    : typeof (files as ArrayLike<unknown>).length === "number"
+      ? Array.from(files as ArrayLike<unknown>)
+      : null;
+
+  if (!list) {
+    throw new TypeError("Asset upload files must be an iterable or array-like list of File objects.");
+  }
+
+  for (const item of list) {
+    if (!isFileLike(item, ownerWindow)) {
+      throw new TypeError("Every entry passed to editor.assets.upload() must be a File.");
+    }
+  }
+
+  return list as File[];
+}
+
 function setDropEffect(event: Event, effect: "copy" | "none") {
   const transfer = getTransferData(event);
   try {
@@ -288,7 +324,29 @@ export function createAssetUploadController(
     if (meta.type === "add") {
       return meta.anchors.every((anchor) => Boolean(getAnchor(anchor.id)));
     }
+    if (meta.type === "refresh") {
+      return true;
+    }
     return meta.type === "remove" ? !getAnchor(meta.id) : meta.ids.every((id) => !getAnchor(id));
+  };
+
+  const refreshDecorations = () => {
+    const view = getView();
+    if (!view || view.isDestroyed || !isActive()) {
+      return;
+    }
+    dispatchMeta({ type: "refresh" });
+  };
+
+  const setDraggingFiles = (view: EditorView | null, active: boolean) => {
+    if (!view || view.isDestroyed) {
+      return;
+    }
+    if (active) {
+      view.dom.dataset.mdwFileDrag = "true";
+    } else {
+      delete view.dom.dataset.mdwFileDrag;
+    }
   };
 
   const failTask = (
@@ -315,6 +373,7 @@ export function createAssetUploadController(
 
     task.transitioning = false;
     emit("failed", snapshotTask(task));
+    refreshDecorations();
   };
 
   const createInsertionNode = (
@@ -537,6 +596,9 @@ export function createAssetUploadController(
     task.result = null;
     task.status = "uploading";
     emit(reason, snapshotTask(task));
+    if (reason === "retried") {
+      refreshDecorations();
+    }
 
     if (
       !tasks.has(task.id)
@@ -562,6 +624,7 @@ export function createAssetUploadController(
 
         task.progress = progress;
         emit("progress", snapshotTask(task));
+        refreshDecorations();
       },
       signal: controller.signal,
       source: task.source,
@@ -637,9 +700,111 @@ export function createAssetUploadController(
     source: MarkdownEditorAssetTransferKind,
     code: MarkdownEditorAssetUploadErrorCode,
     message: string,
-  ) => {
+  ): MarkdownEditorAssetUploadSnapshot => {
     const id = `asset-${nextUploadId++}`;
-    emit("rejected", createRejectedSnapshot(id, file, source, makeError(code, message)));
+    const snapshot = createRejectedSnapshot(id, file, source, makeError(code, message));
+    emit("rejected", snapshot);
+    return snapshot;
+  };
+
+  const enqueueFiles = (
+    view: EditorView,
+    files: readonly File[],
+    source: MarkdownEditorAssetTransferKind,
+    from: number,
+    to: number,
+  ): { accepted: boolean; snapshots: readonly MarkdownEditorAssetUploadSnapshot[] } => {
+    if (!uploadOptions || files.length === 0) {
+      return { accepted: false, snapshots: Object.freeze([]) };
+    }
+
+    if (!isActive() || !view.editable || view.composing) {
+      const snapshots = files.map((file) =>
+        rejectFile(file, source, "insertion-blocked", "Files cannot be uploaded in the editor's current state."));
+      return { accepted: false, snapshots: Object.freeze(snapshots) };
+    }
+
+    if (files.length > uploadOptions.maxFiles) {
+      const snapshots = files.map((file) => rejectFile(
+        file,
+        source,
+        "too-many-files",
+        `A transfer may contain at most ${uploadOptions.maxFiles} files.`,
+      ));
+      return { accepted: false, snapshots: Object.freeze(snapshots) };
+    }
+
+    const validEntries: Array<{ file: File; slotIndex: number }> = [];
+    const results: Array<MarkdownEditorAssetUploadSnapshot | undefined> = new Array(files.length);
+
+    for (let slotIndex = 0; slotIndex < files.length; slotIndex += 1) {
+      const file = files[slotIndex];
+      if (!assetMimeTypeIsAllowed(file.type, uploadOptions.allowedMimeTypes)) {
+        results[slotIndex] = rejectFile(
+          file,
+          source,
+          "unsupported-file-type",
+          `${file.type || "The empty MIME type"} is not accepted for asset upload.`,
+        );
+      } else if (file.size > uploadOptions.maxFileBytes) {
+        results[slotIndex] = rejectFile(
+          file,
+          source,
+          "file-too-large",
+          `Asset files may contain at most ${uploadOptions.maxFileBytes} bytes.`,
+        );
+      } else {
+        validEntries.push({ file, slotIndex });
+      }
+    }
+
+    if (validEntries.length === 0) {
+      return { accepted: false, snapshots: Object.freeze(results as MarkdownEditorAssetUploadSnapshot[]) };
+    }
+
+    const batchId = `asset-batch-${nextBatchId++}`;
+    const anchors: UploadAnchor[] = validEntries.map(({ file, slotIndex }, index) => {
+      const id = `asset-${nextUploadId++}`;
+      const task: UploadTask = {
+        attempt: 0,
+        batchId,
+        controller: null,
+        error: undefined,
+        file,
+        id,
+        index,
+        progress: null,
+        result: null,
+        source,
+        status: "uploading",
+        transitioning: false,
+      };
+      tasks.set(id, task);
+      results[slotIndex] = snapshotTask(task);
+      return Object.freeze({ batchId, from, id, index, to });
+    });
+
+    if (!dispatchMeta({ anchors, type: "add" })) {
+      for (const anchor of anchors) {
+        const task = tasks.get(anchor.id);
+        if (task) {
+          failTask(task, "insertion-blocked", "The editor could not retain an insertion anchor for this upload.");
+          const entry = validEntries[anchor.index];
+          if (entry) {
+            results[entry.slotIndex] = snapshotTask(task);
+          }
+        }
+      }
+      return { accepted: false, snapshots: Object.freeze(results as MarkdownEditorAssetUploadSnapshot[]) };
+    }
+
+    for (const anchor of anchors) {
+      const task = tasks.get(anchor.id);
+      if (task) {
+        startAttempt(task, "started");
+      }
+    }
+    return { accepted: true, snapshots: Object.freeze(results as MarkdownEditorAssetUploadSnapshot[]) };
   };
 
   const handleTransfer = (
@@ -647,6 +812,7 @@ export function createAssetUploadController(
     event: ClipboardEvent | DragEvent,
     source: MarkdownEditorAssetTransferKind,
   ) => {
+    setDraggingFiles(view, false);
     const transfer = getTransferData(event);
     if (!hasTransferredFiles(transfer)) {
       return false;
@@ -664,51 +830,6 @@ export function createAssetUploadController(
       return true;
     }
 
-    if (!isActive() || !view.editable || view.composing) {
-      for (const file of files) {
-        rejectFile(file, source, "insertion-blocked", "Files cannot be uploaded in the editor's current state.");
-      }
-      return true;
-    }
-
-    if (files.length > uploadOptions.maxFiles) {
-      for (const file of files) {
-        rejectFile(
-          file,
-          source,
-          "too-many-files",
-          `A transfer may contain at most ${uploadOptions.maxFiles} files.`,
-        );
-      }
-      return true;
-    }
-
-    const validFiles: File[] = [];
-    for (const file of files) {
-      if (!assetMimeTypeIsAllowed(file.type, uploadOptions.allowedMimeTypes)) {
-        rejectFile(
-          file,
-          source,
-          "unsupported-file-type",
-          `${file.type || "The empty MIME type"} is not accepted for asset upload.`,
-        );
-      } else if (file.size > uploadOptions.maxFileBytes) {
-        rejectFile(
-          file,
-          source,
-          "file-too-large",
-          `Asset files may contain at most ${uploadOptions.maxFileBytes} bytes.`,
-        );
-      } else {
-        validFiles.push(file);
-      }
-    }
-
-    if (validFiles.length === 0) {
-      return true;
-    }
-
-    const batchId = `asset-batch-${nextBatchId++}`;
     let from = view.state.selection.from;
     let to = view.state.selection.to;
 
@@ -724,63 +845,104 @@ export function createAssetUploadController(
       }
     }
 
-    const anchors: UploadAnchor[] = validFiles.map((file, index) => {
-      const id = `asset-${nextUploadId++}`;
-      const task: UploadTask = {
-        attempt: 0,
-        batchId,
-        controller: null,
-        error: undefined,
-        file,
-        id,
-        index,
-        progress: null,
-        result: null,
-        source,
-        status: "uploading",
-        transitioning: false,
-      };
-      tasks.set(id, task);
-      return Object.freeze({ batchId, from, id, index, to });
-    });
-
-    if (!dispatchMeta({ anchors, type: "add" })) {
-      for (const anchor of anchors) {
-        const task = tasks.get(anchor.id);
-        if (task) {
-          failTask(task, "insertion-blocked", "The editor could not retain an insertion anchor for this upload.");
-        }
-      }
-      return true;
-    }
-
-    setDropEffect(event, "copy");
-    for (const anchor of anchors) {
-      const task = tasks.get(anchor.id);
-      if (task) {
-        startAttempt(task, "started");
-      }
+    const { accepted } = enqueueFiles(view, files, source, from, to);
+    if (accepted) {
+      setDropEffect(event, "copy");
     }
     return true;
+  };
+
+  const buildUploadDecorations = (state: Parameters<NonNullable<Plugin["props"]["decorations"]>>[0]) => {
+    const anchors = uploadAnchorKey.getState(state);
+    if (!anchors || anchors.size === 0) {
+      return DecorationSet.empty;
+    }
+
+    const widgets: Decoration[] = [];
+    for (const anchor of anchors.values()) {
+      const task = tasks.get(anchor.id);
+      if (!task) {
+        continue;
+      }
+      const status = task.status === "failed" ? "failed" : "uploading";
+      const fileName = task.file.name.trim() || messages.uploadedFileLabel;
+      const progress = status === "uploading" ? task.progress : null;
+      const labelText = status === "failed"
+        ? messages.assetUploadFailedLabel(Object.freeze({ fileName, progress: null }))
+        : messages.assetUploadingLabel(Object.freeze({ fileName, progress }));
+      const key = `${task.id}:${status}:${progress ?? ""}:${labelText}`;
+
+      widgets.push(
+        Decoration.widget(
+          anchor.to,
+          (editorView) => {
+            const doc = editorView.dom.ownerDocument;
+            const chip = doc.createElement("span");
+            chip.className = "mdw-upload-placeholder";
+            chip.contentEditable = "false";
+            chip.dataset.mdwUploadId = task.id;
+            chip.dataset.mdwUploadStatus = status;
+            chip.setAttribute("role", "status");
+
+            if (status === "uploading") {
+              const spinner = doc.createElement("span");
+              spinner.className = "mdw-upload-spinner";
+              spinner.setAttribute("aria-hidden", "true");
+              chip.append(spinner);
+            } else {
+              const icon = doc.createElement("span");
+              icon.className = "mdw-upload-error-icon";
+              icon.textContent = "⚠️";
+              icon.setAttribute("aria-hidden", "true");
+              chip.append(icon);
+            }
+
+            const label = doc.createElement("span");
+            label.className = "mdw-upload-label";
+            label.textContent = labelText;
+            chip.append(label);
+            return chip;
+          },
+          { ignoreSelection: true, key, side: 1 },
+        ),
+      );
+    }
+
+    return widgets.length > 0 ? DecorationSet.create(state.doc, widgets) : DecorationSet.empty;
   };
 
   const plugin = new Plugin({
     key: uploadAnchorKey,
     state: createUploadAnchorStateSpec(),
+    view(editorView) {
+      return {
+        destroy() {
+          setDraggingFiles(editorView, false);
+        },
+      };
+    },
     props: {
+      decorations(state) {
+        return buildUploadDecorations(state);
+      },
       handleDOMEvents: {
-        dragover(_view, event) {
+        dragover(view, event) {
           if (!hasTransferredFiles(getTransferData(event))) {
             return false;
           }
 
           event.preventDefault();
-          const view = getView();
-          setDropEffect(
-            event,
-            uploadOptions && view?.editable && !view.composing && isActive() ? "copy" : "none",
-          );
+          const canAccept = Boolean(uploadOptions && view.editable && !view.composing && isActive());
+          setDraggingFiles(view, canAccept);
+          setDropEffect(event, canAccept ? "copy" : "none");
           return true;
+        },
+        dragleave(view, event) {
+          const related = (event as DragEvent).relatedTarget;
+          if (!related || !(related instanceof ownerWindow.Node) || !view.dom.contains(related)) {
+            setDraggingFiles(view, false);
+          }
+          return false;
         },
         drop(view, event) {
           return handleTransfer(view, event, "drop");
@@ -826,6 +988,16 @@ export function createAssetUploadController(
       }
 
       return startAttempt(task, "retried");
+    },
+    upload(files) {
+      assertActive("upload assets");
+      const normalizedFiles = normalizeInputFiles(files, ownerWindow);
+      const view = getView();
+      if (!uploadOptions || !view || view.isDestroyed || normalizedFiles.length === 0) {
+        return Object.freeze([]);
+      }
+      const { from, to } = view.state.selection;
+      return enqueueFiles(view, normalizedFiles, "upload", from, to).snapshots;
     },
   };
 

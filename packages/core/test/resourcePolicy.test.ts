@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assetMimeTypeIsAllowed,
   DEFAULT_IMAGE_DATA_MIME_TYPES,
   DEFAULT_IMAGE_PROTOCOLS,
   DEFAULT_LINK_PROTOCOLS,
@@ -183,5 +184,14 @@ describe('sanitizeStoredUrl policy', () => {
     expect(sanitizeStoredUrl('/path with spaces', policy)).toBeNull();
     expect(sanitizeStoredUrl('https://example.com/a b', policy)).toBeNull();
     expect(sanitizeStoredUrl('/path%20with%20spaces', policy)).toBe('/path%20with%20spaces');
+  });
+
+  it('allows empty browser MIME types only when wildcard */* is permitted', () => {
+    expect(assetMimeTypeIsAllowed('', ['*/*'])).toBe(true);
+    expect(assetMimeTypeIsAllowed('   ', ['*/*'])).toBe(true);
+    expect(assetMimeTypeIsAllowed('', ['image/*'])).toBe(false);
+    expect(assetMimeTypeIsAllowed('', ['image/png'])).toBe(false);
+    expect(assetMimeTypeIsAllowed('application/pdf', ['*/*'])).toBe(true);
+    expect(assetMimeTypeIsAllowed('image/png', ['image/*'])).toBe(true);
   });
 });

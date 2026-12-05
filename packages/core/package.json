@@ -1,6 +1,6 @@
 {
   "name": "markora",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "A headless, embeddable Markdown editor toolkit built with ProseMirror and CodeMirror.",
   "type": "module",
   "license": "MIT",

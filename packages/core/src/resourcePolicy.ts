@@ -331,6 +331,10 @@ export function assetMimeTypeIsAllowed(
   mimeType: string,
   allowedMimeTypes: readonly string[],
 ) {
+  if (allowedMimeTypes.includes("*/*")) {
+    return true;
+  }
+
   const normalized = mimeType.trim().toLowerCase();
   if (!normalized) {
     return false;
@@ -338,7 +342,6 @@ export function assetMimeTypeIsAllowed(
 
   const slash = normalized.indexOf("/");
   const wildcard = slash > 0 ? `${normalized.slice(0, slash)}/*` : "";
-  return allowedMimeTypes.includes("*/*")
-    || allowedMimeTypes.includes(normalized)
+  return allowedMimeTypes.includes(normalized)
     || Boolean(wildcard && allowedMimeTypes.includes(wildcard));
 }

@@ -469,6 +469,56 @@
 .mdw-host .mdw-image > .mdw-atom-content {
   display: contents;
 }
+
+.mdw-host .ProseMirror[data-mdw-file-drag="true"] {
+  outline: var(--mdw-upload-drag-outline-width, 2px) dashed var(--mdw-color-accent, rgba(59, 130, 246, 0.95));
+  outline-offset: var(--mdw-upload-drag-outline-offset, -2px);
+}
+
+.mdw-host .ProseMirror .mdw-upload-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mdw-upload-gap, 6px);
+  max-width: 100%;
+  padding-block: var(--mdw-upload-padding-block, 2px);
+  padding-inline: var(--mdw-upload-padding-inline, 8px);
+  margin-inline: var(--mdw-upload-margin-inline, 2px);
+  border: var(--mdw-border-width, 1px) dashed var(--mdw-color-border-strong, rgba(148, 163, 184, 0.35));
+  border-radius: var(--mdw-opaque-control-radius, 6px);
+  background: var(--mdw-image-status-background, rgba(148, 163, 184, 0.12));
+  color: var(--mdw-color-muted, inherit);
+  font-size: var(--mdw-image-status-font-size, 12px);
+  line-height: 1.4;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.mdw-host .ProseMirror .mdw-upload-placeholder[data-mdw-upload-status="failed"] {
+  border-color: var(--mdw-color-danger, rgba(220, 38, 38, 0.65));
+  color: var(--mdw-color-danger, inherit);
+}
+
+.mdw-host .ProseMirror .mdw-upload-spinner {
+  display: inline-block;
+  flex: none;
+  width: var(--mdw-upload-spinner-size, 12px);
+  height: var(--mdw-upload-spinner-size, 12px);
+  border: var(--mdw-image-spinner-border-width, 2px) solid var(--mdw-color-border-strong, rgba(148, 163, 184, 0.35));
+  border-block-start-color: var(--mdw-color-accent, rgba(59, 130, 246, 0.95));
+  border-radius: var(--mdw-radius-pill, 999px);
+  animation: var(--mdw-spinner-animation, mdw-image-spinner 900ms linear infinite);
+}
+
+.mdw-host .ProseMirror .mdw-upload-error-icon {
+  flex: none;
+  line-height: 1;
+}
+
+.mdw-host .ProseMirror .mdw-upload-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mdw-host .ProseMirror :not(pre) > code {
   padding-block: var(--mdw-inline-code-padding-block, 0.15em);
   padding-inline: var(--mdw-inline-code-padding-inline, 0.35em);
@@ -926,6 +976,7 @@
   .mdw-host .mdw-managed-block-cursor::before,
   .mdw-host .mdw-managed-block-cursor::after,
   .mdw-host .mdw-image-spinner,
+  .mdw-host .mdw-upload-spinner,
   .mdw-host .cm-cursorLayer {
     animation: none !important;
   }
@@ -940,6 +991,7 @@
 :where(.mdw-motion-reduce, [data-mdw-motion="reduce"]) .mdw-managed-block-cursor::before,
 :where(.mdw-motion-reduce, [data-mdw-motion="reduce"]) .mdw-managed-block-cursor::after,
 :where(.mdw-motion-reduce, [data-mdw-motion="reduce"]) .mdw-image-spinner,
+:where(.mdw-motion-reduce, [data-mdw-motion="reduce"]) .mdw-upload-spinner,
 :where(.mdw-motion-reduce, [data-mdw-motion="reduce"]) .cm-cursorLayer {
   animation: none !important;
 }

@@ -41,7 +41,7 @@ export type MarkdownEditorImageLoadResult = Readonly<{
   src: Blob | string;
 }>;
 
-export type MarkdownEditorAssetTransferKind = "drop" | "paste";
+export type MarkdownEditorAssetTransferKind = "drop" | "paste" | "upload";
 export type MarkdownEditorAssetInsertionKind = "image" | "link";
 
 export type MarkdownEditorAssetUploadResult =
@@ -136,6 +136,8 @@ export type MarkdownEditorAssets = {
   cancel: (id: string) => boolean;
   getUploads: () => readonly MarkdownEditorAssetUploadSnapshot[];
   retry: (id: string) => boolean;
+  /** Starts uploading host-selected files (e.g. from a file picker) at the current selection. */
+  upload: (files: Iterable<File> | ArrayLike<File>) => readonly MarkdownEditorAssetUploadSnapshot[];
 };
 
 export type MarkdownEditorResourceErrorPhase = "cleanup" | "load" | "open" | "resolve";

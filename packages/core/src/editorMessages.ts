@@ -1,5 +1,10 @@
 import type { OpaqueMarkdownKind } from "./opaqueMarkdown";
 
+export type MarkdownEditorAssetUploadMessageContext = Readonly<{
+  fileName: string;
+  progress: number | null;
+}>;
+
 export type MarkdownEditorCodeBlockLanguageMessageContext = Readonly<{
   /** The exact fence info stored on the code block, or an empty string. */
   language: string;
@@ -13,6 +18,8 @@ export type MarkdownEditorOpaqueMessageContext = Readonly<{
 }>;
 
 export type MarkdownEditorMessages = Readonly<{
+  assetUploadFailedLabel: (context: MarkdownEditorAssetUploadMessageContext) => string;
+  assetUploadingLabel: (context: MarkdownEditorAssetUploadMessageContext) => string;
   codeBlockEditorLabel: string;
   codeBlockPlainTextLabel: string;
   codeBlockEditLanguageLabel: (
@@ -52,6 +59,12 @@ const DEFAULT_OPAQUE_KIND_LABELS: Readonly<Record<OpaqueMarkdownKind, string>> =
 });
 
 export const defaultMarkdownEditorMessages: MarkdownEditorMessages = Object.freeze({
+  assetUploadFailedLabel: ({ fileName }) => `Upload failed: ${fileName}`,
+  assetUploadingLabel: ({ fileName, progress }) => (
+    progress === null
+      ? `Uploading ${fileName}…`
+      : `Uploading ${fileName} (${Math.round(progress * 100)}%)`
+  ),
   codeBlockEditorLabel: "Code block editor",
   codeBlockPlainTextLabel: "plain text",
   codeBlockEditLanguageLabel: ({ languageLabel }) => (
@@ -71,6 +84,8 @@ export const defaultMarkdownEditorMessages: MarkdownEditorMessages = Object.free
 });
 
 const MESSAGE_KEYS = Object.freeze([
+  "assetUploadFailedLabel",
+  "assetUploadingLabel",
   "codeBlockEditorLabel",
   "codeBlockPlainTextLabel",
   "codeBlockEditLanguageLabel",
@@ -101,6 +116,8 @@ const STRING_MESSAGE_KEYS = Object.freeze([
 ] as const);
 
 const FORMATTER_MESSAGE_KEYS = Object.freeze([
+  "assetUploadFailedLabel",
+  "assetUploadingLabel",
   "codeBlockEditLanguageLabel",
   "opaqueEditSourceLabel",
   "opaqueSourceLabel",
