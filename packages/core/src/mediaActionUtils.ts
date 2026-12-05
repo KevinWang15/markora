@@ -2,10 +2,9 @@ import type { Schema } from "prosemirror-model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { ActiveImageInfo, ImageEditorOverlay, LinkEditorOverlay } from "./uiTypes";
-import { storedLinkUrl } from "./linkView";
 import type { MarkdownEditorResourceErrorPhase } from "./resourceApi";
+import { handleResourceClick } from "./resourceInteractions";
 import {
-  resolveResourceUrl,
   sanitizeResourceUrl,
   type NormalizedMarkdownEditorResources,
 } from "./resourcePolicy";
@@ -266,106 +265,19 @@ export function createMediaActionHelpers(options: {
   }
 
   function maybeOpenImage(view: EditorView, event: MouseEvent) {
-    const context = getTargetContext(event.target);
-
-    if (!context) {
-      return false;
-    }
-
-    const { HTMLElementCtor, HTMLImageElementCtor, target, win } = context;
-    const wrapper = target.closest(".mdw-image");
-    const image = target.closest("img");
-    const src =
-      (wrapper instanceof HTMLElementCtor ? wrapper.dataset.src : null) ||
-      (image instanceof HTMLImageElementCtor ? image.getAttribute("src") : null);
-
-    if (!(event.metaKey || event.ctrlKey) || !src) {
-      return false;
-    }
-
-    event.preventDefault();
-    let safeSrc: string | null;
-    let phase: MarkdownEditorResourceErrorPhase = "resolve";
-    try {
-      const storedSrc = sanitizeResourceUrl(resources, "image", src);
-      safeSrc = storedSrc
-        ? resolveResourceUrl(resources, "image", "open", storedSrc)
-        : null;
-      if (safeSrc && !view.isDestroyed) {
-        phase = "open";
-        if (resources.openUrl) {
-          resources.openUrl(Object.freeze({
-            event,
-            kind: "image",
-            storedUrl: storedSrc!,
-            url: safeSrc,
-          }));
-        } else {
-          win.open(safeSrc, "_blank", "noopener,noreferrer");
-        }
-      }
-    } catch (error) {
-      onResourceError(error, phase);
-    }
-    return true;
+    return handleResourceClick(view, event, {
+      kindFilter: "image",
+      onError: onResourceError,
+      resources,
+    });
   }
 
   function maybeOpenLink(view: EditorView, event: MouseEvent) {
-    const context = getTargetContext(event.target);
-
-    if (!context) {
-      return false;
-    }
-
-    const { HTMLAnchorElementCtor, target, win } = context;
-    const anchor = target.closest("a");
-
-    if (!(anchor instanceof HTMLAnchorElementCtor)) {
-      return false;
-    }
-
-    const isModifierClick = event.metaKey || event.ctrlKey;
-
-    if (!isModifierClick) {
-      return false;
-    }
-
-    const href = storedLinkUrl(anchor);
-
-    if (!href) {
-      return false;
-    }
-
-    event.preventDefault();
-    let phase: MarkdownEditorResourceErrorPhase = "resolve";
-    try {
-      const storedHref = sanitizeResourceUrl(resources, "link", href);
-      const safeHref = storedHref
-        ? resolveResourceUrl(resources, "link", "open", storedHref)
-        : null;
-
-      if (safeHref && !view.isDestroyed) {
-        phase = "open";
-        if (resources.openUrl) {
-          resources.openUrl(Object.freeze({
-            event,
-            kind: "link",
-            storedUrl: storedHref!,
-            url: safeHref,
-          }));
-        } else {
-          win.open(safeHref, "_blank", "noopener,noreferrer");
-        }
-      }
-    } catch (error) {
-      onResourceError(error, phase);
-    }
-
-    if (!view.isDestroyed) {
-      view.focus();
-    }
-
-    return true;
+    return handleResourceClick(view, event, {
+      kindFilter: "link",
+      onError: onResourceError,
+      resources,
+    });
   }
 
   function maybeEditActiveLink(

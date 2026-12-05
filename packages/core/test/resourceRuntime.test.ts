@@ -352,6 +352,127 @@ describe.each(runtimes)("$name resource opening", ({ createEditor }) => {
     expect(event.defaultPrevented).toBe(true);
     expect(openUrl).not.toHaveBeenCalled();
   });
+
+  it("lets resources.onClick intercept plain clicks on images and links in read-only and editable modes", () => {
+    const openWindow = vi.spyOn(window, "open").mockImplementation(() => null);
+    const openUrl = vi.fn();
+    const onClick = vi.fn((request) => {
+      if (request.kind === "image" && !request.editable) {
+        return true;
+      }
+      if (request.kind === "link" && !request.editable) {
+        return true;
+      }
+      return false;
+    });
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: "![Architecture](/assets/arch.png \"System diagram\") and [Spec](/files/spec.pdf \"PDF\")",
+      resources: {
+        onClick,
+        openUrl,
+        resolveUrl: ({ url }) => `https://cdn.example.test${url}`,
+      },
+    }));
+
+    const img = editor.view.dom.querySelector<HTMLImageElement>(".mdw-image img");
+    const wrapper = editor.view.dom.querySelector<HTMLElement>(".mdw-image");
+    const anchor = editor.view.dom.querySelector<HTMLAnchorElement>("a");
+    expect(img).not.toBeNull();
+    expect(wrapper).not.toBeNull();
+    expect(anchor).not.toBeNull();
+
+    // Simulate image loaded state.
+    wrapper!.dataset.mdwImageState = "loaded";
+
+    const imgEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(imgEvent, "target", { configurable: true, value: img! });
+    editor.view.someProp("handleDOMEvents", (handlers) => handlers.click?.(editor.view, imgEvent));
+
+    expect(imgEvent.defaultPrevented).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenLastCalledWith(expect.objectContaining({
+      editable: false,
+      event: imgEvent,
+      kind: "image",
+      label: "Architecture",
+      loadState: "loaded",
+      storedUrl: "/assets/arch.png",
+      title: "System diagram",
+      url: "https://cdn.example.test/assets/arch.png",
+    }));
+    expect(Object.isFrozen(onClick.mock.calls[0][0])).toBe(true);
+    expect(openUrl).not.toHaveBeenCalled();
+
+    const linkEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(linkEvent, "target", { configurable: true, value: anchor! });
+    editor.view.someProp("handleDOMEvents", (handlers) => handlers.click?.(editor.view, linkEvent));
+
+    expect(linkEvent.defaultPrevented).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenLastCalledWith(expect.objectContaining({
+      editable: false,
+      event: linkEvent,
+      kind: "link",
+      label: "Spec",
+      loadState: null,
+      storedUrl: "/files/spec.pdf",
+      title: "PDF",
+      url: "https://cdn.example.test/files/spec.pdf",
+    }));
+    expect(openUrl).not.toHaveBeenCalled();
+
+    // In editable mode, returning false from onClick falls through to openUrl on modifier click
+    // without resolving twice, and does not preventDefault on plain click.
+    const editableEditor = track(createEditor({
+      editable: true,
+      element: createHost(),
+      markdown: "[Spec](/files/spec.pdf \"PDF\")",
+      resources: {
+        onClick,
+        openUrl,
+        resolveUrl: ({ url }) => `https://cdn.example.test${url}`,
+      },
+    }));
+    const editableAnchor = editableEditor.view.dom.querySelector<HTMLAnchorElement>("a");
+    expect(editableAnchor).not.toBeNull();
+
+    const plainEditable = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(plainEditable, "target", { configurable: true, value: editableAnchor! });
+    editableEditor.view.someProp("handleDOMEvents", (handlers) => handlers.click?.(editableEditor.view, plainEditable));
+    expect(plainEditable.defaultPrevented).toBe(false);
+    expect(onClick).toHaveBeenCalledTimes(3);
+    expect(onClick).toHaveBeenLastCalledWith(expect.objectContaining({ editable: true, kind: "link" }));
+    expect(openUrl).not.toHaveBeenCalled();
+
+    const modEditable = invokeModifierClick(editableEditor, editableAnchor!);
+    expect(modEditable.defaultPrevented).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(4);
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it("never invokes resources.onClick for policy-denied URLs", () => {
+    const onClick = vi.fn(() => true);
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: "![Blocked](/secret.png)",
+      resources: {
+        onClick,
+        resolveUrl: () => null,
+      },
+    }));
+
+    const img = editor.view.dom.querySelector<HTMLImageElement>(".mdw-image img");
+    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(clickEvent, "target", { configurable: true, value: img! });
+    editor.view.someProp("handleDOMEvents", (handlers) => handlers.click?.(editor.view, clickEvent));
+
+    expect(onClick).not.toHaveBeenCalled();
+    expect(clickEvent.defaultPrevented).toBe(false);
+  });
 });
 
 describe.each(runtimes)("$name image resource lifecycle", ({ createEditor }) => {

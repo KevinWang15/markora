@@ -99,6 +99,17 @@ const options: CreateEditorOptions = {
       void purpose;
       return url;
     },
+    onClick({ editable, event, kind, label, loadState, storedUrl, title, url }) {
+      void editable;
+      void event;
+      void kind;
+      void label;
+      void loadState;
+      void storedUrl;
+      void title;
+      void url;
+      return true;
+    },
     openUrl({ event, kind, storedUrl, url }) {
       void event;
       void kind;

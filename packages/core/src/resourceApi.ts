@@ -1,5 +1,6 @@
 export type MarkdownEditorResourceKind = "image" | "link";
 export type MarkdownEditorResourcePurpose = "load" | "open";
+export type MarkdownEditorImageLoadState = "error" | "loaded" | "loading";
 
 export type MarkdownEditorUrlPolicy = {
   allowCredentials?: boolean;
@@ -25,6 +26,25 @@ export type MarkdownEditorOpenUrlRequest = Readonly<{
   event: MouseEvent;
   kind: MarkdownEditorResourceKind;
   storedUrl: string;
+  url: string;
+}>;
+
+export type MarkdownEditorResourceClickRequest = Readonly<{
+  /** Whether the editor is currently editable (`false` in read-only mode). */
+  editable: boolean;
+  /** The underlying DOM click event. */
+  event: MouseEvent;
+  /** Whether the clicked resource is an image or a link. */
+  kind: MarkdownEditorResourceKind;
+  /** Visible link text (`kind === "link"`) or image alt text (`kind === "image"`), when non-empty. */
+  label: string | null;
+  /** Image load state when `kind === "image"`, otherwise `null`. */
+  loadState: MarkdownEditorImageLoadState | null;
+  /** Raw Markdown URL after Markora URL policy sanitization. */
+  storedUrl: string;
+  /** Optional title attribute from the image or link, when non-empty. */
+  title: string | null;
+  /** Resolved open URL (via `resolveUrl` with purpose `"open"`). */
   url: string;
 }>;
 
@@ -82,6 +102,12 @@ export type MarkdownEditorResourceOptions = {
   loadImage?: (
     request: MarkdownEditorImageLoadRequest,
   ) => MarkdownEditorImageLoadResult | null | PromiseLike<MarkdownEditorImageLoadResult | null>;
+  /**
+   * Optional click interceptor for images and links (fires on primary clicks in both editable and
+   * read-only modes before default handling). Return `true` to consume the click and prevent
+   * Markora's default behavior; return `false` or `undefined` to fall through.
+   */
+  onClick?: (request: MarkdownEditorResourceClickRequest) => boolean | void;
   openUrl?: (request: MarkdownEditorOpenUrlRequest) => void;
   resolveUrl?: (request: MarkdownEditorResolveUrlRequest) => string | null;
 };

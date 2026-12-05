@@ -66,6 +66,7 @@ export type NormalizedMarkdownEditorResources = Readonly<{
   images: NormalizedMarkdownEditorImagePolicy;
   links: NormalizedMarkdownEditorUrlPolicy;
   loadImage: MarkdownEditorResourceOptions["loadImage"];
+  onClick: MarkdownEditorResourceOptions["onClick"];
   openUrl: MarkdownEditorResourceOptions["openUrl"];
   resolveUrl: MarkdownEditorResourceOptions["resolveUrl"];
 }>;
@@ -240,6 +241,7 @@ export function normalizeMarkdownEditorResources(
 ): NormalizedMarkdownEditorResources {
   assertOptionsObject(value, "resources");
   assertOptionalFunction(value?.resolveUrl, "resources.resolveUrl");
+  assertOptionalFunction(value?.onClick, "resources.onClick");
   assertOptionalFunction(value?.openUrl, "resources.openUrl");
   assertOptionalFunction(value?.loadImage, "resources.loadImage");
 
@@ -251,6 +253,7 @@ export function normalizeMarkdownEditorResources(
       allowedProtocols: DEFAULT_LINK_PROTOCOLS,
     }, "resources.links"),
     loadImage: value?.loadImage,
+    onClick: value?.onClick,
     openUrl: value?.openUrl,
     resolveUrl: value?.resolveUrl,
   });
