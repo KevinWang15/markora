@@ -1,4 +1,5 @@
 import type {
+  MarkdownEditorAssetTransferKind,
   MarkdownEditorCodeBlockOptions,
   MarkdownEditorEventName,
   MarkdownEditorHeadingLevel,
@@ -473,7 +474,7 @@ export type BrowserLabResourceLog = {
     purpose: "load" | "open";
     url: string;
   }>;
-  uploads: Array<{ fileName: string; source: "drop" | "paste" }>;
+  uploads: Array<{ fileName: string; source: MarkdownEditorAssetTransferKind }>;
 };
 
 export type BrowserLabApi = {

@@ -100,6 +100,20 @@ total, and CSS failure ceilings retain approximately 5–7% headroom over these
 measurements. Warning thresholds, lazy-chunk ceilings, static-module ceilings,
 minimal-editor limits, and all runtime/memory contracts remain unchanged.
 
+The [0.1.10 packed report](https://github.com/KevinWang15/markora/actions/runs/47751404453)
+and the [last passing scheduled report](https://github.com/KevinWang15/markora/actions/runs/41390124070)
+show the cost of the intervening editor changes. Minimal JavaScript grew from
+226,637 to 231,192 gzip bytes and from 152 to 154 static modules. The new core
+modules handle link views and changed-node traversal. Minimal CSS grew from
+2,540 to 2,932 gzip bytes with upload placeholders, list markers, and focus
+styling. Standalone math JavaScript grew from 39,726 to 41,109 gzip bytes with
+source editing and transaction-handling changes. Initial and total JavaScript
+measure the same output for minimal and math because neither has lazy chunks.
+
+The revised byte ceilings leave at most 1.4% headroom over the measured sizes
+for those metrics and for root and combined-extension gzip CSS. The minimal
+module ceiling is 154. Existing warning thresholds continue to flag growth.
+
 ## Commands
 
 Run the same checked entry point used by CI:
