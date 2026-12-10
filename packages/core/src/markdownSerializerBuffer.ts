@@ -42,11 +42,19 @@ type SerializerRuntime = MarkdownSerializerState & {
 export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): void {
   const runtime = state as SerializerRuntime;
   let chunks: string[] = runtime.out ? [runtime.out] : [];
-  let suffix = runtime.out.slice(-2);
+  let lastChar = runtime.out.length > 0 ? runtime.out.charCodeAt(runtime.out.length - 1) : -1;
+  let prevChar = runtime.out.length > 1 ? runtime.out.charCodeAt(runtime.out.length - 2) : -1;
   const append = (text: string) => {
-    if (!text) return;
+    const len = text.length;
+    if (len === 0) return;
     chunks.push(text);
-    suffix = (suffix + text.slice(-2)).slice(-2);
+    if (len === 1) {
+      prevChar = lastChar;
+      lastChar = text.charCodeAt(0);
+    } else {
+      prevChar = text.charCodeAt(len - 2);
+      lastChar = text.charCodeAt(len - 1);
+    }
   };
   Object.defineProperty(runtime, "out", {
     configurable: true,
@@ -58,13 +66,15 @@ export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): 
     },
     set(output: string) {
       chunks = output ? [output] : [];
-      suffix = output.slice(-2);
+      const len = output.length;
+      lastChar = len > 0 ? output.charCodeAt(len - 1) : -1;
+      prevChar = len > 1 ? output.charCodeAt(len - 2) : -1;
     },
   });
 
-  runtime.atBlank = () => !suffix || suffix.endsWith("\n");
+  runtime.atBlank = () => lastChar === -1 || lastChar === 10;
   runtime.ensureNewLine = () => {
-    if (!runtime.atBlank()) append("\n");
+    if (lastChar !== -1 && lastChar !== 10) append("\n");
   };
   runtime.flushClose = (size = 2) => {
     if (!runtime.closed) return;
@@ -77,20 +87,38 @@ export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): 
   };
   runtime.write = content => {
     runtime.flushClose();
-    if (runtime.delim && runtime.atBlank()) append(runtime.delim);
+    if (runtime.delim && (lastChar === -1 || lastChar === 10)) append(runtime.delim);
     if (content) append(content);
   };
   runtime.text = (text, escape = true) => {
-    const lines = text.split("\n");
-    for (let index = 0; index < lines.length; index += 1) {
+    const firstNewline = text.indexOf("\n");
+    if (firstNewline < 0) {
       runtime.write();
-      if (!escape && lines[index][0] === "[" && /(^|[^\\])!$/.test(suffix)) {
+      if (!escape && text.charCodeAt(0) === 91 && lastChar === 33 && prevChar !== 92) {
         const last = chunks.pop()!;
         chunks.push(last.slice(0, -1) + "\\!");
-        suffix = "\\!";
+        prevChar = 92;
+        lastChar = 33;
       }
-      append(escape ? runtime.esc(lines[index], runtime.atBlockStart) : lines[index]);
-      if (index !== lines.length - 1) append("\n");
+      append(escape ? runtime.esc(text, runtime.atBlockStart) : text);
+      return;
+    }
+    let start = 0;
+    let nl = firstNewline;
+    while (true) {
+      const line = nl < 0 ? text.slice(start) : text.slice(start, nl);
+      runtime.write();
+      if (!escape && line.charCodeAt(0) === 91 && lastChar === 33 && prevChar !== 92) {
+        const last = chunks.pop()!;
+        chunks.push(last.slice(0, -1) + "\\!");
+        prevChar = 92;
+        lastChar = 33;
+      }
+      append(escape ? runtime.esc(line, runtime.atBlockStart) : line);
+      if (nl < 0) break;
+      append("\n");
+      start = nl + 1;
+      nl = text.indexOf("\n", start);
     }
   };
 }

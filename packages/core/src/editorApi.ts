@@ -21,6 +21,7 @@ import type {
 import type { MarkdownEditorShortcutMap } from "./shortcutConfig";
 import type { MarkdownEditorTypingOptions } from "./typingErgonomics";
 import type { MarkdownEditorMessageOverrides } from "./editorMessages";
+import type { MarkdownEditorVirtualizationOptions } from "./blockVirtualization";
 
 export type MarkdownEditorDomAttributes = Readonly<Record<string, string>>;
 
@@ -65,6 +66,8 @@ export type CreateEditorOptions = {
   /** Creation-time, opt-in typing assistance. */
   typing?: MarkdownEditorTypingOptions;
   ui?: EditorUiFactory;
+  /** Creation-time, opt-in viewport virtualization for very long documents. */
+  virtualization?: boolean | MarkdownEditorVirtualizationOptions;
 };
 
 export type UpdateEditorOptions = {

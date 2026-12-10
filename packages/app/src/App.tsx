@@ -66,7 +66,7 @@ import type { EditorTabView } from "./EditorTabs";
 import { FolderSearchPanel, type FolderSearchScope } from "./FolderSearchPanel";
 import { Icon } from "./Icon";
 import { LinkDialog, type LinkRequest } from "./LinkDialog";
-import { OutlinePanel } from "./OutlinePanel";
+import { OutlinePanel, createActiveHeadingStore } from "./OutlinePanel";
 import { PaneDivider } from "./PaneDivider";
 import { PreferencesDialog, type PreferencesTab } from "./PreferencesDialog";
 import { QuickOpenDialog, type QuickOpenMode } from "./QuickOpenDialog";
@@ -380,6 +380,11 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
 
   const paneHandlesRef = useRef(new Map<string, EditorPaneHandle>());
   const [activePaneSnapshot, setActivePaneSnapshot] = useState<ActivePaneSnapshot | null>(null);
+  const [activeHeadingStore] = useState(createActiveHeadingStore);
+  const handleSelectOutlineHeading = useCallback((item: DocumentOutlineItem, index: number) => {
+    paneHandlesRef.current.get(paneStateRef.current.activePaneId)?.scrollToHeading(item, index);
+  }, []);
+
   const [docMetaVersion, setDocMetaVersion] = useState(0);
 
   const appRootRef = useRef<HTMLDivElement>(null);
@@ -1976,7 +1981,6 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const sourceMode = activePaneSnapshot?.sourceMode ?? false;
   const documentName = documentNameFromPath(activeDocSnapshot.path);
   const outline = activePaneSnapshot?.outline ?? [];
-  const activeHeadingId = activePaneSnapshot?.activeHeadingId ?? null;
   const wordCount = activePaneSnapshot?.wordCount ?? 0;
   const characterCount = activePaneSnapshot?.characterCount ?? 0;
   const selectionWords = activePaneSnapshot?.selectionWords ?? 0;
@@ -2005,17 +2009,6 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     );
     return () => { cancelled = true; };
   }, [activeDocSnapshot.path, workspaceTree]);
-
-  useEffect(() => {
-    if (!activeHeadingId) return;
-    const item = document.querySelector<HTMLElement>(`.app-outline-item[data-active="true"]`);
-    const nav = item?.closest<HTMLElement>(".app-outline");
-    if (!item || !nav) return;
-    const itemBox = item.getBoundingClientRect();
-    const navBox = nav.getBoundingClientRect();
-    if (itemBox.top < navBox.top) nav.scrollTop -= navBox.top - itemBox.top + 8;
-    else if (itemBox.bottom > navBox.bottom) nav.scrollTop += itemBox.bottom - navBox.bottom + 8;
-  }, [activeHeadingId]);
 
   useEffect(() => {
     desktop.setThemeSource(theme.colorScheme === "auto" ? "system" : theme.colorScheme);
@@ -2903,9 +2896,9 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             <OutlinePanel
               documentKey={`${paneState.activePaneId}:${paneState.panes[paneState.activePaneId]?.activeTabId ?? ""}:${activeDocSnapshot.id}`}
               items={outline}
-              activeHeadingId={activeHeadingId}
+              activeHeadingStore={activeHeadingStore}
               stale={Boolean(activePaneSnapshot?.outlineStale)}
-              onSelectHeading={(item, index) => getActiveHandle()?.scrollToHeading(item, index)}
+              onSelectHeading={handleSelectOutlineHeading}
             />
           ) : (
             <div className="app-recents">
@@ -3075,6 +3068,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                   startupReady={startupReady}
                   hasOpenDialog={hasOpenDialog}
                   outlinePanelOpen={sidebarOpen && sidebarTab === "outline"}
+                  activeHeadingStore={activeHeadingStore}
                   preferences={preferences}
                   themeController={themeController}
                   getCustomThemeCss={getCustomThemeCss}

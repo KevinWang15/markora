@@ -47,6 +47,7 @@ import {
   type MarkdownEditorTypingOptions,
   type MarkdownEditorUi,
   type MarkdownEditorUnsubscribe,
+  type MarkdownEditorVirtualizationOptions,
   type OpaqueMarkdownEditRequest,
   type OpaqueMarkdownKind,
   type UpdateEditorOptions,
@@ -75,6 +76,10 @@ const messages: MarkdownEditorMessageOverrides = {
   opaqueKindLabels: { frontmatter: "Cabecera" },
   opaqueSourceLabel: ({ kind, kindLabel }) => `${kind}:${kindLabel}`,
 };
+const virtualization: MarkdownEditorVirtualizationOptions = {
+  minBlocks: 120,
+  overscanPx: 1200,
+};
 const options: CreateEditorOptions = {
   ariaLabel: "Document body",
   attributes: domAttributes,
@@ -84,6 +89,7 @@ const options: CreateEditorOptions = {
   initialSelection,
   messages,
   placeholder: "Start writing",
+  virtualization,
   resources: {
     links: { allowedProtocols: ["https:", "acme:"], allowRelative: false },
     images: {

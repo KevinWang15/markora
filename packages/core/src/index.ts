@@ -30,6 +30,7 @@ export type {
   MarkdownEditorTableRowMoveDirection,
   MarkdownEditorSelectionTarget,
   MarkdownEditorUi,
+  MarkdownEditorVirtualizationOptions,
   UpdateEditorOptions,
 } from "./createEditor";
 export {

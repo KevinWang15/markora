@@ -65,6 +65,17 @@ export function containsMarkdownEntityReference(
 }
 
 export function encodeEntitySensitiveWhitespace(source: string) {
+  let needsEncode = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const code = source.charCodeAt(i);
+    if (code < 0x20 || code >= 0xa0) {
+      needsEncode = true;
+      break;
+    }
+  }
+  if (!needsEncode) {
+    return source;
+  }
   return source.replace(entitySensitiveWhitespacePattern, (character) => (
     `&#${character.codePointAt(0)!};`
   ));

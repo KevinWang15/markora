@@ -238,8 +238,29 @@
     background-color var(--mdw-motion-duration-fast, 120ms) ease;
 }
 
-.mdw-host .ProseMirror.ProseMirror-focused:has(.ProseMirror-selectednode) {
+.mdw-host .ProseMirror.ProseMirror-focused.mdw-has-node-selection {
   caret-color: transparent;
+}
+
+.mdw-host .ProseMirror > .mdw-vblock {
+  display: block;
+  box-sizing: border-box;
+  contain: strict;
+  margin: 0;
+  margin-block-start: var(--mdw-block-spacing, 0.75rem);
+  pointer-events: none;
+}
+
+.mdw-host .ProseMirror > .mdw-vblock:first-child {
+  margin-block-start: 0;
+}
+
+.mdw-host .ProseMirror:not([data-mdw-virtualized="true"]) > :is(
+  p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, pre,
+  .mdw-table-scroll, .mdw-code-block, .mdw-opaque-block
+) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--mdw-block-intrinsic-size, 2em);
 }
 
 .mdw-host .ProseMirror blockquote {

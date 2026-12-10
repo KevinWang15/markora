@@ -114,6 +114,27 @@ The revised byte ceilings leave at most 1.4% headroom over the measured sizes
 for those metrics and for root and combined-extension gzip CSS. The minimal
 module ceiling is 154. Existing warning thresholds continue to flag growth.
 
+## Long-document virtualization and rendering optimization review
+
+Adding opt-in top-level block virtualization (`packages/core/src/blockVirtualization.ts`,
+enabled via `CreateEditorOptions.virtualization`), CSS `content-visibility: auto`
+containment for non-virtualized documents, replacing `:has(.ProseMirror-selectednode)`
+with a toggled `.mdw-has-node-selection` class, scroll-debounced code-block
+activation, and serializer/tokenizer fast paths (together with the earlier
+inline upload placeholder CSS/JS in `4fbf5bf`) moved packed bundle measurements to:
+
+- `root`: 1,089,262 raw / 296,509 gzip initial JS, 51,435 raw / 7,814 gzip CSS, 206 static modules (1 new root-only module).
+- `minimal`: 830,589 raw / 232,416 gzip initial JS, 18,140 raw / 3,476 gzip CSS, 154 static modules (unchanged; virtualization is excluded from minimal).
+- `allSeven`: 1,298,621 raw / 350,038 gzip initial JS, 63,235 raw / 9,217 gzip CSS, 222 static modules (unchanged).
+
+Failure ceilings are recalibrated with ~2–3% headroom while preserving all warning
+thresholds, lazy-chunk exclusions, and runtime/memory/leak gates. In the default
+non-virtualized 1 MiB Chromium benchmark, synchronous idle keystroke processing
+dropped from 22.86 ms to 3.33 ms (-85.5%), keydown-to-presentation dropped from
+39.32 ms to 10.72 ms (-72.7%), initial render-to-presentation dropped from
+598.93 ms to 310.99 ms (-48.1%), and mounted tracked memory dropped from 117.1 MB
+to 42.0 MB (-64.2%).
+
 ## Commands
 
 Run the same checked entry point used by CI:

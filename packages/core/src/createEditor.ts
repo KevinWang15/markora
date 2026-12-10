@@ -11,7 +11,7 @@ NodeSelection,
 Plugin,
 Selection
 } from "prosemirror-state";
-import { EditorView } from "prosemirror-view";
+import { EditorView, type NodeViewConstructor } from "prosemirror-view";
 import { createInputRobustnessPlugin } from "./androidInput";
 import { createAssetUploadController } from "./assetUploads";
 import { createChangeEmitter } from "./changeEmitter";
@@ -19,6 +19,7 @@ import { createClipboardSemantics } from "./clipboardSemantics";
 import { normalizeCodeBlockInfo } from "./codeBlockMarkdown";
 import { createCodeBlockSelectionHelpers } from "./codeBlockSelection";
 import { createCodeBlockViewClass } from "./codeBlockView";
+import { createBlockVirtualization } from "./blockVirtualization";
 import { buildReconciledDocumentTransaction } from "./documentUpdate";
 import type {
 CreateEditorOptions,
@@ -158,6 +159,9 @@ export type {
 MarkdownEditorShortcutBinding,
 MarkdownEditorShortcutMap
 } from "./shortcutConfig";
+export type {
+  MarkdownEditorVirtualizationOptions,
+} from "./blockVirtualization";
 export type {
 MarkdownEditorAutoPair,
 MarkdownEditorTypingOptions
@@ -1271,7 +1275,13 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     { command: commands.redo, defaultKeys: ["Shift-Mod-z", "Mod-y"], id: "@markora/core/redo" },
   ], shortcuts);
 
+  const virtualization = createBlockVirtualization({
+    option: options.virtualization,
+    schema,
+  });
+
   const plugins = [
+    ...(virtualization ? [virtualization.plugin] : []),
     new Plugin({
       filterTransaction(transaction) {
         return (
@@ -2241,31 +2251,33 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       selection: runtimeOptions.editable ? resolvedInitialSelection : readOnlyStartSelection(doc, resolvedInitialSelection),
     });
 
+    const baseNodeViews: Record<string, NodeViewConstructor> = {
+      table(node: ProseMirrorNode, targetView: EditorView) {
+        return new TableView(node, targetView);
+      },
+      list_item(node: ProseMirrorNode, targetView: EditorView) {
+        return new TaskListItemView(node, targetView);
+      },
+      code_block(node: ProseMirrorNode, targetView: EditorView, getPos: () => number | undefined) {
+        return new CodeBlockView(node, targetView, getPos as () => number);
+      },
+      image(node: ProseMirrorNode, editorView: EditorView, getPos: () => number | undefined) {
+        return ImageView.create(node, editorView, getPos);
+      },
+      raw_block(node: ProseMirrorNode, editorView: EditorView, getPos: () => number | undefined) {
+        return new RawBlockView(node, editorView, getPos);
+      },
+      raw_inline(node: ProseMirrorNode, editorView: EditorView, getPos: () => number | undefined) {
+        return new RawInlineView(node, editorView, getPos);
+      },
+      ...extensionAssembly.contributions.nodeViews,
+    };
+
     view = runWithViewErrorCollector(pluginInitializationErrors, () => new EditorView(element, {
       attributes: () => buildEditorDomAttributes(runtimeOptions),
       editable: () => runtimeOptions.editable,
       state: initialState,
-      nodeViews: {
-        table(node, targetView) {
-          return new TableView(node, targetView);
-        },
-        list_item(node: ProseMirrorNode, targetView: EditorView) {
-          return new TaskListItemView(node, targetView);
-        },
-        code_block(node: ProseMirrorNode, targetView: EditorView, getPos: () => number | undefined) {
-          return new CodeBlockView(node, targetView, getPos as () => number);
-        },
-        image(node, editorView, getPos) {
-          return ImageView.create(node, editorView, getPos);
-        },
-        raw_block(node: ProseMirrorNode, editorView: EditorView, getPos: (() => number | undefined) | boolean) {
-          return new RawBlockView(node, editorView, getPos as () => number | undefined);
-        },
-        raw_inline(node: ProseMirrorNode, editorView: EditorView, getPos: (() => number | undefined) | boolean) {
-          return new RawInlineView(node, editorView, getPos as () => number | undefined);
-        },
-        ...extensionAssembly.contributions.nodeViews,
-      },
+      nodeViews: virtualization ? virtualization.wrapNodeViews(baseNodeViews) : baseNodeViews,
       markViews: {
         link(mark, editorView) {
           return LinkView.create(mark, editorView);

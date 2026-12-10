@@ -620,6 +620,9 @@ function preserveImageAltMath(
 /** Flatten semantic math in image descriptions back to literal alt text. */
 export function createMathImageAltRule(inlineTokenType: string): CoreRule {
   return (state) => {
+    if (!state.src.includes("![")) {
+      return;
+    }
     preserveImageAltMath(state, state.tokens, inlineTokenType);
   };
 }

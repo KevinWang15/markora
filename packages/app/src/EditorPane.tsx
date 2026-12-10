@@ -1,5 +1,6 @@
 import RefreshCw from "@lucide/icons/icons/refresh-cw";
 import { createEditor, type MarkdownEditor, type MarkdownEditorHeadingLevel } from "markora";
+import type { EditorState } from "markora/extension-api";
 import { createAlertsExtension, type AlertKind } from "markora-extension-alerts";
 import { createDiagramsExtension } from "markora-extension-diagrams";
 import { createFootnotesExtension } from "markora-extension-footnotes";
@@ -32,6 +33,7 @@ import { EditorTabs, type EditorTabView } from "./EditorTabs";
 import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
 import type { LinkRequest } from "./LinkDialog";
+import type { ActiveHeadingStore } from "./OutlinePanel";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import type { SourceEdit } from "./SourceDialog";
 import type { SourceEditorHandle } from "./SourceEditor";
@@ -56,11 +58,34 @@ const SourceEditor = lazy(async () => ({
   default: (await import("./SourceEditor")).SourceEditor,
 }));
 
+export type CachedRichTabState = Readonly<{
+  editor: MarkdownEditor;
+  markdown: string;
+  state: EditorState;
+  cachedAt: number;
+}>;
+
 export type ParkedTab = Readonly<{
   stash: DocumentStash;
   scrollTop: number;
   sourceMode: boolean;
+  cachedRich?: CachedRichTabState;
 }>;
+
+const MAX_CACHED_RICH_TABS = 6;
+
+function pruneCachedRichTabs(parkedTabs: Map<string, ParkedTab>) {
+  const cached: Array<{ id: string; tab: ParkedTab; cachedAt: number }> = [];
+  for (const [id, tab] of parkedTabs) {
+    if (tab.cachedRich) cached.push({ id, tab, cachedAt: tab.cachedRich.cachedAt });
+  }
+  if (cached.length <= MAX_CACHED_RICH_TABS) return;
+  cached.sort((a, b) => a.cachedAt - b.cachedAt);
+  for (let i = 0; i < cached.length - MAX_CACHED_RICH_TABS; i += 1) {
+    const { id, tab } = cached[i]!;
+    parkedTabs.set(id, { stash: tab.stash, scrollTop: tab.scrollTop, sourceMode: tab.sourceMode });
+  }
+}
 
 export type ActivePaneSnapshot = Readonly<{
   paneId: string;
@@ -78,7 +103,6 @@ export type ActivePaneSnapshot = Readonly<{
   activeMarks: Readonly<{ bold: boolean; italic: boolean; strike: boolean; code: boolean; link: boolean }>;
   activeHeading: string;
   outline: readonly DocumentOutlineItem[];
-  activeHeadingId: string | null;
   wordCount: number;
   characterCount: number;
   selectionWords: number;
@@ -151,6 +175,7 @@ export interface EditorPaneProps {
   startupReady: boolean;
   hasOpenDialog: boolean;
   outlinePanelOpen: boolean;
+  activeHeadingStore: ActiveHeadingStore;
   preferences: AppPreferences;
   themeController: MarkdownThemeController;
   getCustomThemeCss?: () => string;
@@ -196,6 +221,7 @@ export const EditorPane = memo(function EditorPane({
   startupReady,
   hasOpenDialog,
   outlinePanelOpen,
+  activeHeadingStore,
   preferences,
   themeController,
   getCustomThemeCss,
@@ -338,7 +364,9 @@ export const EditorPane = memo(function EditorPane({
   const slashItemsRef = useRef(slashItems);
   slashItemsRef.current = slashItems;
   const runSlashCommandRef = useRef<(item: SlashCommandItem) => void>(() => {});
-  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const outlineRevisionRef = useRef(0);
+  const lastTocHeadingsRef = useRef<readonly { level: number; label: string }[]>([]);
+  const [outlineRevision, setOutlineRevision] = useState(0);
 
   const [documentBridge] = useState(() =>
     createDocumentBridge({
@@ -432,9 +460,12 @@ export const EditorPane = memo(function EditorPane({
     documentSnapshot.markdown,
     isActivePane && sourceMode && outlinePanelOpen,
   );
-  const outline: readonly DocumentOutlineItem[] = sourceMode
-    ? analysis.outline
-    : editorRef.current?.extensions
+  const outline: readonly DocumentOutlineItem[] = useMemo(() => {
+    void outlineRevision;
+    void documentRevision;
+    if (sourceMode) return analysis.outline;
+    return (
+      editorRef.current?.extensions
         .get(tocExtension)
         .state.getSnapshot()
         .headings.map((heading, index) => ({
@@ -443,7 +474,9 @@ export const EditorPane = memo(function EditorPane({
           text: heading.label,
           position: heading.position,
           offset: 0,
-        })) ?? [];
+        })) ?? []
+    );
+  }, [sourceMode, analysis.outline, outlineRevision, documentRevision, tocExtension]);
   const { words: wordCount, characters: characterCount } = analysis;
   useEffect(() => {
     if (analysis.error) onError(analysis.error);
@@ -455,17 +488,21 @@ export const EditorPane = memo(function EditorPane({
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !outlineVisible) {
-      setActiveHeadingId(null);
+      if (isActivePane) activeHeadingStore.set(null);
       return;
     }
     let frame = 0;
+    let timer = 0;
+    let lastRun = 0;
+    const SCROLL_SPY_INTERVAL_MS = 70;
     const update = () => {
       frame = 0;
+      lastRun = performance.now();
       const current = editorRef.current;
       if (!current || current.isDestroyed) return;
       const headings = current.extensions.get(tocExtension).state.getSnapshot().headings;
       if (!headings.length) {
-        setActiveHeadingId(null);
+        activeHeadingStore.set(null);
         return;
       }
       const viewportBox = viewport.getBoundingClientRect();
@@ -476,25 +513,50 @@ export const EditorPane = memo(function EditorPane({
           const dom = current.view.nodeDOM(pinned.position);
           const box = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
           if (box && box.bottom > viewportBox.top && box.top < viewportBox.bottom) {
-            setActiveHeadingId(pinnedHeadingRef.current);
+            activeHeadingStore.set(pinnedHeadingRef.current);
             return;
           }
         }
       }
       pinnedHeadingRef.current = null;
       const threshold = viewportBox.top + Math.min(80, viewport.clientHeight / 4);
-      let active: string | null = null;
-      for (let index = 0; index < headings.length; index += 1) {
-        const dom = current.view.nodeDOM(headings[index].position);
-        if (!(dom instanceof HTMLElement)) continue;
-        if (dom.getBoundingClientRect().top <= threshold) active = `heading-${index}`;
-        else break;
+      // Binary search headings by document vertical order: O(log H) DOM reads instead of O(H).
+      let low = 0;
+      let high = headings.length - 1;
+      let activeIndex = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        const dom = current.view.nodeDOM(headings[mid].position);
+        if (!(dom instanceof HTMLElement)) {
+          low = mid + 1;
+          continue;
+        }
+        if (dom.getBoundingClientRect().top <= threshold) {
+          activeIndex = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
       }
+      let active: string | null = activeIndex >= 0 ? `heading-${activeIndex}` : null;
       if (!active && viewport.scrollTop < 8) active = "heading-0";
-      setActiveHeadingId(active);
+      activeHeadingStore.set(active);
     };
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
+      if (frame) return;
+      const elapsed = performance.now() - lastRun;
+      if (elapsed >= SCROLL_SPY_INTERVAL_MS) {
+        if (timer) {
+          window.clearTimeout(timer);
+          timer = 0;
+        }
+        frame = requestAnimationFrame(update);
+      } else if (!timer) {
+        timer = window.setTimeout(() => {
+          timer = 0;
+          if (!frame) frame = requestAnimationFrame(update);
+        }, SCROLL_SPY_INTERVAL_MS - elapsed);
+      }
     };
     const release = () => {
       if (pinnedHeadingRef.current !== null) {
@@ -528,8 +590,9 @@ export const EditorPane = memo(function EditorPane({
       viewport.removeEventListener("keydown", onNavKeyDown);
       window.removeEventListener("resize", schedule);
       cancelAnimationFrame(frame);
+      if (timer) window.clearTimeout(timer);
     };
-  }, [outlineVisible, outline.length, documentRevision, tocExtension]);
+  }, [isActivePane, outlineVisible, outline.length, documentRevision, tocExtension, activeHeadingStore]);
 
   // Mount ProseMirror rich editor for this pane.
   const bindHistoryMenuRef = useRef(bindHistoryMenu);
@@ -549,6 +612,7 @@ export const EditorPane = memo(function EditorPane({
       placeholder: "Start writing…",
       attributes: { "data-markora-app-editor": "true", spellcheck: spellcheckRef.current ? "true" : "false" },
       typing: preferences.autoPairs ? { autoPairs: DEFAULT_AUTO_PAIRS, wrapSelection: true } : undefined,
+      virtualization: true,
       ui: createDefaultUi({
         contextMenu: {
           clipboard: desktop.getClipboard(),
@@ -622,6 +686,8 @@ export const EditorPane = memo(function EditorPane({
     });
     editorRef.current = editor;
     setEditorVersion((version) => version + 1);
+    outlineRevisionRef.current += 1;
+    setOutlineRevision(outlineRevisionRef.current);
 
     const pendingRestore = pendingInitialRestoreRef.current;
     if (pendingRestore) {
@@ -657,15 +723,32 @@ export const EditorPane = memo(function EditorPane({
     editor.view.dom.addEventListener("focusin", breakInputHistory);
     editor.view.dom.addEventListener("focusout", breakInputHistory);
 
-    const readUiSignature = () => {
+    const checkOutlineChanged = () => {
+      const headings = editor.extensions.get(tocExtension).state.getSnapshot().headings;
+      const prev = lastTocHeadingsRef.current;
+      if (headings === prev) return false;
+      let changed = headings.length !== prev.length;
+      if (!changed) {
+        for (let i = 0; i < headings.length; i += 1) {
+          if (headings[i].level !== prev[i].level || headings[i].label !== prev[i].label) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      lastTocHeadingsRef.current = headings;
+      if (changed) {
+        outlineRevisionRef.current += 1;
+        setOutlineRevision(outlineRevisionRef.current);
+      }
+      return changed;
+    };
+
+    const readUiSignature = (checkOutline: boolean) => {
       const { isActive } = editor.state;
       const { selection } = editor.view.state;
       const heading = ([1, 2, 3, 4, 5, 6] as const).find((level) => isActive.heading(level)) ?? 0;
-      const headings = editor.extensions.get(tocExtension).state.getSnapshot().headings;
-      let outlineSig = String(headings.length);
-      for (let i = 0; i < headings.length; i += 1) {
-        outlineSig += `\0${headings[i].level}:${headings[i].label}`;
-      }
+      if (checkOutline) checkOutlineChanged();
       const searchSig = searchOpenRef.current
         ? (() => {
             const matches = editor.extensions.get(searchExtension).state.getMatches().matches;
@@ -684,10 +767,11 @@ export const EditorPane = memo(function EditorPane({
         controller.history.canRedo ? 1 : 0,
         selSig,
         searchSig,
-        outlineSig,
+        outlineRevisionRef.current,
       ].join("|");
     };
-    lastUiSignatureRef.current = readUiSignature();
+    lastTocHeadingsRef.current = editor.extensions.get(tocExtension).state.getSnapshot().headings;
+    lastUiSignatureRef.current = readUiSignature(false);
 
     const untrackHistory = editor.subscribe("update", (event) => {
       if (applyingHistoryRef.current || event.origin === "reset" || sourceModeRef.current) return;
@@ -696,7 +780,7 @@ export const EditorPane = memo(function EditorPane({
         { source: doc, mode: "rich", richSelection: selection.getBookmark() },
         event.origin === "user" ? "rich" : null,
       );
-      const nextSignature = readUiSignature();
+      const nextSignature = readUiSignature(true);
       if (nextSignature !== lastUiSignatureRef.current) {
         lastUiSignatureRef.current = nextSignature;
         setEditorVersion((version) => version + 1);
@@ -793,9 +877,18 @@ export const EditorPane = memo(function EditorPane({
     editor.view.dom.addEventListener("keydown", handleSlashKeyDown, true);
     editor.view.dom.addEventListener("blur", handleEditorBlur);
 
-    const unsubscribe = editor.subscribe("state", () => {
-      syncSlashMenu();
-      const nextSignature = readUiSignature();
+    const unsubscribe = editor.subscribe("state", (event) => {
+      if (!event.docChanged && !event.selectionChanged) {
+        if (!searchOpenRef.current) return;
+      } else {
+        syncSlashMenu();
+      }
+      // When docChanged triggers the synchronous "update" listener right after this,
+      // defer UI signature check to "update" so we don't compute it twice per keystroke.
+      if (event.docChanged && !applyingHistoryRef.current && event.origin !== "reset" && !sourceModeRef.current) {
+        return;
+      }
+      const nextSignature = readUiSignature(event.docChanged);
       if (nextSignature !== lastUiSignatureRef.current) {
         lastUiSignatureRef.current = nextSignature;
         setEditorVersion((version) => version + 1);
@@ -845,13 +938,25 @@ export const EditorPane = memo(function EditorPane({
       path: string | null,
       markdown: string,
       commit: () => void,
-      restore?: Readonly<{ scrollTop: number; sourceMode?: boolean }>,
+      restore?: Readonly<{ scrollTop: number; sourceMode?: boolean; cachedRich?: CachedRichTabState }>,
     ) => {
       const previousPath = resourcePathRef.current;
       resourcePathRef.current = path;
       try {
-        editorRef.current?.commands.resetMarkdown(markdown);
-        editorRef.current?.refreshResources();
+        const editor = editorRef.current;
+        if (
+          editor
+          && !editor.isDestroyed
+          && !restore?.sourceMode
+          && restore?.cachedRich
+          && restore.cachedRich.editor === editor
+          && restore.cachedRich.markdown === markdown
+        ) {
+          editor.flushChange();
+          editor.view.updateState(restore.cachedRich.state);
+        } else {
+          editor?.commands.resetMarkdown(markdown);
+        }
       } catch (cause) {
         resourcePathRef.current = previousPath;
         editorRef.current?.refreshResources();
@@ -864,10 +969,13 @@ export const EditorPane = memo(function EditorPane({
       }
       setSearchIndex(-1);
       setExternalChange(null);
-      if (viewportRef.current) viewportRef.current.scrollTop = 0;
+      if (viewportRef.current) viewportRef.current.scrollTop = restore?.scrollTop ?? 0;
       commit();
+      lastTocHeadingsRef.current = [];
       lastUiSignatureRef.current = "";
       lastSourceHistoryRef.current = "";
+      outlineRevisionRef.current += 1;
+      setOutlineRevision(outlineRevisionRef.current);
       setDocumentRevision((revision) => revision + 1);
       window.requestAnimationFrame(() => {
         if (isActivePaneRef.current) {
@@ -894,7 +1002,7 @@ export const EditorPane = memo(function EditorPane({
       parked.stash.document.path,
       parked.stash.document.markdown,
       () => controller.restore(parked.stash),
-      { scrollTop: parked.scrollTop, sourceMode: parked.sourceMode },
+      { scrollTop: parked.scrollTop, sourceMode: parked.sourceMode, cachedRich: parked.cachedRich },
     );
   }, [activeTabId, controller, loadDocument, parkedTabsRef]);
 
@@ -1191,7 +1299,6 @@ export const EditorPane = memo(function EditorPane({
     activeMarks,
     activeHeading,
     outline,
-    activeHeadingId,
     wordCount,
     characterCount,
     selectionWords,
@@ -1217,7 +1324,6 @@ export const EditorPane = memo(function EditorPane({
     sourceMode,
     editorVersion,
     sourceEditorVersion,
-    activeHeadingId,
     wordCount,
     characterCount,
     analysis.stale,
@@ -1246,12 +1352,25 @@ export const EditorPane = memo(function EditorPane({
     finishRichInput,
     parkActiveTab: () => {
       if (!sourceModeRef.current) editorRef.current?.flushChange();
+      const stash = controller.stash();
+      const editor = editorRef.current;
       const parked: ParkedTab = {
-        stash: controller.stash(),
+        stash,
         scrollTop: viewportRef.current?.scrollTop ?? 0,
         sourceMode: sourceModeRef.current,
+        ...(!sourceModeRef.current && editor && !editor.isDestroyed
+          ? {
+              cachedRich: {
+                editor,
+                markdown: stash.document.markdown,
+                state: editor.view.state,
+                cachedAt: Date.now(),
+              },
+            }
+          : {}),
       };
       parkedTabsRef.current.set(loadedTabIdRef.current, parked);
+      pruneCachedRichTabs(parkedTabsRef.current);
       return parked;
     },
     replaceActiveDocument: (path, markdown, savedMarkdown = markdown, restoreSourceMode = false) => {
@@ -1418,7 +1537,7 @@ export const EditorPane = memo(function EditorPane({
       const position = current.extensions.get(tocExtension).state.getSnapshot().headings[index]?.position ?? item.position;
       if (position === undefined) return;
       pinnedHeadingRef.current = item.id;
-      setActiveHeadingId(item.id);
+      activeHeadingStore.set(item.id);
       current.focus({ anchor: position + 1 });
       const heading = current.view.nodeDOM(position);
       if (heading instanceof HTMLElement) {

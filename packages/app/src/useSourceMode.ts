@@ -47,8 +47,8 @@ export function useSourceMode({ controller, editorRef, sourceEditorRef, viewport
       focusFrame.current = window.requestAnimationFrame(() => {
         focusFrame.current = null;
         if (sourceModeRef.current) return;
-        editorRef.current?.focus();
         if (viewportRef.current) viewportRef.current.scrollTop = richScroll.current;
+        editorRef.current?.focus();
       });
       return;
     }

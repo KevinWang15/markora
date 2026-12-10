@@ -208,8 +208,8 @@
   "bundle": {
     "root": {
       "initialJs": {
-        "rawBytes": { "warning": 1040000, "failure": 1080000 },
-        "gzipBytes": { "warning": 285000, "failure": 295000 }
+        "rawBytes": { "warning": 1040000, "failure": 1110000 },
+        "gzipBytes": { "warning": 285000, "failure": 304000 }
       },
       "lazyJs": {
         "rawBytes": { "warning": 1090000, "failure": 1120000 },
@@ -220,27 +220,27 @@
         "gzipBytes": { "warning": 635000, "failure": 660000 }
       },
       "css": {
-        "rawBytes": { "warning": 45500, "failure": 48000 },
-        "gzipBytes": { "warning": 6800, "failure": 7250 }
+        "rawBytes": { "warning": 45500, "failure": 53000 },
+        "gzipBytes": { "warning": 6800, "failure": 8050 }
       },
-      "staticModuleCount": { "warning": 197, "failure": 205 }
+      "staticModuleCount": { "warning": 197, "failure": 206 }
     },
     "minimal": {
       "initialJs": {
-        "rawBytes": { "warning": 800000, "failure": 830000 },
-        "gzipBytes": { "warning": 224000, "failure": 233000 }
+        "rawBytes": { "warning": 800000, "failure": 845000 },
+        "gzipBytes": { "warning": 224000, "failure": 236000 }
       },
       "lazyJs": {
         "rawBytes": { "warning": 0, "failure": 0 },
         "gzipBytes": { "warning": 0, "failure": 0 }
       },
       "totalJs": {
-        "rawBytes": { "warning": 800000, "failure": 830000 },
-        "gzipBytes": { "warning": 224000, "failure": 233000 }
+        "rawBytes": { "warning": 800000, "failure": 845000 },
+        "gzipBytes": { "warning": 224000, "failure": 236000 }
       },
       "css": {
-        "rawBytes": { "warning": 11700, "failure": 14500 },
-        "gzipBytes": { "warning": 2420, "failure": 2970 }
+        "rawBytes": { "warning": 11700, "failure": 18800 },
+        "gzipBytes": { "warning": 2420, "failure": 3600 }
       },
       "staticModuleCount": { "warning": 149, "failure": 154 }
     },
@@ -379,8 +379,8 @@
     },
     "allSeven": {
       "initialJs": {
-        "rawBytes": { "warning": 1200000, "failure": 1285000 },
-        "gzipBytes": { "warning": 322000, "failure": 345000 }
+        "rawBytes": { "warning": 1200000, "failure": 1320000 },
+        "gzipBytes": { "warning": 322000, "failure": 358000 }
       },
       "lazyJs": {
         "rawBytes": { "warning": 1110000, "failure": 1200000 },
@@ -391,8 +391,8 @@
         "gzipBytes": { "warning": 670000, "failure": 720000 }
       },
       "css": {
-        "rawBytes": { "warning": 56000, "failure": 60000 },
-        "gzipBytes": { "warning": 7800, "failure": 8700 }
+        "rawBytes": { "warning": 56000, "failure": 65000 },
+        "gzipBytes": { "warning": 7800, "failure": 9500 }
       },
       "staticModuleCount": { "warning": 205, "failure": 222 }
     }

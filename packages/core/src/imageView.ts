@@ -65,6 +65,8 @@ export function createImageViewFactory(options: {
 
       this.img = doc.createElement("img");
       this.img.draggable = false;
+      this.img.loading = "lazy";
+      this.img.decoding = "async";
 
       this.status = context.status;
       this.status.classList.add("mdw-image-status");

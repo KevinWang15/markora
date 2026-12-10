@@ -105,6 +105,22 @@ export function createElementNavigationPlugin(managedBlocks: ReadonlySet<string>
       }
       return false;
     },
+  },
+  view(editorView) {
+    let hasNodeSelection = editorView.state.selection instanceof NodeSelection;
+    editorView.dom.classList.toggle("mdw-has-node-selection", hasNodeSelection);
+    return {
+      update(view) {
+        const next = view.state.selection instanceof NodeSelection;
+        if (next !== hasNodeSelection) {
+          hasNodeSelection = next;
+          view.dom.classList.toggle("mdw-has-node-selection", next);
+        }
+      },
+      destroy() {
+        editorView.dom.classList.remove("mdw-has-node-selection");
+      },
+    };
   } });
 }
 

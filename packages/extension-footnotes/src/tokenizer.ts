@@ -982,10 +982,12 @@ function buildSourceAnalysis(source: string): SourceAnalysis {
   // The provisional pass exists only to decide which opener owns an overlap.
   // Scan again with matched math removed so inert code/HTML openers inside math
   // cannot hide independent contexts that begin after the math closes.
-  const finalContexts = scanCodeAndHtmlRanges(
-    source,
-    mergeRanges([...displayMathBlockRanges, ...mathRanges]),
-  );
+  const finalContexts = mathRanges.length === 0
+    ? provisionalContexts
+    : scanCodeAndHtmlRanges(
+      source,
+      mergeRanges([...displayMathBlockRanges, ...mathRanges]),
+    );
   const baseRanges = mergeRanges([
     ...finalContexts.codeRanges,
     ...finalContexts.htmlRanges,
@@ -1341,6 +1343,13 @@ export function createFootnoteReferenceRule(tokenType: string): InlineRule {
  */
 export function createFootnoteMathShieldRule(): InlineRule {
   return (state, silent) => {
+    if (
+      state.src.charCodeAt(state.pos) !== 0x24
+      || !state.src.includes("`", state.pos + 1)
+    ) {
+      return false;
+    }
+
     const range = containingRange(
       sourceAnalysis(state.env, state.src).inlineMathShieldRanges,
       state.pos,
@@ -1468,8 +1477,29 @@ function preserveImageAltReferences(
 
 export function createFootnoteContextRule(referenceType: string): CoreRule {
   return (state) => {
-    preserveImageAltReferences(state, state.tokens, referenceType);
-    const protectedLines = sourceAnalysis(state.env, state.src).blockProtectedLines;
+    const src = state.src;
+    if (src.includes("![")) {
+      preserveImageAltReferences(state, state.tokens, referenceType);
+    }
+
+    let hasAnyReference = false;
+    for (const token of state.tokens) {
+      if (token.type === "inline" && token.children && token.map) {
+        for (const child of token.children) {
+          if (child.type === referenceType) {
+            hasAnyReference = true;
+            break;
+          }
+        }
+        if (hasAnyReference) break;
+      }
+    }
+
+    if (!hasAnyReference) {
+      return;
+    }
+
+    const protectedLines = sourceAnalysis(state.env, src).blockProtectedLines;
 
     if (protectedLines.size === 0) {
       return;
@@ -1477,6 +1507,17 @@ export function createFootnoteContextRule(referenceType: string): CoreRule {
 
     for (const token of state.tokens) {
       if (token.type !== "inline" || !token.children || !token.map) {
+        continue;
+      }
+
+      let tokenHasReference = false;
+      for (const child of token.children) {
+        if (child.type === referenceType) {
+          tokenHasReference = true;
+          break;
+        }
+      }
+      if (!tokenHasReference) {
         continue;
       }
 

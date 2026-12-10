@@ -132,19 +132,28 @@ function createMarkdownSerializerState(
   ) as MarkdownSerializerStateRuntime;
   const baseEscape = state.esc.bind(state);
 
-  const escapeFoundationText = (str: string, startOfLine = false) => baseEscape(str, startOfLine).replace(
-    /(?:\\~){3,}/g,
-    (escapedRun, offset, escapedText) => (
-      /\S/.test(escapedText.slice(0, offset))
-        ? "~".repeat(escapedRun.length / 2)
-        : escapedRun
-    ),
-  );
+  const escapeFoundationText = (str: string, startOfLine = false) => {
+    const escaped = baseEscape(str, startOfLine);
+    if (!str.includes("~")) {
+      return escaped;
+    }
+    return escaped.replace(
+      /(?:\\~){3,}/g,
+      (escapedRun, offset, escapedText) => (
+        /\S/.test(escapedText.slice(0, offset))
+          ? "~".repeat(escapedRun.length / 2)
+          : escapedRun
+      ),
+    );
+  };
 
   // ProseMirror escapes every tilde. Long runs are safe after ordinary inline
   // text, but a leading run must stay escaped so it cannot become a code fence.
   state.esc = (str: string, startOfLine = false) => {
-    if (!state.escapeBareAutolinks) {
+    if (
+      !state.escapeBareAutolinks
+      || (!str.includes(":") && !str.includes(".") && !str.includes("@"))
+    ) {
       return escapeFoundationText(str, startOfLine);
     }
 

@@ -37,17 +37,23 @@ export function createSearchExtension() {
           key,
           state: {
             init: (_configuration, state) => {
-              const result = configured ? findRichMatches(state.doc, configured) : { matches: [], truncated: false };
-              return { ...result, options: configured, decorations: DecorationSet.create(state.doc,
-                result.matches.slice(0, 1000).map(match => Decoration.inline(match.from, match.to, { class: "app-search-match" }))) };
+              const result = configured?.query ? findRichMatches(state.doc, configured) : { matches: [], truncated: false };
+              return { ...result, options: configured, decorations: result.matches.length
+                ? DecorationSet.create(state.doc, result.matches.slice(0, 1000).map(match => Decoration.inline(match.from, match.to, { class: "app-search-match" })))
+                : DecorationSet.empty };
             },
             apply(transaction, previous) {
               const meta = transaction.getMeta(key) as { options: SearchOptions | null } | undefined;
               if (!meta && !transaction.docChanged) return previous;
               const options = meta ? meta.options : previous.options;
-              const result = options ? findRichMatches(transaction.doc, options) : { matches: [], truncated: false };
-              return { ...result, options, decorations: DecorationSet.create(transaction.doc,
-                result.matches.slice(0, 1000).map(match => Decoration.inline(match.from, match.to, { class: "app-search-match" }))) };
+              if (!options?.query) {
+                if (!previous.matches.length && previous.options === options) return previous;
+                return { matches: [], truncated: false, options, decorations: DecorationSet.empty };
+              }
+              const result = findRichMatches(transaction.doc, options);
+              return { ...result, options, decorations: result.matches.length
+                ? DecorationSet.create(transaction.doc, result.matches.slice(0, 1000).map(match => Decoration.inline(match.from, match.to, { class: "app-search-match" })))
+                : DecorationSet.empty };
             },
           },
           props: { decorations(state) {

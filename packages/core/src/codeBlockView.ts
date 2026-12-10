@@ -303,6 +303,28 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
   let delegatedView: EditorView | null = null;
   let pointerDocument: Document | null = null;
   let pointerInstance: CodeBlockView | null = null;
+  let viewportPumpTimer: number | null = null;
+  let viewportPumpWindow: BrowserWindow | null = null;
+  let lastIntersectionBatchMs = 0;
+  const VIEWPORT_PUMP_DEBOUNCE_MS = 120;
+
+  const cancelViewportPump = () => {
+    if (viewportPumpTimer !== null && viewportPumpWindow) {
+      viewportPumpWindow.clearTimeout(viewportPumpTimer);
+    }
+    viewportPumpTimer = null;
+    viewportPumpWindow = null;
+  };
+
+  const scheduleViewportPump = (ownerWindow: BrowserWindow) => {
+    cancelViewportPump();
+    viewportPumpWindow = ownerWindow;
+    viewportPumpTimer = ownerWindow.setTimeout(() => {
+      viewportPumpTimer = null;
+      viewportPumpWindow = null;
+      pumpViewportActivations();
+    }, VIEWPORT_PUMP_DEBOUNCE_MS);
+  };
 
   const loadActiveViewClass = () => {
     activeViewClassPromise ??= loadActiveCodeBlockModule().then((module) => {
@@ -570,8 +592,19 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
 
     if (!intersectionObserver) {
       intersectionObserver = new IntersectionObserverConstructor((entries) => {
+        const now = typeof ownerWindow.performance?.now === "function"
+          ? ownerWindow.performance.now()
+          : Date.now();
         for (const entry of entries) {
-          instancesByDom.get(entry.target as HTMLElement)?.setNearViewport(entry.isIntersecting);
+          instancesByDom.get(entry.target as HTMLElement)?.setNearViewport(entry.isIntersecting, false);
+        }
+        const rapidChurn = lastIntersectionBatchMs > 0 && (now - lastIntersectionBatchMs) < VIEWPORT_PUMP_DEBOUNCE_MS;
+        lastIntersectionBatchMs = now;
+        if (rapidChurn) {
+          scheduleViewportPump(ownerWindow);
+        } else {
+          cancelViewportPump();
+          pumpViewportActivations();
         }
       }, {
         root: null,
@@ -587,6 +620,8 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
     intersectionObserver?.unobserve(instance.dom);
 
     if (instances.size === 0) {
+      cancelViewportPump();
+      lastIntersectionBatchMs = 0;
       intersectionObserver?.disconnect();
       intersectionObserver = null;
     }
@@ -1110,7 +1145,7 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       }
     }
 
-    setNearViewport(nearViewport: boolean) {
+    setNearViewport(nearViewport: boolean, pumpNow = true) {
       if (this.destroyed || this.nearViewport === nearViewport) {
         return;
       }
@@ -1120,11 +1155,11 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       if (nearViewport) {
         this.cancelDeactivation();
         nearViewportInstances.add(this);
-        pumpViewportActivations();
+        if (pumpNow) pumpViewportActivations();
       } else {
         nearViewportInstances.delete(this);
         this.scheduleDeactivation();
-        pumpViewportActivations();
+        if (pumpNow) pumpViewportActivations();
       }
     }
 

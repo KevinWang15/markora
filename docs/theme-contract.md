@@ -159,6 +159,7 @@ Adjacent prose blocks use `--mdw-block-spacing` regardless of their order, inclu
 | `--mdw-editor-radius` | `8px` |
 | `--mdw-border-width` | `1px` |
 | `--mdw-block-spacing` | `0.75rem` |
+| `--mdw-block-intrinsic-size` | `2em` |
 | `--mdw-control-min-size` | `44px` |
 | `--mdw-control-radius` | `0.5rem` |
 | `--mdw-focus-ring-width`, `--mdw-selection-ring-width` | `2px` |
