@@ -1,5 +1,5 @@
 import path from "node:path";
-import { chmod, copyFile } from "node:fs/promises";
+import { chmod, copyFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import nwbuild from "nw-builder";
 
@@ -35,19 +35,23 @@ if (mode === "run" && (platform !== hostPlatform || arch !== hostArch)) {
   throw new Error(`Cannot run the ${platform}-${arch} NW.js runtime on ${hostPlatform}-${hostArch}. Use build instead.`);
 }
 
+const appPackage = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
+const appVersion = String(appPackage.version);
+const winVersion = appVersion.replace(/-.*$/u, "");
+
 const outDir = path.join(packageRoot, "release", `${platform}-${arch}${flavor === "sdk" ? "-sdk" : ""}`);
 process.chdir(packageRoot);
 const app = platform === "win"
   ? {
       name: "Markora",
-      version: "0.1.0",
+      version: winVersion,
       company: "Markora",
       fileDescription: "Markora Markdown Editor",
-      fileVersion: "0.1.0",
+      fileVersion: winVersion,
       internalName: "markora-app",
       originalFilename: "Markora.exe",
       productName: "Markora",
-      productVersion: "0.1.0",
+      productVersion: winVersion,
       icon: path.join(packageRoot, "dist", "icon.ico"),
     }
   : platform === "osx"
@@ -58,8 +62,8 @@ const app = platform === "win"
         CFBundleIdentifier: "app.markora.desktop",
         CFBundleName: "Markora",
         CFBundleDisplayName: "Markora",
-        CFBundleVersion: "0.1.0",
-        CFBundleShortVersionString: "0.1.0",
+        CFBundleVersion: appVersion,
+        CFBundleShortVersionString: appVersion,
         LSApplicationCategoryType: "public.app-category.productivity",
       }
     : {

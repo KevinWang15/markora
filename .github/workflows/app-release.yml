@@ -1,0 +1,259 @@
+name: App Release
+run-name: App Release / ${{ github.ref_name }}
+
+# Desktop application release pipeline (completely separate from npm `markora` publishing).
+# Triggered automatically by pushing an `app-v*` tag matching packages/app/package.json,
+# or manually from `main` via workflow_dispatch.
+on:
+  push:
+    tags:
+      - "app-v*"
+  workflow_dispatch:
+    inputs:
+      notarize_macos:
+        description: Sign and Apple-notarize the macOS .app ZIP and .dmg (uses macos-signing environment)
+        type: boolean
+        default: true
+      publish_release:
+        description: Create or update a GitHub Release with signed/notarized macOS, Windows, and Linux downloads
+        type: boolean
+        default: false
+      include_macos_x64:
+        description: Also build and notarize macOS Intel (x64)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build / ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.include_macos_x64) && '[{"target":"linux-x64","platform":"linux","arch":"x64","runner":"ubuntu-24.04"},{"target":"windows-x64","platform":"win","arch":"x64","runner":"windows-2022"},{"target":"macos-arm64","platform":"osx","arch":"arm64","runner":"macos-15"},{"target":"macos-x64","platform":"osx","arch":"x64","runner":"macos-15-intel"}]' || '[{"target":"linux-x64","platform":"linux","arch":"x64","runner":"ubuntu-24.04"},{"target":"windows-x64","platform":"win","arch":"x64","runner":"windows-2022"},{"target":"macos-arm64","platform":"osx","arch":"arm64","runner":"macos-15"}]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build renderer and workspace packages
+        run: pnpm build:app
+      - name: Package native NW.js application
+        run: node packages/app/scripts/nw.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}"
+      - name: Ad-hoc sign macOS bundle for smoke test
+        if: runner.os == 'macOS'
+        run: |
+          plutil -lint "packages/app/release/osx-${{ matrix.arch }}/Markora.app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "packages/app/release/osx-${{ matrix.arch }}/Markora.app/Contents/Info.plist")" = Markora
+          codesign --force --deep --sign - "packages/app/release/osx-${{ matrix.arch }}/Markora.app"
+          codesign --verify --deep --strict "packages/app/release/osx-${{ matrix.arch }}/Markora.app"
+      - name: Smoke test packaged Linux application
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a node packages/app/scripts/smoke-packaged.mjs linux x64
+      - name: Smoke test packaged Windows/macOS application
+        if: runner.os != 'Linux'
+        timeout-minutes: 3
+        run: node packages/app/scripts/smoke-packaged.mjs "${{ matrix.platform }}" "${{ matrix.arch }}"
+      - name: Archive Linux application
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p artifacts
+          tar --transform='s|^linux-x64|Markora-linux-x64|' -czf artifacts/Markora-linux-x64.tar.gz -C packages/app/release linux-x64
+      - name: Archive Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Compress-Archive -Path packages/app/release/win-x64/* -DestinationPath artifacts/Markora-windows-x64.zip
+      - name: Archive macOS application with permissions and symlinks
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p artifacts
+          ditto -c -k --sequesterRsrc --keepParent "packages/app/release/osx-${{ matrix.arch }}/Markora.app" "artifacts/Markora-${{ matrix.target }}.zip"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: markora-${{ matrix.target }}
+          path: artifacts/Markora-${{ matrix.target }}.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload native smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: app-release-smoke-${{ matrix.target }}
+          path: test-results/packaged/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  notarize:
+    name: Sign and notarize macOS / ${{ matrix.arch }}
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.notarize_macos || inputs.publish_release) && github.ref == 'refs/heads/main')
+      || startsWith(github.ref, 'refs/tags/app-v')
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: macos-signing
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.include_macos_x64) && '[{"arch":"arm64","lipo_arch":"arm64"},{"arch":"x64","lipo_arch":"x86_64"}]' || '[{"arch":"arm64","lipo_arch":"arm64"}]') }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: markora-macos-${{ matrix.arch }}
+          path: unsigned
+      - name: Sign, notarize and verify ZIP and DMG with Gatekeeper
+        env:
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          MAC_NOTARY_APPLE_ID: ${{ secrets.MAC_NOTARY_APPLE_ID }}
+          MAC_NOTARY_APP_PASSWORD: ${{ secrets.MAC_NOTARY_APP_PASSWORD }}
+          MAC_TEAM_ID: ${{ secrets.MAC_TEAM_ID }}
+        run: >-
+          bash packages/app/packaging/macos/notarize.sh
+          "unsigned/Markora-macos-${{ matrix.arch }}.zip"
+          Markora
+          app.markora.desktop
+          "signed/Markora-macos-${{ matrix.arch }}.zip"
+          "signed/Markora-macos-${{ matrix.arch }}.dmg"
+          "${{ matrix.lipo_arch }}"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: markora-macos-${{ matrix.arch }}-notarized
+          path: |
+            signed/Markora-macos-${{ matrix.arch }}.dmg
+            signed/Markora-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main')
+      || startsWith(github.ref, 'refs/tags/app-v')
+    needs: [build, notarize]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: markora-macos-arm64-notarized
+          path: release-in/macos-arm64
+      - uses: actions/download-artifact@v5
+        if: github.event_name != 'workflow_dispatch' || inputs.include_macos_x64
+        with:
+          name: markora-macos-x64-notarized
+          path: release-in/macos-x64
+      - uses: actions/download-artifact@v5
+        with:
+          name: markora-windows-x64
+          path: release-in/windows-x64
+      - uses: actions/download-artifact@v5
+        with:
+          name: markora-linux-x64
+          path: release-in/linux-x64
+      - name: Publish GitHub Release with desktop downloads and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('packages/app/package.json', 'utf8')).version")"
+          if [ -z "$VERSION" ]; then
+            echo "error: could not read version from packages/app/package.json" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            if [ "$TAG" != "app-v${VERSION}" ]; then
+              echo "error: tag $TAG does not match packages/app/package.json version app-v${VERSION}" >&2
+              exit 1
+            fi
+          else
+            TAG="app-v${VERSION}"
+          fi
+
+          mkdir -p release-assets
+          cp release-in/macos-arm64/Markora-macos-arm64.dmg "release-assets/Markora-${VERSION}-macos-arm64.dmg"
+          cp release-in/macos-arm64/Markora-macos-arm64.zip "release-assets/Markora-${VERSION}-macos-arm64.zip"
+          if [ -f release-in/macos-x64/Markora-macos-x64.dmg ]; then
+            cp release-in/macos-x64/Markora-macos-x64.dmg "release-assets/Markora-${VERSION}-macos-x64.dmg"
+            cp release-in/macos-x64/Markora-macos-x64.zip "release-assets/Markora-${VERSION}-macos-x64.zip"
+          fi
+          cp release-in/windows-x64/Markora-windows-x64.zip "release-assets/Markora-${VERSION}-windows-x64.zip"
+          cp release-in/linux-x64/Markora-linux-x64.tar.gz "release-assets/Markora-${VERSION}-linux-x64.tar.gz"
+
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
+          MACOS_X64_LINE=""
+          if [ -f "release-assets/Markora-${VERSION}-macos-x64.dmg" ]; then
+            MACOS_X64_LINE="- **macOS (Intel, Developer ID signed & Apple notarized):** \`Markora-${VERSION}-macos-x64.dmg\` (or \`Markora-${VERSION}-macos-x64.zip\`)"
+          fi
+
+          cat > release-notes.md <<EOF
+          ## Markora App ${VERSION}
+
+          A hackable, Typora-style Markdown editor — local-first on your desktop, and built to embed anywhere on the web.
+
+          ### Downloads
+
+          - **macOS (Apple Silicon, Developer ID signed & Apple notarized):** \`Markora-${VERSION}-macos-arm64.dmg\` (or \`Markora-${VERSION}-macos-arm64.zip\`)
+            - Open the DMG and drag **Markora.app** to **Applications**.
+          ${MACOS_X64_LINE}
+          - **Windows (x64, portable):** \`Markora-${VERSION}-windows-x64.zip\`
+            - Extract the full folder and run \`Markora.exe\`.
+          - **Linux (x64):** \`Markora-${VERSION}-linux-x64.tar.gz\`
+            - Extract and run \`./install.sh\` to install for the current user, or launch \`./Markora\` in place.
+          - **Checksums:** \`SHA256SUMS.txt\`
+          EOF
+
+          assets=(release-assets/*)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+            gh release edit "$TAG" --title "Markora App ${VERSION}" --notes-file release-notes.md
+          else
+            extra=()
+            if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+              extra=(--target "$GITHUB_SHA")
+            fi
+            gh release create "$TAG" \
+              "${assets[@]}" \
+              "${extra[@]}" \
+              --title "Markora App ${VERSION}" \
+              --notes-file release-notes.md
+          fi

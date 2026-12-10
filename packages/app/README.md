@@ -53,6 +53,27 @@ The result is `packages/app/release/win-x64/Markora.exe`. Distribute the complet
 
 NW.js is pinned in `scripts/nw.mjs`; upgrading it is an explicit product update rather than an ambient dependency change.
 
+## Automated desktop releases & Apple notarization
+
+Desktop releases are handled by [`.github/workflows/app-release.yml`](../../.github/workflows/app-release.yml), completely separate from the `markora` npm package publishing workflow (`scripts/release-core.mjs`).
+
+### Required GitHub configuration
+
+Create a GitHub Actions environment named `macos-signing` with deployment policies allowing `main` and tags matching `app-v*`, and configure these five environment secrets:
+
+- `MAC_CERTIFICATE_P12` — Base64-encoded Developer ID Application `.p12` certificate
+- `MAC_CERTIFICATE_PASSWORD` — Password for the `.p12` certificate
+- `MAC_TEAM_ID` — 10-character Apple Developer Team ID
+- `MAC_NOTARY_APPLE_ID` — Apple ID used for `xcrun notarytool`
+- `MAC_NOTARY_APP_PASSWORD` — App-specific password for notarization
+
+### Cutting a desktop release
+
+1. Bump `"version"` in `packages/app/package.json` (used automatically for the Windows executable metadata, macOS `Info.plist`, staged NW.js manifest, and release filenames).
+2. Commit and push an `app-v<version>` tag (for example, `git tag app-v0.1.0 && git push origin app-v0.1.0`), or trigger **App Release** manually via `workflow_dispatch` on `main` with `publish_release=true`.
+
+The workflow builds and smoke-tests Linux (`x64`), Windows (`x64`), and macOS (`arm64` and `x64`), signs the NW.js `.app` bundles inside-out with Hardened Runtime entitlements (`packages/app/packaging/macos/entitlements.plist`), Apple-notarizes, staples, and Gatekeeper-verifies both `.zip` and `.dmg` downloads, and publishes a GitHub Release with `SHA256SUMS.txt`.
+
 ## Document safety
 
 Saves write and flush a temporary file before replacing the destination. The
