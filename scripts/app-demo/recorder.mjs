@@ -53,6 +53,7 @@ export async function launchMarkora({
     env: {
       ...process.env,
       NODE_ENV: "production",
+      MARKORA_E2E_NATIVE_QUEUE: path.join(profileDir, "e2e-queue.json"),
       ...env,
     },
     timeout: 30_000,
