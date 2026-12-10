@@ -28,18 +28,34 @@ describe("preferences storage", () => {
     };
 
     expect(readStoredPreferences(storage)).toEqual(DEFAULT_PREFERENCES);
-    storePreferences({ ...DEFAULT_PREFERENCES, font: "sans", width: "wide", autoSave: true, typewriterMode: true }, storage);
+    storePreferences({
+      ...DEFAULT_PREFERENCES,
+      font: "sans",
+      width: "wide",
+      autoSave: true,
+      typewriterMode: true,
+      imageMode: "custom-cli",
+      imageUploaderCommand: "my-uploader --file {file}",
+    }, storage);
     expect(readStoredPreferences(storage)).toEqual({
       ...DEFAULT_PREFERENCES,
       font: "sans",
       width: "wide",
       autoSave: true,
       typewriterMode: true,
+      imageMode: "custom-cli",
+      imageUploaderCommand: "my-uploader --file {file}",
     });
     storePreferences(DEFAULT_PREFERENCES, storage);
     expect(store.has(PREFERENCES_KEY)).toBe(false);
 
-    store.set(PREFERENCES_KEY, JSON.stringify({ font: "comic-sans", width: 42, autoSave: "yes" }));
+    store.set(PREFERENCES_KEY, JSON.stringify({
+      font: "comic-sans",
+      width: 42,
+      autoSave: "yes",
+      imageMode: "base64",
+      imageUploaderCommand: 123,
+    }));
     expect(readStoredPreferences(storage)).toEqual(DEFAULT_PREFERENCES);
 
     expect(readStoredPreferences({ getItem: () => { throw new Error("blocked"); } })).toEqual(DEFAULT_PREFERENCES);
@@ -68,7 +84,7 @@ describe("workspace folder scanning and quick open", () => {
 
       const tree = await scanWorkspaceFolder(fsPromises, nodePath, root);
       expect(tree.files.map(file => file.relativePath)).toEqual(["guides/intro.md", "README.md"]);
-      expect(tree.nodes.map(node => `${node.kind}:${node.name}`)).toEqual(["folder:guides", "file:README.md"]);
+      expect(tree.nodes.map(node => `${node.kind}:${node.name}`)).toEqual(["folder:empty-folder", "folder:guides", "file:README.md"]);
       expect(tree.truncated).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });

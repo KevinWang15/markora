@@ -831,4 +831,72 @@ describe('asset upload integration policy and lifecycle', () => {
     editor.view.dom.dispatchEvent(dragleave);
     expect(editor.view.dom.dataset.mdwFileDrag).toBeUndefined();
   });
+
+  it('renders an image preview with uploading overlay, progress bar, failure actions, and revokes preview URLs', async () => {
+    const createdUrls: string[] = [];
+    const revokedUrls: string[] = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => {
+      const url = `blob:preview-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    });
+    URL.revokeObjectURL = vi.fn((url: string) => {
+      revokedUrls.push(url);
+    });
+
+    try {
+      const host = createHost();
+      const requests: MarkdownEditorAssetUploadRequest[] = [];
+      const attempts: Array<ReturnType<typeof deferred<MarkdownEditorAssetUploadResult>>> = [];
+      const editor = track(createRootEditor({
+        element: host,
+        markdown: 'Draft',
+        resources: {
+          assets: {
+            upload(request) {
+              requests.push(request);
+              const attempt = deferred<MarkdownEditorAssetUploadResult>();
+              attempts.push(attempt);
+              return attempt.promise;
+            },
+          },
+        },
+      }));
+
+      const imageFile = createFile('shot.png', 'image/png', 128);
+      editor.assets.upload([imageFile]);
+
+      const placeholder = () => host.querySelector<HTMLElement>('.mdw-upload-placeholder');
+      expect(placeholder()?.dataset.mdwUploadKind).toBe('image');
+      expect(placeholder()?.querySelector<HTMLImageElement>('.mdw-upload-preview')?.getAttribute('src')).toBe('blob:preview-1');
+      const progressBar = () => placeholder()?.querySelector<HTMLElement>('.mdw-upload-progress');
+      expect(progressBar()?.hidden).toBe(true);
+
+      requests[0].reportProgress(0.6);
+      expect(progressBar()?.hidden).toBe(false);
+      expect(progressBar()?.getAttribute('aria-valuenow')).toBe('60');
+      expect(placeholder()?.querySelector<HTMLElement>('.mdw-upload-progress-fill')?.style.width).toBe('60%');
+
+      attempts[0].reject(new Error('Uploader returned 500'));
+      await flushMicrotasks();
+      expect(placeholder()?.dataset.mdwUploadStatus).toBe('failed');
+      expect(placeholder()?.querySelector('.mdw-upload-detail')?.textContent).toBe('Uploader returned 500');
+
+      const retryButton = Array.from(placeholder()!.querySelectorAll<HTMLButtonElement>('.mdw-upload-action'))
+        .find((button) => button.textContent === 'Retry');
+      retryButton!.click();
+      expect(placeholder()?.dataset.mdwUploadStatus).toBe('uploading');
+
+      attempts[1].resolve({ kind: 'image', url: 'https://cdn.example.com/shot.png', alt: 'shot' });
+      await flushMicrotasks();
+      expect(placeholder()).toBeNull();
+      expect(editor.getMarkdown()).toContain('![shot](https://cdn.example.com/shot.png)');
+      expect(revokedUrls).toEqual(['blob:preview-1']);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });

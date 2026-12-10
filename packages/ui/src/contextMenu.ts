@@ -467,6 +467,40 @@ export function createContextMenu(
         abort.abort();
         return false;
       }
+      if (config.present) {
+        const presented = config.present({ items, x, y, source, context });
+        if (presented) {
+          const actionsById = new Map<string, ContextMenuAction>();
+          const collect = (list: readonly ContextMenuItem[]) => {
+            for (const item of list) {
+              if (item.type === "action") actionsById.set(item.id, item);
+              else if (item.type === "submenu") collect(item.items);
+            }
+          };
+          collect(items);
+          void presented
+            .then(async (selectedId) => {
+              if (!selectedId || !context.isCurrent()) return;
+              const action = actionsById.get(selectedId);
+              if (!action || action.enabled === false) return;
+              try {
+                const success = await action.run(context);
+                if (success === false) {
+                  throw new Error(`Menu action rejected: ${action.id}.`);
+                }
+              } catch (error) {
+                reportMenuError(config, error, context);
+              }
+            })
+            .catch((error) => {
+              reportMenuError(config, error, context);
+            })
+            .finally(() => {
+              abort.abort();
+            });
+          return true;
+        }
+      }
       session = {
         context,
         abort,

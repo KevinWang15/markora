@@ -11,6 +11,7 @@ function bindings(undo: ApplicationActionBindings["undo"]): ApplicationActionBin
     heading1: disabled, heading2: disabled, heading3: disabled, heading4: disabled, heading5: disabled, heading6: disabled,
     blockquote: disabled, codeBlock: disabled, bulletList: disabled, orderedList: disabled, taskList: disabled,
     copyMarkdown: disabled, preferences: disabled, shortcuts: disabled, zoomIn: disabled, zoomOut: disabled, zoomReset: disabled,
+    closeTab: disabled, nextTab: disabled, previousTab: disabled, findInFolder: disabled,
   };
 }
 
@@ -79,5 +80,17 @@ describe("application command routing", () => {
     expect(matchApplicationShortcut({ ...event, key: "o", code: "KeyO", shiftKey: true }, false)).toBe("openFolder");
     expect(matchApplicationShortcut({ ...event, key: ",", code: "Comma", shiftKey: false }, false)).toBe("preferences");
     expect(matchApplicationShortcut({ ...event, key: "k", metaKey: false, ctrlKey: false, shiftKey: false }, true)).toBeNull();
+  });
+});
+
+describe("tab shortcuts", () => {
+  const base = { key: "", code: "", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, isComposing: false };
+  it("maps close, cycle and find-in-folder shortcuts", () => {
+    expect(matchApplicationShortcut({ ...base, key: "w", code: "KeyW" }, false)).toBe("closeTab");
+    expect(matchApplicationShortcut({ ...base, key: "Tab", code: "Tab" }, true)).toBe("nextTab");
+    expect(matchApplicationShortcut({ ...base, key: "Tab", code: "Tab", shiftKey: true }, true)).toBe("previousTab");
+    expect(matchApplicationShortcut({ ...base, key: "PageDown", code: "PageDown" }, false)).toBe("nextTab");
+    expect(matchApplicationShortcut({ ...base, key: "PageUp", code: "PageUp" }, false)).toBe("previousTab");
+    expect(matchApplicationShortcut({ ...base, key: "H", code: "KeyH", shiftKey: true }, false)).toBe("findInFolder");
   });
 });

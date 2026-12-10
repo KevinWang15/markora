@@ -6,7 +6,7 @@
 editor lifecycle. `markora/minimal` is a separate feature assembly with the same
 foundation contracts and a smaller dependency graph. `markora-ui` owns optional
 DOM overlays. Syntax extensions own their schemas, parsing and commands; host
-adapters supply dialogs and renderers. React and NW.js stay in host packages.
+adapters supply dialogs and renderers. React and Electron stay in host packages.
 
 ## Shared editor runtime
 

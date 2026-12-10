@@ -1,17 +1,17 @@
-import type { DocumentSnapshot } from "./documentSession";
+import type { RecoveryRecord } from "./documentSession";
 
 /** Coalesces checkpoints and serializes disk writes, including clean checkpoints. */
 export class RecoveryJournal {
-  private pending: DocumentSnapshot | null = null;
+  private pending: RecoveryRecord | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(
-    private write: (snapshot: DocumentSnapshot) => Promise<void>,
+    private write: (snapshot: RecoveryRecord) => Promise<void>,
     private onError: (cause: unknown) => void,
   ) {}
 
-  schedule(snapshot: DocumentSnapshot) {
+  schedule(snapshot: RecoveryRecord) {
     this.pending = snapshot;
     if (this.timer === null) {
       this.timer = setTimeout(() => { void this.flush().catch(this.onError); }, 300);

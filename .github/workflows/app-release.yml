@@ -56,8 +56,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build renderer and workspace packages
         run: pnpm build:app
-      - name: Package native NW.js application
-        run: node packages/app/scripts/nw.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}"
+      - name: Package native Electron application
+        run: node packages/app/scripts/electron.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}"
       - name: Ad-hoc sign macOS bundle for smoke test
         if: runner.os == 'macOS'
         run: |

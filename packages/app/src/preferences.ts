@@ -5,6 +5,7 @@ export const PREFERENCES_KEY = "markora-app.preferences";
 export type EditorFontPreference = "theme" | "serif" | "sans" | "mono";
 export type EditorWidthPreference = "narrow" | "balanced" | "wide" | "full";
 export type EditorLineHeightPreference = "compact" | "comfortable" | "relaxed";
+export type ImageInsertMode = "path" | "copy-assets" | "custom-cli";
 
 export type AppPreferences = Readonly<{
   font: EditorFontPreference;
@@ -15,6 +16,8 @@ export type AppPreferences = Readonly<{
   typewriterMode: boolean;
   focusDim: boolean;
   autoSave: boolean;
+  imageMode: ImageInsertMode;
+  imageUploaderCommand: string;
 }>;
 
 export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
@@ -26,6 +29,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
   typewriterMode: false,
   focusDim: true,
   autoSave: false,
+  imageMode: "path",
+  imageUploaderCommand: "",
 });
 
 export const DEFAULT_AUTO_PAIRS: readonly MarkdownEditorAutoPair[] = Object.freeze([
@@ -44,6 +49,7 @@ export const DEFAULT_AUTO_PAIRS: readonly MarkdownEditorAutoPair[] = Object.free
 const VALID_FONTS = new Set<EditorFontPreference>(["theme", "serif", "sans", "mono"]);
 const VALID_WIDTHS = new Set<EditorWidthPreference>(["narrow", "balanced", "wide", "full"]);
 const VALID_LINE_HEIGHTS = new Set<EditorLineHeightPreference>(["compact", "comfortable", "relaxed"]);
+const VALID_IMAGE_MODES = new Set<ImageInsertMode>(["path", "copy-assets", "custom-cli"]);
 
 export function readStoredPreferences(storage: Pick<Storage, "getItem"> = localStorage): AppPreferences {
   try {
@@ -61,6 +67,10 @@ export function readStoredPreferences(storage: Pick<Storage, "getItem"> = localS
       typewriterMode: typeof parsed.typewriterMode === "boolean" ? parsed.typewriterMode : DEFAULT_PREFERENCES.typewriterMode,
       focusDim: typeof parsed.focusDim === "boolean" ? parsed.focusDim : DEFAULT_PREFERENCES.focusDim,
       autoSave: typeof parsed.autoSave === "boolean" ? parsed.autoSave : DEFAULT_PREFERENCES.autoSave,
+      imageMode: VALID_IMAGE_MODES.has(parsed.imageMode as ImageInsertMode)
+        ? (parsed.imageMode as ImageInsertMode) : DEFAULT_PREFERENCES.imageMode,
+      imageUploaderCommand: typeof parsed.imageUploaderCommand === "string"
+        ? parsed.imageUploaderCommand : DEFAULT_PREFERENCES.imageUploaderCommand,
     });
   } catch {
     return DEFAULT_PREFERENCES;

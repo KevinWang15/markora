@@ -54,12 +54,22 @@ export type ContextMenuMessages = Readonly<{
   itemLabel: (id: string, fallback: string) => string;
 }>;
 
+export type ContextMenuPresentation = Readonly<{
+  items: readonly ContextMenuItem[];
+  x: number;
+  y: number;
+  source: ContextMenuContext["source"];
+  context: ContextMenuContext;
+}>;
+
 export type ContextMenuConfig = Readonly<{
   includeDefaults?: boolean;
   includeExtensionActions?: boolean;
   providers?: readonly ContextMenuProvider[];
   /** Customize/remove/reorder defaults or replace their callbacks (for example, host document history). */
   transform?: (items: readonly ContextMenuItem[], context: ContextMenuContext) => readonly ContextMenuItem[];
+  /** Optional custom menu presenter (for example, a native OS popup menu on desktop). Return a promise resolving to the clicked action ID or null when dismissed, or return null to use the built-in HTML menu. */
+  present?: (presentation: ContextMenuPresentation) => Promise<string | null> | null;
   clipboard?: ContextMenuClipboard;
   messages?: Partial<ContextMenuMessages>;
   onError?: (error: unknown, context: ContextMenuContext) => void;

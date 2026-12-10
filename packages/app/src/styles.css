@@ -50,71 +50,298 @@ button {
   --app-shadow: var(--mdw-shadow-overlay, 0 18px 44px rgba(26, 28, 25, 0.14));
   --app-success: var(--mdw-color-success, #1a7f37);
   --app-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Principled chrome & control scale shared across titlebar, sidebar, toolbar, and dialogs. */
+  --app-radius-xs: 5px;
+  --app-radius-sm: 6px;
+  --app-radius-md: 8px;
+  --app-radius-lg: 12px;
+  --app-radius-xl: 14px;
+  --app-control-sm: 28px;
+  --app-control-md: 32px;
+  --app-control-lg: 36px;
+  --app-titlebar-height: 45px;
+  --app-subheader-height: 38px;
+  --app-toolbar-height: 42px;
+  --app-footer-height: 34px;
+  --app-focus-ring: 0 0 0 3px color-mix(in srgb, var(--app-accent) 18%, transparent);
+  --app-focus-outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
+  --app-backdrop-color: rgba(15, 17, 15, 0.32);
+  --markora-dialog-backdrop: var(--app-backdrop-color);
+  --markora-control-height: var(--app-control-lg);
+  --markora-control-radius: var(--app-radius-md);
+
   color-scheme: var(--mdw-color-scheme, normal);
   background: var(--app-bg);
   color: var(--app-text);
   height: 100%;
   overflow: hidden;
-  scrollbar-color: color-mix(in srgb, var(--app-text) 22%, transparent) transparent;
+  --app-ui-font: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --app-sidebar-current: var(--app-sidebar-width, 265px);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.app-document-viewport,
-.app-outline,
-.app-recents,
-.app-source-editor .cm-scroller {
-  scrollbar-width: thin;
+.markora-app ::selection,
+.markora-dialog ::selection,
+.app-child-window ::selection {
+  background: var(--mdw-color-selection, color-mix(in srgb, var(--app-accent) 26%, transparent));
+  color: var(--mdw-color-selection-text, inherit);
 }
 
-.app-theme-picker {
-  align-items: center;
-  border-radius: 7px;
-  color: var(--app-text-soft);
-  display: inline-flex;
-  gap: 2px;
-  height: 30px;
-  padding-left: 7px;
-  position: relative;
-  transition: background-color 120ms ease, color 120ms ease;
+/* Native desktop app rule: only document content, editable inputs, and copyable
+   technical snippets/diagnostics are text-selectable; chrome stays non-selectable. */
+.app-editor,
+.app-source-editor,
+.markora-app input,
+.markora-app textarea,
+.markora-dialog input,
+.markora-dialog textarea,
+.app-child-window input,
+.app-child-window textarea,
+.app-pref-protocol code,
+.app-pref-test-status,
+.app-toast-copy,
+.markora-dialog-copy [role="alert"] {
+  user-select: text;
+  -webkit-user-select: text;
 }
-.app-theme-picker:hover,
-.app-theme-picker:focus-within {
-  background: var(--app-surface-hover);
-  color: var(--app-text);
+
+/* Desktop-style scrollbars: slim rounded thumb, no arrow buttons, transparent track.
+   (Standard scrollbar-width/color would disable these Chromium pseudo-elements.) */
+.markora-app ::-webkit-scrollbar {
+  height: 12px;
+  width: 12px;
 }
-.app-theme-picker select {
-  appearance: none;
+.markora-app ::-webkit-scrollbar-track,
+.markora-app ::-webkit-scrollbar-corner {
   background: transparent;
+}
+.markora-app ::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
+.markora-app ::-webkit-scrollbar-thumb {
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--app-text) 15%, transparent);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  min-height: 36px;
+}
+.markora-app ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--app-text) 28%, transparent);
+}
+.markora-app ::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--app-text) 38%, transparent);
+}
+.markora-app .markora-dialog-content {
+  scrollbar-width: auto;
+}
+
+/* Code block language label: UI typeface, compact header, never the document serif. */
+.app-editor .mdw-code-block-language,
+.app-editor button.mdw-code-block-language {
+  font-family: var(--app-ui-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  padding-block: 6px;
+  padding-inline: 12px;
+}
+
+/* Shared customizable native <select> primitive (W3C base-select with graceful fallback).
+   Used by both the titlebar Theme picker and the toolbar Text style picker so every
+   dropdown matches .app-menu-popup while keeping full native <select> a11y & semantics. */
+.app-select {
+  align-items: center;
+  appearance: none;
+  background-color: transparent;
   border: 0;
   border-radius: 7px;
-  color: inherit;
-  cursor: pointer;
+  color: var(--app-text-soft);
+  cursor: default;
+  display: inline-flex;
   font-size: 12.5px;
   font-weight: 540;
-  field-sizing: content;
+  gap: 6px;
   height: 30px;
-  max-width: 140px;
-  padding: 0 24px 0 4px;
+  line-height: 1;
+  padding: 0 9px;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.app-theme-picker::after {
-  border-bottom: 1.5px solid currentColor;
-  border-right: 1.5px solid currentColor;
-  content: "";
-  height: 5px;
-  opacity: 0.7;
-  pointer-events: none;
-  position: absolute;
-  right: 10px;
-  top: 11px;
-  transform: rotate(45deg);
-  width: 5px;
+.app-select:not(:disabled):hover {
+  background-color: var(--app-surface-hover);
+  color: var(--app-text);
 }
-.app-theme-picker select:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
+.app-select:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--app-accent) 60%, transparent);
   outline-offset: 1px;
 }
-.app-theme-picker option {
+.app-select:disabled {
+  color: var(--app-text-faint);
+  opacity: 0.48;
+}
+.app-select option {
   background: var(--app-surface);
   color: var(--app-text);
+}
+
+.app-theme-select {
+  field-sizing: content;
+  max-width: 164px;
+}
+
+/* Outer 1px box-shadow ring instead of border avoids border-box gradient bleed
+   and fractional-DPI arc clipping on split-color circular swatches. */
+.app-theme-select::before,
+.app-theme-swatch {
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-text) 24%, transparent);
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 10px;
+  margin: 1px;
+  width: 10px;
+}
+.app-theme-select::before {
+  content: "";
+}
+.app-theme-select[data-swatch="auto"]::before,
+.app-theme-swatch[data-swatch="auto"] { background-image: linear-gradient(135deg, #ffffff 48%, #1f2328 52%); }
+.app-theme-select[data-swatch="light"]::before,
+.app-theme-swatch[data-swatch="light"] { background-color: #ffffff; }
+.app-theme-select[data-swatch="dark"]::before,
+.app-theme-swatch[data-swatch="dark"] { background-color: #1c2128; }
+.app-theme-select[data-swatch="github"]::before,
+.app-theme-swatch[data-swatch="github"] { background-image: linear-gradient(135deg, #ffffff 48%, #0969da 52%); }
+.app-theme-select[data-swatch="newsprint"]::before,
+.app-theme-swatch[data-swatch="newsprint"] { background-color: #f3efe6; }
+.app-theme-select[data-swatch="sepia"]::before,
+.app-theme-swatch[data-swatch="sepia"] { background-color: #ede0c8; }
+.app-theme-select[data-swatch="night"]::before,
+.app-theme-swatch[data-swatch="night"] { background-color: #141925; }
+.app-theme-select[data-swatch="contrast"]::before,
+.app-theme-swatch[data-swatch="contrast"] { background-image: linear-gradient(135deg, #ffffff 48%, #000000 52%); }
+
+@supports (appearance: base-select) {
+  .app-select,
+  .app-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .app-select:open {
+    background-color: var(--app-surface-hover);
+    color: var(--app-text);
+    outline: 0;
+  }
+
+  .app-select::picker-icon {
+    border-bottom: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    color: inherit;
+    content: "";
+    display: inline-block;
+    height: 5px;
+    margin: -2px 1px 0 2px;
+    opacity: 0.7;
+    transform: rotate(45deg);
+    transition: transform 140ms var(--app-ease), opacity 120ms ease;
+    width: 5px;
+  }
+
+  .app-select:open::picker-icon {
+    margin-top: 2px;
+    opacity: 0.95;
+    transform: rotate(225deg);
+  }
+
+  .app-select::picker(select) {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border-strong);
+    border-radius: 10px;
+    box-shadow: var(--app-shadow);
+    color: var(--app-text);
+    font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin-block: 4px;
+    min-width: max(anchor-size(width), 172px);
+    padding: 4px;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+    transition:
+      opacity 120ms ease,
+      transform 120ms var(--app-ease),
+      display 120ms allow-discrete,
+      overlay 120ms allow-discrete;
+  }
+
+  .app-select::picker(select):popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    .app-select::picker(select):popover-open {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+    }
+  }
+
+  /* Right-align the titlebar Theme menu flush with its trigger so it stays clear of window controls. */
+  .app-theme-select::picker(select) {
+    inset-inline-start: auto;
+    inset-inline-end: anchor(right);
+  }
+
+  .app-select option {
+    align-items: center;
+    background: transparent;
+    border-radius: var(--app-radius-sm);
+    color: var(--app-text);
+    cursor: default;
+    display: flex;
+    font-size: 12.5px;
+    font-weight: 460;
+    gap: 8px;
+    line-height: 1.3;
+    min-height: 29px;
+    padding: 4px 10px 4px 9px;
+    transition: background-color 80ms ease, color 80ms ease;
+  }
+
+  .app-select option:hover,
+  .app-select option:focus {
+    background: var(--app-surface-hover);
+    outline: 0;
+  }
+
+  .app-select option:checked {
+    background: color-mix(in srgb, var(--app-accent) 10%, transparent);
+    color: var(--app-accent);
+    font-weight: 580;
+  }
+
+  .app-select option::checkmark {
+    color: var(--app-accent);
+    content: "✓";
+    font-size: 12px;
+    font-weight: 650;
+    margin-left: auto;
+    order: 2;
+    padding-left: 12px;
+  }
+
+  .app-block-select::picker(select) {
+    min-width: 184px;
+  }
+  .app-block-select option[value="1"] { font-size: 15.5px; font-weight: 700; min-height: 32px; }
+  .app-block-select option[value="2"] { font-size: 14px; font-weight: 680; min-height: 31px; }
+  .app-block-select option[value="3"] { font-size: 13px; font-weight: 640; }
+  .app-block-select option[value="4"] { font-size: 12.5px; font-weight: 600; }
+  .app-block-select option[value="5"] { font-size: 12px; font-weight: 580; }
+  .app-block-select option[value="6"] { font-size: 11.5px; font-weight: 560; opacity: 0.85; }
 }
 .app-visually-hidden {
   position: absolute;
@@ -144,10 +371,210 @@ button {
   border-bottom: 1px solid var(--app-border);
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(160px, 2fr) minmax(220px, 1fr);
-  height: 45px;
+  height: var(--app-titlebar-height);
   padding: 0 10px;
   position: relative;
   z-index: 40;
+}
+
+.markora-app[data-desktop-chrome="overlay"] .app-titlebar,
+.markora-app[data-desktop-chrome="mac"] .app-titlebar {
+  -webkit-app-region: drag;
+  background: var(--app-surface);
+  user-select: none;
+}
+
+.markora-app[data-desktop-chrome] .app-titlebar button,
+.markora-app[data-desktop-chrome] .app-titlebar select,
+.markora-app[data-desktop-chrome] .app-titlebar label,
+.markora-app[data-desktop-chrome] .app-menubar,
+.markora-app[data-desktop-chrome] .app-menu-popup {
+  -webkit-app-region: no-drag;
+}
+
+.markora-app[data-desktop-chrome="overlay"] .app-titlebar,
+.markora-app[data-desktop-chrome="linux"] .app-titlebar {
+  gap: 8px;
+  grid-template-columns: auto minmax(100px, 1fr) auto;
+}
+
+.markora-app[data-desktop-chrome="overlay"] .app-titlebar {
+  padding-right: max(142px, calc(100vw - env(titlebar-area-width, 100vw) + 10px));
+}
+
+.markora-app[data-desktop-chrome="overlay"] .app-brand-name,
+.markora-app[data-desktop-chrome="linux"] .app-brand-name {
+  display: none;
+}
+
+.markora-app[data-desktop-chrome="mac"] .app-titlebar {
+  padding-left: 78px;
+}
+
+.app-menubar {
+  align-items: center;
+  display: flex;
+  margin-left: 4px;
+  position: relative;
+}
+
+.app-menubar-full {
+  align-items: center;
+  display: flex;
+  gap: 1px;
+}
+
+.app-menubar-compact {
+  display: none;
+  position: relative;
+}
+
+@media (max-width: 1040px) {
+  .app-menubar-full {
+    display: none;
+  }
+  .app-menubar-compact {
+    display: flex;
+  }
+}
+
+.app-menubar-slot {
+  position: relative;
+}
+
+.app-menubar-trigger {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--app-text-soft);
+  cursor: default;
+  display: inline-flex;
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 26px;
+  justify-content: center;
+  padding: 0 8px;
+  transition: background-color 100ms ease, color 100ms ease;
+  white-space: nowrap;
+}
+
+.app-menubar-compact-trigger {
+  height: 30px;
+  padding: 0;
+  width: 30px;
+}
+
+.app-menubar-trigger:hover,
+.app-menubar-trigger[data-open="true"] {
+  background: var(--app-surface-hover);
+  color: var(--app-text);
+}
+
+.app-menubar-trigger:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--app-accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.app-menu-dropdown {
+  left: 0;
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 120;
+}
+
+.app-menu-popup {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-strong);
+  border-radius: 9px;
+  box-shadow: var(--app-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 224px;
+  padding: 4px;
+}
+
+.app-menu-separator {
+  background: var(--app-border);
+  height: 1px;
+  margin: 4px 8px;
+}
+
+.app-menu-submenu-wrap {
+  position: relative;
+}
+
+.app-menu-submenu-anchor {
+  left: calc(100% + 2px);
+  position: absolute;
+  top: -4px;
+  z-index: 125;
+}
+
+.app-menu-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--app-text);
+  cursor: default;
+  display: flex;
+  font-size: 12.5px;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  text-align: left;
+  transition: background-color 80ms ease;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.app-menu-item:not(:disabled):hover,
+.app-menu-item[data-open="true"] {
+  background: var(--app-surface-hover);
+}
+
+.app-menu-item:disabled {
+  color: var(--app-text-faint);
+  opacity: 0.45;
+}
+
+.app-menu-item-check {
+  align-items: center;
+  color: var(--app-accent);
+  display: inline-flex;
+  flex: 0 0 16px;
+  justify-content: center;
+}
+
+.app-menu-radio-dot {
+  background: currentColor;
+  border-radius: 999px;
+  display: block;
+  height: 6px;
+  width: 6px;
+}
+
+.app-menu-item-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-menu-item-shortcut {
+  color: var(--app-text-faint);
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  margin-left: 18px;
+}
+
+.app-menu-item-arrow {
+  align-items: center;
+  color: var(--app-text-faint);
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: 12px;
 }
 
 .app-titlebar-leading,
@@ -274,7 +701,7 @@ button {
 
 .app-workspace {
   display: flex;
-  height: calc(100% - 45px);
+  height: calc(100% - var(--app-titlebar-height));
   min-height: 0;
   position: relative;
 }
@@ -294,20 +721,61 @@ button {
   z-index: 30;
 }
 
+.markora-app[data-sidebar-resizing] .app-sidebar {
+  transition: none;
+}
+
+.markora-app[data-sidebar-resizing],
+.markora-app[data-sidebar-resizing] * {
+  cursor: col-resize !important;
+}
+
+.app-sidebar-resizer {
+  bottom: 0;
+  cursor: col-resize;
+  left: calc(var(--app-sidebar-current) - 3px);
+  position: absolute;
+  top: 0;
+  touch-action: none;
+  width: 6px;
+  z-index: 32;
+}
+
+.app-sidebar-resizer::after {
+  background: transparent;
+  bottom: 0;
+  content: "";
+  left: 2px;
+  position: absolute;
+  top: 0;
+  transition: background-color 120ms ease 80ms;
+  width: 2px;
+}
+
+.app-sidebar-resizer:hover::after,
+.app-sidebar-resizer:focus-visible::after,
+.markora-app[data-sidebar-resizing] .app-sidebar-resizer::after {
+  background: color-mix(in srgb, var(--app-accent) 70%, transparent);
+}
+
+.app-sidebar-resizer:focus-visible {
+  outline: 0;
+}
+
 .app-sidebar[data-open="true"] {
-  flex-basis: 265px;
+  flex-basis: var(--app-sidebar-current);
   opacity: 1;
   transform: none;
   visibility: visible;
 }
 
 .app-sidebar-tabs {
-  align-items: end;
+  align-items: stretch;
   border-bottom: 1px solid var(--app-border);
   display: flex;
-  flex: 0 0 44px;
+  flex: 0 0 var(--app-subheader-height);
   gap: 2px;
-  padding: 7px 8px 0;
+  padding: 0 8px;
 }
 
 .app-sidebar-tab {
@@ -320,9 +788,14 @@ button {
   font-size: 11.5px;
   font-weight: 600;
   gap: 5px;
-  height: 37px;
+  margin-bottom: -1px;
   padding: 0 7px;
   white-space: nowrap;
+}
+
+.app-sidebar-tab-icon {
+  margin-left: auto;
+  padding: 0 8px;
 }
 
 .app-sidebar-tab:hover {
@@ -549,23 +1022,25 @@ button {
 }
 
 .app-sidebar-footer {
+  align-items: center;
   border-top: 1px solid var(--app-border);
   display: flex;
-  flex: 0 0 42px;
-  gap: 5px;
-  padding: 6px 8px;
+  flex: 0 0 var(--app-footer-height);
+  gap: 4px;
+  padding: 3px 6px;
 }
 
 .app-sidebar-footer button {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   color: var(--app-text-soft);
   display: flex;
   flex: 1 1 50%;
   font-size: 11.5px;
   gap: 6px;
+  height: 26px;
   justify-content: center;
 }
 
@@ -588,7 +1063,7 @@ button {
   background: color-mix(in srgb, var(--app-surface) 96%, transparent);
   border-bottom: 1px solid var(--app-border);
   display: flex;
-  flex: 0 0 43px;
+  flex: 0 0 var(--app-toolbar-height);
   gap: 4px;
   justify-content: safe center;
   overflow-x: auto;
@@ -617,28 +1092,19 @@ button {
 }
 
 .app-block-select {
-  appearance: none;
-  background-color: transparent;
-  background-image: linear-gradient(45deg, transparent 50%, var(--app-text-faint) 50%), linear-gradient(135deg, var(--app-text-faint) 50%, transparent 50%);
-  background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;
-  background-repeat: no-repeat;
-  background-size: 4px 4px, 4px 4px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--app-text-soft);
   font-size: 12px;
-  height: 30px;
-  padding: 0 26px 0 9px;
-  width: 112px;
+  justify-content: space-between;
+  min-width: 114px;
+  padding: 0 9px;
 }
-
-.app-block-select:hover {
-  background-color: var(--app-surface-hover);
-}
-
-.app-block-select:disabled {
-  color: var(--app-text-faint);
-  opacity: 0.48;
+@supports not (appearance: base-select) {
+  .app-block-select {
+    background-image: linear-gradient(45deg, transparent 50%, var(--app-text-faint) 50%), linear-gradient(135deg, var(--app-text-faint) 50%, transparent 50%);
+    background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;
+    background-repeat: no-repeat;
+    background-size: 4px 4px, 4px 4px;
+    padding-right: 24px;
+  }
 }
 
 .app-document-viewport {
@@ -658,6 +1124,7 @@ button {
   --mdw-editor-background: transparent;
   --mdw-editor-min-block-size: calc(100vh - 190px);
   --mdw-editor-padding: 62px 32px 160px;
+  --mdw-image-radius: var(--app-radius-md);
   margin: 0 auto;
   max-width: min(100%, calc(var(--app-editor-width, 800px) * var(--app-zoom, 1)));
   min-height: 100%;
@@ -730,7 +1197,6 @@ button {
 }
 
 .app-editor > .ProseMirror img {
-  border-radius: 7px;
   max-width: 100%;
 }
 
@@ -818,7 +1284,7 @@ button {
   border-top: 1px solid var(--app-border);
   color: var(--app-text-faint);
   display: flex;
-  flex: 0 0 28px;
+  flex: 0 0 var(--app-footer-height);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   justify-content: space-between;
@@ -929,10 +1395,9 @@ button {
 
 .app-status-button:focus-visible,
 .app-file-location:focus-visible,
-.app-theme-picker select:focus-visible,
 .app-recents-clear:focus-visible,
 .app-reveal-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--app-accent) 55%, transparent);
   outline-offset: 1px;
 }
 
@@ -981,7 +1446,7 @@ button {
 }
 
 .app-toast {
-  align-items: flex-start;
+  align-items: center;
   animation: app-toast-in 220ms var(--app-ease);
   background: var(--app-surface);
   border: 1px solid color-mix(in srgb, var(--app-danger) 30%, var(--app-border));
@@ -1003,7 +1468,7 @@ button {
 .app-toast-icon {
   color: var(--app-danger);
   display: inline-flex;
-  padding-top: 1px;
+  flex: 0 0 auto;
 }
 
 .app-toast-copy {
@@ -1023,17 +1488,45 @@ button {
   overflow-wrap: anywhere;
 }
 
-.app-toast button {
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  color: var(--app-text-soft);
+.app-toast-action {
+  align-items: center;
+  align-self: center;
+  background: var(--app-surface-soft);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text);
+  cursor: pointer;
   display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 560;
+  height: var(--app-control-sm);
   margin-left: 4px;
-  padding: 3px;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 
-.app-toast button:hover {
+.app-toast-action:hover {
+  background: var(--app-surface-hover);
+}
+
+.app-toast-action:focus-visible {
+  outline: var(--app-focus-outline);
+  outline-offset: 1px;
+}
+
+.app-toast .app-toast-dismiss {
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text-soft);
+  cursor: pointer;
+  display: inline-flex;
+  margin-left: 2px;
+  padding: 4px;
+}
+
+.app-toast .app-toast-dismiss:hover {
   background: var(--app-surface-hover);
   color: var(--app-text);
 }
@@ -1057,20 +1550,43 @@ button {
     display: none;
   }
 
-  .app-theme-picker select {
-    max-width: 92px;
+  .app-theme-select {
+    max-width: 108px;
   }
 
-  .app-sidebar[data-open="true"] {
-    flex-basis: 190px;
+  .markora-app {
+    --app-sidebar-current: min(var(--app-sidebar-width, 265px), 210px);
   }
 
-  .app-sidebar-tab .markora-icon {
+  .app-sidebar-tab:not(.app-sidebar-tab-icon) .markora-icon {
     display: none;
   }
 
   .app-editor {
     --mdw-editor-padding: 42px 24px 120px;
+  }
+}
+
+/* Toolbar adapts to its own real width (sidebar open/closed, window size), not the
+   viewport, so file tools collapse before any editing button gets clipped. The query
+   container is the toolbar itself: layout containment on an ancestor of the editor
+   would capture fixed-position overlays such as the context menu. 708px is the
+   measured width of the complete toolbar content (fixed-size buttons + select). */
+.app-toolbar {
+  container-name: app-toolbar;
+  container-type: inline-size;
+}
+
+@container app-toolbar (max-width: 707.98px) {
+  .app-file-tools,
+  .app-file-tools + .app-toolbar-divider {
+    display: none;
+  }
+}
+
+@container app-toolbar (max-width: 560px) {
+  .app-block-select {
+    min-width: 0;
   }
 }
 
@@ -1171,7 +1687,7 @@ button {
   padding: 8px;
   position: absolute;
   right: 16px;
-  top: 52px;
+  top: calc(var(--app-subheader-height) + var(--app-toolbar-height) + 8px);
   width: min(470px, calc(100% - 24px));
   z-index: 26;
 }
@@ -1181,11 +1697,11 @@ button {
   align-items: center;
   background: var(--app-bg);
   border: 1px solid var(--app-border);
-  border-radius: 8px;
+  border-radius: var(--app-radius-md);
   color: var(--app-text-faint);
   display: flex;
   gap: 4px;
-  height: 32px;
+  height: var(--app-control-md);
   min-width: 0;
   padding: 0 3px 0 9px;
   transition: border-color 120ms ease, box-shadow 120ms ease;
@@ -1235,7 +1751,7 @@ button {
   transition: background-color 120ms ease, color 120ms ease;
   width: 26px;
 }
-.app-find-icon { height: 32px; width: 30px; border-radius: 7px; }
+.app-find-icon { height: var(--app-control-md); width: 30px; border-radius: var(--app-radius-md); }
 .app-find-toggle:hover,
 .app-find-icon:not(:disabled):hover { background: var(--app-surface-hover); color: var(--app-text); }
 .app-find-toggle[aria-checked="true"] {
@@ -1254,19 +1770,24 @@ button {
   align-items: center;
   background: var(--app-surface-soft);
   border: 1px solid var(--app-border);
-  border-radius: 7px;
+  border-radius: var(--app-radius-md);
   color: var(--app-text);
   display: inline-flex;
   font-size: 12px;
   font-weight: 540;
   gap: 5px;
-  height: 32px;
+  height: var(--app-control-md);
   padding: 0 10px;
   white-space: nowrap;
 }
 .app-find-text-button + .app-find-text-button { margin-left: 4px; }
 .app-find-text-button:not(:disabled):hover { background: var(--app-surface-hover); }
-.app-find-text-button:disabled { opacity: 0.45; }
+.app-find-text-button:disabled {
+  background: var(--app-surface-soft);
+  border-color: var(--app-border);
+  color: color-mix(in srgb, var(--app-text-faint) 62%, transparent);
+  cursor: not-allowed;
+}
 .app-find-toggle:focus-visible,
 .app-find-icon:focus-visible,
 .app-find-text-button:focus-visible {
@@ -1283,9 +1804,76 @@ button {
 }
 .app-search-match { background-color: color-mix(in srgb, #ffc857 42%, transparent); border-radius: 2px; }
 .app-search-current { background-color: color-mix(in srgb, #ff9f1c 70%, transparent); outline: 1px solid currentColor; }
-.app-syntax-source { width: 100%; min-height: 10rem; font: 14px/1.6 monospace; padding: .75rem; color: inherit; background: var(--app-bg); border: 1px solid currentColor; border-radius: 6px; }
-.markora-dialog-actions:has(.app-syntax-source) { flex-wrap: wrap; }
 .mdw-math math { font-size: 1.15em; }
+
+/* Shared form & control primitives used across dialogs (Link, Source, Preferences). */
+.app-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.app-field-label {
+  color: var(--mdw-color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.app-input,
+.app-textarea {
+  appearance: none;
+  background: var(--mdw-color-surface-subtle);
+  border: 1px solid var(--mdw-color-border-strong);
+  border-radius: var(--app-radius-md);
+  color: var(--mdw-color-text);
+  font: inherit;
+  font-size: 13px;
+  margin: 0;
+  min-width: 0;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+  width: 100%;
+}
+.app-input {
+  height: var(--app-control-lg);
+  line-height: 1;
+  padding: 0 11px;
+}
+.app-input-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.app-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  min-height: 11rem;
+  padding: 10px 12px;
+  resize: vertical;
+}
+.app-input::placeholder,
+.app-textarea::placeholder {
+  color: color-mix(in srgb, var(--mdw-color-muted) 72%, transparent);
+}
+.app-input:focus,
+.app-textarea:focus {
+  background: var(--mdw-color-surface);
+  border-color: var(--mdw-color-accent);
+  box-shadow: var(--app-focus-ring);
+  outline: 0;
+}
+/* Paired input + action button row: both controls share --app-control-lg and --app-radius-md. */
+.app-control-row {
+  align-items: stretch;
+  display: flex;
+  gap: 8px;
+}
+.app-control-row > .app-input {
+  flex: 1 1 auto;
+}
+.app-control-row > .markora-dialog-button {
+  flex: 0 0 auto;
+  min-width: 68px;
+}
 
 /* Keyboard shortcuts reference */
 .markora-dialog-editor:has(.app-shortcuts) { max-width: min(820px, calc(100vw - 32px)); }
@@ -1329,27 +1917,12 @@ button {
 }
 
 /* Insert link */
-.app-link-form { display: grid; gap: 10px; margin-top: 4px; }
-.app-link-form label { display: grid; gap: 4px; }
-.app-link-form label > span { color: var(--mdw-color-muted); font-size: 11.5px; font-weight: 600; }
-.app-link-form input {
-  background: var(--mdw-color-surface-subtle);
-  border: 1px solid var(--mdw-color-border-strong);
-  border-radius: 8px;
-  color: var(--mdw-color-text);
-  font: inherit;
-  font-size: 13px;
-  height: 36px;
-  padding: 0 10px;
+.app-link-form { display: grid; gap: 12px; }
+.markora-dialog-editor:has(.app-link-form) { max-width: min(480px, calc(100vw - 32px)); }
+.markora-dialog-editor:has(.app-preferences) {
+  max-height: min(740px, calc(100vh - 48px));
+  max-width: min(640px, calc(100vw - 32px));
 }
-.app-link-form input:focus {
-  border-color: var(--mdw-color-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mdw-color-accent) 18%, transparent);
-  outline: 0;
-}
-.markora-dialog-button-primary:disabled { cursor: not-allowed; opacity: 0.5; }
-.markora-dialog-editor:has(.app-link-form) { max-width: min(500px, calc(100vw - 32px)); }
-.markora-dialog-editor:has(.app-preferences) { max-width: min(560px, calc(100vw - 32px)); }
 
 /* Status bar brief confirmation */
 .app-status-notice {
@@ -1446,6 +2019,13 @@ button {
   display: flex;
   flex: 0 0 auto;
   gap: 1px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+/* Header actions appear on hover/focus, like VS Code's explorer, keeping the tree calm. */
+.app-files:hover .app-files-actions,
+.app-files:focus-within .app-files-actions {
+  opacity: 1;
 }
 .app-files-icon-button {
   align-items: center;
@@ -1484,9 +2064,13 @@ button {
   min-height: 0;
   overflow: auto;
   padding: 8px;
-  scrollbar-width: thin;
 }
+/* Every row reserves the same chevron slot (files get an empty one), and each level
+   indents by exactly one slot + gap, so a child's chevron column sits under its
+   parent's icon and icons/labels align across files and folders at every depth. */
 .app-tree-item {
+  --tree-twisty: 14px;
+  --tree-gap: 6px;
   align-items: center;
   background: transparent;
   border: 0;
@@ -1494,13 +2078,20 @@ button {
   color: var(--app-text-soft);
   display: flex;
   font-size: 12.5px;
-  gap: 6px;
+  gap: var(--tree-gap);
   line-height: 1.35;
-  padding: 6px 8px 6px calc(9px + var(--tree-depth, 0) * 14px);
+  padding: 6px 8px 6px calc(6px + var(--tree-depth, 0) * (var(--tree-twisty) + var(--tree-gap)));
   position: relative;
   text-align: left;
   transition: background-color 120ms ease, color 120ms ease;
   width: 100%;
+}
+.app-tree-twisty {
+  align-items: center;
+  color: var(--app-text-faint);
+  display: inline-flex;
+  flex: 0 0 var(--tree-twisty);
+  justify-content: center;
 }
 .app-tree-item:hover {
   background: var(--app-surface-hover);
@@ -1536,7 +2127,7 @@ button {
 }
 
 /* Quick open palette (Ctrl+P) */
-.app-quick-open::backdrop { background: rgba(15, 17, 15, 0.28); }
+.app-quick-open::backdrop { background: var(--app-backdrop-color, rgba(15, 17, 15, 0.32)); }
 .app-quick-open {
   background: var(--app-surface);
   border: 1px solid var(--app-border-strong);
@@ -1548,6 +2139,8 @@ button {
   max-height: min(460px, 72vh);
   overflow: hidden;
   padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
   width: min(520px, calc(100vw - 32px));
 }
 .app-quick-open:not([open]) { display: none; }
@@ -1588,7 +2181,6 @@ button {
   min-height: 0;
   overflow: auto;
   padding: 6px;
-  scrollbar-width: thin;
 }
 .app-quick-open-item {
   align-items: center;
@@ -1658,28 +2250,75 @@ button {
 .app-preferences {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-top: 2px;
+  gap: 16px;
+}
+.app-pref-tabs {
+  background: var(--mdw-color-surface-subtle);
+  border: 1px solid var(--mdw-color-border);
+  border-radius: 10px;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+}
+.app-pref-tab {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--mdw-color-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12.5px;
+  font-weight: 560;
+  gap: 7px;
+  height: 30px;
+  justify-content: center;
+  padding: 0 12px;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.app-pref-tab:hover { color: var(--mdw-color-text); }
+.app-pref-tab[aria-selected="true"] {
+  background: var(--mdw-color-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  color: var(--mdw-color-text);
+  font-weight: 620;
+}
+.app-pref-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
 }
 .app-preferences section {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
 }
 .app-preferences h3 {
   color: var(--mdw-color-muted);
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.06em;
-  margin: 4px 0 0;
+  margin: 0;
   text-transform: uppercase;
+}
+.app-pref-card {
+  background: color-mix(in srgb, var(--mdw-color-surface-subtle) 55%, var(--mdw-color-surface));
+  border: 1px solid var(--mdw-color-border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 14px;
 }
 .app-pref-group {
   align-items: center;
+  border-top: 1px solid color-mix(in srgb, var(--mdw-color-border) 60%, transparent);
   display: flex;
   gap: 12px;
   justify-content: space-between;
+  padding: 7px 0;
 }
+.app-pref-group:first-child { border-top: 0; }
 .app-pref-label {
   font-size: 13px;
   font-weight: 540;
@@ -1687,21 +2326,25 @@ button {
 .app-pref-segmented {
   background: var(--mdw-color-surface-subtle);
   border: 1px solid var(--mdw-color-border);
-  border-radius: 8px;
+  border-radius: var(--app-radius-md);
   display: inline-flex;
   gap: 2px;
   padding: 2px;
 }
 .app-pref-segment {
+  align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   color: var(--mdw-color-muted);
   cursor: pointer;
+  display: inline-flex;
   font-size: 12px;
   font-weight: 540;
-  min-width: 60px;
-  padding: 5px 9px;
+  height: 26px;
+  justify-content: center;
+  min-width: 64px;
+  padding: 0 10px;
   transition: background-color 120ms ease, color 120ms ease;
 }
 .app-pref-segment:hover { color: var(--mdw-color-text); }
@@ -1712,19 +2355,20 @@ button {
   font-weight: 600;
 }
 .app-pref-toggle {
-  align-items: flex-start;
-  border-top: 1px solid color-mix(in srgb, var(--mdw-color-border) 55%, transparent);
+  align-items: center;
+  border-top: 1px solid color-mix(in srgb, var(--mdw-color-border) 60%, transparent);
   cursor: pointer;
   display: flex;
   gap: 14px;
   justify-content: space-between;
-  padding-top: 9px;
+  padding: 8px 0;
 }
-.app-pref-toggle:first-of-type { border-top: 0; padding-top: 0; }
+.app-pref-toggle:first-child { border-top: 0; }
 .app-pref-copy {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .app-pref-copy strong {
   font-size: 13px;
@@ -1733,27 +2377,646 @@ button {
 .app-pref-copy span {
   color: var(--mdw-color-muted);
   font-size: 11.5px;
-  line-height: 1.4;
+  line-height: 1.42;
 }
-.app-pref-toggle input[type="checkbox"] {
-  accent-color: var(--mdw-color-accent);
+/* Accessible native-checkbox switch so screen readers & Playwright .check() work natively. */
+.app-switch {
+  appearance: none;
+  background: color-mix(in srgb, var(--mdw-color-border-strong) 48%, var(--mdw-color-surface-subtle));
+  border: 1px solid color-mix(in srgb, var(--mdw-color-border-strong) 75%, transparent);
+  border-radius: 999px;
   cursor: pointer;
   flex: 0 0 auto;
-  height: 16px;
-  margin: 2px 0 0;
-  width: 16px;
+  height: 20px;
+  margin: 0;
+  position: relative;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  width: 36px;
+}
+.app-switch::before {
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  content: "";
+  height: 14px;
+  left: 2px;
+  position: absolute;
+  top: 2px;
+  transition: transform 140ms var(--app-ease);
+  width: 14px;
+}
+.app-switch:checked {
+  background: var(--mdw-color-accent);
+  border-color: transparent;
+}
+.app-switch:checked::before {
+  transform: translateX(16px);
+}
+.app-switch:focus-visible {
+  outline: var(--app-focus-outline);
+  outline-offset: 2px;
 }
 .app-pref-reset { margin-right: auto; }
+
+/* Selectable radio cards for image insertion strategy (3-column comparison grid) */
+.app-pref-mode-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .app-pref-mode-list {
+    grid-template-columns: 1fr;
+  }
+}
+.app-pref-mode-card {
+  align-content: start;
+  background: var(--mdw-color-surface);
+  border: 1px solid var(--mdw-color-border);
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  width: 100%;
+}
+.app-pref-mode-card:hover {
+  border-color: var(--mdw-color-border-strong);
+  background: color-mix(in srgb, var(--mdw-color-surface-subtle) 65%, var(--mdw-color-surface));
+}
+.app-pref-mode-card[aria-checked="true"] {
+  background: color-mix(in srgb, var(--mdw-color-accent) 7%, var(--mdw-color-surface));
+  border-color: var(--mdw-color-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mdw-color-accent) 28%, transparent);
+}
+.app-pref-mode-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.app-pref-mode-dot {
+  align-items: center;
+  border: 1.5px solid var(--mdw-color-border-strong);
+  border-radius: 50%;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 15px;
+  justify-content: center;
+  width: 15px;
+}
+.app-pref-mode-card[aria-checked="true"] .app-pref-mode-dot {
+  border-color: var(--mdw-color-accent);
+}
+.app-pref-mode-card[aria-checked="true"] .app-pref-mode-dot::after {
+  background: var(--mdw-color-accent);
+  border-radius: 50%;
+  content: "";
+  height: 7px;
+  width: 7px;
+}
+.app-pref-mode-title {
+  font-size: 12.5px;
+  font-weight: 620;
+  min-width: 0;
+}
+.app-pref-mode-badge {
+  background: var(--mdw-color-surface-subtle);
+  border: 1px solid var(--mdw-color-border);
+  border-radius: 999px;
+  color: var(--mdw-color-muted);
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-left: auto;
+  padding: 1px 6px;
+}
+.app-pref-mode-desc {
+  color: var(--mdw-color-muted);
+  font-size: 11.5px;
+  line-height: 1.42;
+}
+.app-pref-mode-note {
+  color: var(--mdw-color-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin: 2px 2px 0;
+}
+
+.app-pref-uploader {
+  background: color-mix(in srgb, var(--mdw-color-surface-subtle) 55%, var(--mdw-color-surface));
+  border: 1px solid var(--mdw-color-border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 13px 14px;
+}
+.app-pref-test-status {
+  align-items: flex-start;
+  border-radius: var(--app-radius-md);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: 8px 11px;
+}
+.app-pref-test-status .markora-icon {
+  margin-top: 1px;
+}
+.app-pref-test-status[data-state="ok"] {
+  background: color-mix(in srgb, var(--app-success) 10%, var(--mdw-color-surface));
+  border: 1px solid color-mix(in srgb, var(--app-success) 34%, var(--mdw-color-border));
+  color: var(--mdw-color-text);
+}
+.app-pref-test-status[data-state="ok"] .markora-icon {
+  color: var(--app-success);
+}
+.app-pref-test-status[data-state="error"] {
+  background: color-mix(in srgb, var(--app-danger) 9%, var(--mdw-color-surface));
+  border: 1px solid color-mix(in srgb, var(--app-danger) 36%, var(--mdw-color-border));
+  color: var(--app-danger);
+}
+.app-pref-protocol {
+  background: var(--mdw-color-surface);
+  border: 1px solid var(--mdw-color-border);
+  border-radius: var(--app-radius-md);
+  color: var(--mdw-color-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 11.5px;
+  gap: 8px;
+  line-height: 1.45;
+  padding: 10px 12px;
+}
+.app-pref-protocol-summary {
+  margin: 0;
+}
+.app-pref-protocol-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+.app-pref-protocol-list > div {
+  align-items: baseline;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 62px minmax(0, 1fr);
+}
+.app-pref-protocol-list dt {
+  color: var(--mdw-color-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.app-pref-protocol-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.app-pref-protocol code {
+  background: var(--mdw-color-surface-subtle);
+  border-radius: 4px;
+  color: var(--mdw-color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  padding: 1px 5px;
+}
 .app-files-icon-button:focus-visible,
 .app-tree-item:focus-visible,
+.app-pref-tab:focus-visible,
+.app-pref-mode-card:focus-visible,
 .app-pref-segment:focus-visible,
 .app-external-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
+  outline: var(--app-focus-outline);
   outline-offset: 1px;
+}
+
+/* Native child utility window shell (Preferences, Keyboard Shortcuts, Source editor). */
+.app-child-window {
+  background: var(--app-surface);
+  color: var(--app-text);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  width: 100vw;
+}
+.app-window-shell {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-window-header {
+  align-items: flex-start;
+  background: var(--app-surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border) 82%, transparent);
+  display: grid;
+  flex: 0 0 auto;
+  gap: 13px;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: 16px 22px 14px;
+}
+.app-window-header h1 {
+  font-size: 15.5px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  margin: 0 0 2px;
+}
+.app-window-body {
+  background: var(--app-surface);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px;
+}
+.app-window-body .app-textarea {
+  height: 100%;
+  min-height: 14rem;
+  resize: none;
+}
+.app-window-footer {
+  align-items: center;
+  background: color-mix(in srgb, var(--app-surface-soft) 72%, var(--app-surface));
+  border-top: 1px solid color-mix(in srgb, var(--app-border) 82%, transparent);
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 22px;
 }
 #markora-print { display: none; }
 @media print {
   body > :not(#markora-print) { display: none !important; }
   #markora-print { display: block !important; }
   html, body { margin: 0 !important; height: auto !important; overflow: visible !important; background: white !important; }
+}
+
+/* ── Editor tabs ──────────────────────────────────────────────────────────────── */
+.app-tabs {
+  align-items: stretch;
+  background: var(--app-surface-soft);
+  border-bottom: 1px solid var(--app-border);
+  display: flex;
+  flex: 0 0 var(--app-subheader-height);
+  min-width: 0;
+  position: relative;
+  z-index: 25;
+}
+.app-tabs-list {
+  align-items: stretch;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.app-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+.app-tab {
+  align-items: center;
+  border-right: 1px solid color-mix(in srgb, var(--app-border) 75%, transparent);
+  color: var(--app-text-soft);
+  cursor: default;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  gap: 6px;
+  margin-bottom: -1px;
+  max-width: 240px;
+  min-width: 0;
+  padding: 0 6px 0 12px;
+  position: relative;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+.app-tab > .markora-icon {
+  color: var(--app-text-faint);
+}
+.app-tab:hover {
+  background: color-mix(in srgb, var(--app-surface-hover) 65%, transparent);
+  color: var(--app-text);
+}
+.app-tab[data-active] {
+  background: var(--app-surface);
+  border-bottom: 1px solid var(--app-surface);
+  color: var(--app-text);
+}
+.app-tab[data-active]::before {
+  background: var(--app-accent);
+  content: "";
+  height: 2px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.app-tab[data-active] > .markora-icon {
+  color: var(--app-accent);
+}
+.app-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
+  outline-offset: -2px;
+}
+.app-tab[data-drop="before"] {
+  box-shadow: inset 2px 0 0 var(--app-accent);
+}
+.app-tab[data-drop="after"] {
+  box-shadow: inset -2px 0 0 var(--app-accent);
+}
+.app-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-tab-description {
+  color: var(--app-text-faint);
+  flex: 0 1 auto;
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-tab-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-radius-xs);
+  color: var(--app-text-soft);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 20px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  width: 20px;
+}
+.app-tab:hover .app-tab-close,
+.app-tab[data-active] .app-tab-close,
+.app-tab[data-dirty] .app-tab-close {
+  opacity: 1;
+}
+.app-tab-close:hover {
+  background: color-mix(in srgb, var(--app-text) 10%, transparent);
+  color: var(--app-text);
+}
+.app-tab-dirty-dot {
+  background: currentColor;
+  border-radius: 50%;
+  display: none;
+  height: 8px;
+  width: 8px;
+}
+/* Unsaved: a dot in the close slot that turns into × when hovered (VS Code behaviour). */
+.app-tab[data-dirty] .app-tab-dirty-dot {
+  display: block;
+}
+.app-tab[data-dirty] .app-tab-close > .markora-icon {
+  display: none;
+}
+.app-tab[data-dirty] .app-tab-close:hover .app-tab-dirty-dot {
+  display: none;
+}
+.app-tab[data-dirty] .app-tab-close:hover > .markora-icon {
+  display: inline-flex;
+}
+.app-tabs-new {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--app-text-faint);
+  display: flex;
+  flex: 0 0 34px;
+  justify-content: center;
+}
+.app-tabs-new:hover {
+  background: color-mix(in srgb, var(--app-surface-hover) 65%, transparent);
+  color: var(--app-text);
+}
+.app-tabs-new:focus-visible {
+  outline: var(--app-focus-outline);
+  outline-offset: -2px;
+}
+.markora-app[data-focus-mode="true"] .app-tabs {
+  display: none;
+}
+
+/* ── File tree: selection, keyboard focus, inline editing, drag targets ─────────── */
+.app-files-tree {
+  outline: 0;
+}
+.app-tree-item {
+  cursor: default;
+  user-select: none;
+}
+.app-tree-item[aria-selected="true"] {
+  background: color-mix(in srgb, var(--app-accent) 10%, transparent);
+  color: var(--app-text);
+}
+.app-files-tree:focus .app-tree-item[aria-selected="true"] {
+  background: color-mix(in srgb, var(--app-accent) 17%, transparent);
+}
+.app-files-tree:focus-visible .app-tree-item[data-focused],
+.app-files-tree:focus .app-tree-item[data-focused][aria-selected="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 65%, transparent);
+}
+.app-tree-item[data-drop-zone] {
+  background: color-mix(in srgb, var(--app-accent) 9%, transparent);
+}
+.app-files-tree[data-drop-root] {
+  background: color-mix(in srgb, var(--app-accent) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 40%, transparent);
+}
+.app-tree-editing {
+  padding-block: 3px;
+}
+.app-tree-input {
+  background: var(--app-surface);
+  border: 1px solid var(--app-accent);
+  border-radius: var(--app-radius-xs);
+  box-shadow: var(--app-focus-ring);
+  color: var(--app-text);
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: 12.5px;
+  height: 24px;
+  min-width: 0;
+  outline: 0;
+  padding: 0 6px;
+}
+.app-tree-drag-ghost {
+  background: var(--app-accent);
+  border-radius: 999px;
+  color: var(--mdw-color-on-accent, #fff);
+  font: 600 12px var(--app-ui-font);
+  left: -200px;
+  padding: 3px 10px;
+  position: fixed;
+  top: -200px;
+}
+
+/* ── Search in folder ──────────────────────────────────────────────────────────── */
+.app-search-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-search-panel-controls {
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border) 65%, transparent);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 8px;
+}
+.app-search-panel-field {
+  height: var(--app-control-md);
+}
+.app-search-scope {
+  align-items: center;
+  color: var(--app-text-faint);
+  display: flex;
+  font-size: 11px;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 2px;
+}
+.app-search-scope-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-search-scope-clear {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--app-text-faint);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 18px;
+  justify-content: center;
+  padding: 0;
+  width: 18px;
+}
+.app-search-scope-clear:hover {
+  background: var(--app-surface-hover);
+  color: var(--app-text);
+}
+.app-search-summary {
+  color: var(--app-text-faint);
+  font-size: 11px;
+  margin: 0;
+  padding: 0 2px;
+}
+.app-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 4px 12px;
+}
+.app-search-file-header {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-radius-xs);
+  color: var(--app-text);
+  display: flex;
+  font-size: 12px;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: left;
+  width: 100%;
+}
+.app-search-file-header:hover {
+  background: var(--app-surface-hover);
+}
+.app-search-file-header > .markora-icon {
+  color: var(--app-text-faint);
+}
+.app-search-file-name {
+  flex: 0 1 auto;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-search-file-folder {
+  color: var(--app-text-faint);
+  flex: 0 1 auto;
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-search-file-count {
+  background: var(--app-surface-hover);
+  border-radius: 999px;
+  color: var(--app-text-soft);
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  padding: 0 6px;
+}
+.app-search-line {
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-radius-xs);
+  color: var(--app-text-soft);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.45;
+  min-width: 0;
+  padding: 3px 8px 3px 14px;
+  text-align: left;
+  width: 100%;
+}
+.app-search-line:hover {
+  background: var(--app-surface-hover);
+  color: var(--app-text);
+}
+.app-search-line[data-active] {
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent);
+  color: var(--app-text);
+}
+.app-search-line-number {
+  color: var(--app-text-faint);
+  flex: 0 0 26px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.app-search-line-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-search-line mark {
+  background: color-mix(in srgb, #ffc857 45%, transparent);
+  border-radius: 2px;
+  color: inherit;
+  padding: 0 1px;
+}
+.app-search-file-header:focus-visible,
+.app-search-line:focus-visible,
+.app-search-scope-clear:focus-visible {
+  outline: var(--app-focus-outline);
+  outline-offset: -1px;
 }

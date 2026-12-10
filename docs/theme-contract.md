@@ -140,6 +140,7 @@ The reference values live in `markora/themes.css`; the unthemed fallback remains
 | `--mdw-shadow-caret`, `--mdw-shadow-subtle`, `--mdw-shadow-control`, `--mdw-shadow-overlay`, `--mdw-code-block-inset-shadow`, `--mdw-task-checked-shadow` | Elevation and contrast effects; reference contrast modes remove nonessential shadows |
 | `--mdw-syntax-keyword`, `--mdw-syntax-literal`, `--mdw-syntax-name`, `--mdw-syntax-property`, `--mdw-syntax-string`, `--mdw-syntax-comment`, `--mdw-syntax-type`, `--mdw-syntax-operator` | Code syntax roles shared by static and active code blocks |
 | `--mdw-task-background`, `--mdw-task-checked-background`, `--mdw-task-checked-color`, `--mdw-image-status-background`, `--mdw-code-active-line-background` | Component-specific state fills |
+| `--mdw-upload-overlay-background`, `--mdw-upload-overlay-danger-background`, `--mdw-upload-overlay-color`, `--mdw-upload-overlay-text-shadow`, `--mdw-upload-overlay-track`, `--mdw-upload-overlay-action-border`, `--mdw-upload-overlay-action-background`, `--mdw-upload-overlay-action-hover-background` | Upload preview overlay scrim, progress track, and retry/dismiss action roles |
 
 Do not encode meaning only in a custom color. The supplied DOM keeps checked state, validation text, selection outlines, disabled state, and live status semantics available independently of the palette. Hosts replacing those indicators assume responsibility for equivalent contrast and non-color cues.
 
@@ -211,6 +212,8 @@ footnote definitions retain their editable-content selection rules.
 | `--mdw-image-frame-min-size`, `--mdw-image-status-padding`, `--mdw-image-spinner-size`, `--mdw-image-spinner-border-width` | `48px`, `12px`, `20px`, `2px` |
 | `--mdw-image-source-font-size`, `--mdw-image-source-opacity`, `--mdw-image-status-font-size`, `--mdw-image-status-text-opacity`, `--mdw-image-loading-opacity` | `0.95em`, `0.72`, `12px`, `0.8`, `0.35` |
 | `--mdw-upload-drag-outline-width`, `--mdw-upload-drag-outline-offset`, `--mdw-upload-gap`, `--mdw-upload-padding-block`, `--mdw-upload-padding-inline`, `--mdw-upload-margin-inline`, `--mdw-upload-spinner-size` | `2px`, `-2px`, `6px`, `2px`, `8px`, `2px`, `12px` |
+| `--mdw-upload-preview-margin-block`, `--mdw-upload-preview-min-inline-size`, `--mdw-upload-preview-min-block-size`, `--mdw-upload-preview-max-block-size`, `--mdw-upload-preview-blur`, `--mdw-upload-overlay-padding-inline` | `4px`, `180px`, `96px`, `360px`, `0.8px`, `16px` |
+| `--mdw-upload-progress-inline-size`, `--mdw-upload-progress-block-size`, `--mdw-upload-detail-max-inline-size`, `--mdw-upload-action-padding-block`, `--mdw-upload-action-padding-inline` | `180px`, `4px`, `280px`, `3px`, `10px` |
 | `--mdw-opaque-block-radius`, `--mdw-opaque-inline-radius`, `--mdw-opaque-control-radius` | `10px`, `5px`, `6px` |
 | `--mdw-opaque-header-padding-block`, `--mdw-opaque-header-padding-inline`, `--mdw-opaque-source-padding` | `0.5rem`, `0.75rem`, `0.75rem` |
 | `--mdw-opaque-control-padding-block`, `--mdw-opaque-control-padding-inline` | `0.25rem`, `0.55rem` |

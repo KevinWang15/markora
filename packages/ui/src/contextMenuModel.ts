@@ -23,7 +23,7 @@ export function normalizeContextMenuConfig(config: ContextMenuConfig = {}): Norm
   for (const key of ["includeDefaults", "includeExtensionActions"] as const) {
     if (config[key] !== undefined && typeof config[key] !== "boolean") throw new TypeError(`${key} must be boolean.`);
   }
-  for (const key of ["transform", "onError"] as const) {
+  for (const key of ["transform", "present", "onError"] as const) {
     if (config[key] !== undefined && typeof config[key] !== "function") throw new TypeError(`${key} must be a function.`);
   }
   const messages = { ...defaults, ...config.messages };

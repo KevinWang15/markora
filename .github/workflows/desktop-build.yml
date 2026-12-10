@@ -16,7 +16,7 @@ on:
           - macos-x64
           - all
       behavior_checks:
-        description: Also package an SDK runtime and check native editing and file behavior over CDP
+        description: Also check native editing and file behavior over CDP on the packaged Electron build
         type: boolean
         default: false
 
@@ -52,7 +52,7 @@ jobs:
       - name: Build renderer and packages
         run: pnpm build:app
       - name: Package native application
-        run: node packages/app/scripts/nw.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}"
+        run: node packages/app/scripts/electron.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}"
       - name: Sign local macOS build
         if: runner.os == 'macOS'
         # Ad-hoc signing repairs signatures invalidated by bundle customization.
@@ -97,12 +97,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Package SDK runtime for native behavior checks
-        if: inputs.behavior_checks
-        run: node packages/app/scripts/nw.mjs build "${{ matrix.platform }}" "${{ matrix.arch }}" sdk
-      - name: Sign diagnostic macOS build
-        if: inputs.behavior_checks && runner.os == 'macOS'
-        run: codesign --force --deep --sign - "packages/app/release/osx-${{ matrix.arch }}-sdk/Markora.app"
       - name: Check native editing, persistence and export over CDP
         if: inputs.behavior_checks
         timeout-minutes: 4

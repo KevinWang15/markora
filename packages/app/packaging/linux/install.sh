@@ -13,12 +13,12 @@ if [ "$source_dir" != "$install_dir" ]; then
   cp -R "$source_dir/." "$install_dir/"
 fi
 
-cp "$source_dir/package.nw/icon.svg" "$icon_dir/markora.svg"
+cp "$source_dir/icon.svg" "$icon_dir/markora.svg"
 escaped_exec=$(printf '%s' "$install_dir/Markora" | sed 's/[&|\\]/\\&/g')
 
 sed \
   -e "s|@EXEC@|$escaped_exec|g" \
-  "$source_dir/package.nw/markora.desktop.template" \
+  "$source_dir/markora.desktop.template" \
   > "$applications_dir/markora.desktop"
 chmod +x "$applications_dir/markora.desktop" "$install_dir/Markora"
 

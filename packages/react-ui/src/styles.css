@@ -1,26 +1,51 @@
 /* Internal host UI; colors inherit the active Markora theme. */
-.markora-dialog::backdrop { background: rgba(15, 17, 15, 0.32); }
+.markora-dialog::backdrop {
+  background: var(--markora-dialog-backdrop, rgba(15, 17, 15, 0.32));
+}
 
 .markora-dialog {
+  --markora-control-height: 32px;
+  --markora-control-radius: 8px;
   background: var(--mdw-color-surface);
   border: 1px solid var(--mdw-color-border-strong);
-  border-radius: 13px;
+  border-radius: 14px;
   box-shadow: var(--mdw-shadow-overlay);
-  display: grid;
-  gap: 2px 14px;
-  grid-template-columns: 38px 1fr;
-  max-width: min(440px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  margin: auto;
   color: var(--mdw-color-text);
+  color-scheme: var(--mdw-color-scheme, normal);
+  display: flex;
+  flex-direction: column;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  margin: auto;
+  max-height: calc(100vh - 48px);
+  max-width: min(440px, calc(100vw - 48px));
+  overflow: hidden;
   padding: 22px;
+  user-select: none;
+  -webkit-user-select: none;
   width: 100%;
+}
+
+.markora-dialog:not([open]) { display: none; }
+.markora-dialog, .markora-dialog * { box-sizing: border-box; }
+
+.markora-dialog-header {
+  align-items: flex-start;
+  display: grid;
+  flex: 0 0 auto;
+  gap: 14px;
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+
+.markora-dialog-editor .markora-dialog-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--mdw-color-border) 78%, transparent);
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  padding: 18px 22px 15px;
 }
 
 .markora-dialog-icon {
   align-items: center;
-  background: color-mix(in srgb, var(--mdw-color-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--mdw-color-accent) 13%, transparent);
   border-radius: 9px;
   color: var(--mdw-color-accent);
   display: flex;
@@ -29,38 +54,106 @@
   width: 36px;
 }
 
+.markora-dialog-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .markora-dialog-copy h2 {
-  font-size: 16px;
-  margin: 1px 0 7px;
+  font-size: 15.5px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  margin: 0 0 3px;
 }
 
 .markora-dialog-copy p {
   color: var(--mdw-color-muted);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.48;
   margin: 0;
 }
 
+.markora-dialog-copy [role="alert"] {
+  color: var(--mdw-color-danger);
+  margin-top: 6px;
+}
+
+.markora-dialog-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--mdw-color-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  margin: -2px -4px 0 0;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+  width: 28px;
+}
+
+.markora-dialog-close:hover:not(:disabled) {
+  background: var(--mdw-color-surface-muted);
+  color: var(--mdw-color-text);
+}
+
+.markora-dialog-close:focus-visible {
+  outline: 2px solid var(--mdw-color-accent);
+  outline-offset: 1px;
+}
+
+.markora-dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
 .markora-dialog-actions {
+  align-items: center;
   display: flex;
-  gap: 7px;
-  grid-column: 1 / -1;
+  flex: 0 0 auto;
+  gap: 8px;
   justify-content: flex-end;
   margin-top: 20px;
 }
 
+/* Shared button primitive inside dialogs; height is driven solely by --markora-control-height
+   so adjacent buttons and inputs align edge-to-edge without min-height/specificity collisions. */
 .markora-dialog-button {
-  background: var(--mdw-color-surface-subtle);
+  align-items: center;
+  background: var(--mdw-color-surface);
   border: 1px solid var(--mdw-color-border-strong);
-  border-radius: 7px;
-  font-size: 12px;
+  border-radius: var(--markora-control-radius);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: 12.5px;
   font-weight: 560;
-  min-height: 32px;
-  padding: 0 13px;
+  gap: 6px;
+  height: var(--markora-control-height);
+  justify-content: center;
+  line-height: 1;
+  min-height: 0;
+  padding: 0 14px;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
 }
 
-.markora-dialog-button:hover {
+.markora-dialog-button:hover:not(:disabled) {
   background: var(--mdw-color-surface-muted);
+}
+
+.markora-dialog-button:disabled {
+  background: var(--mdw-color-surface-subtle);
+  border-color: var(--mdw-color-border);
+  color: color-mix(in srgb, var(--mdw-color-muted) 68%, transparent);
+  cursor: not-allowed;
 }
 
 .markora-dialog-button-danger {
@@ -73,30 +166,44 @@
   color: var(--mdw-color-on-accent, #fff);
 }
 
-.markora-dialog-button-primary:hover {
+.markora-dialog-button-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--mdw-color-accent) 88%, #000);
 }
 
-.markora-dialog-editor {
-  max-width: min(680px, calc(100vw - 32px));
-  padding: 24px;
-  gap: 12px 14px;
-}
-.markora-dialog-content { grid-column: 1 / -1; min-width: 0; }
-.markora-dialog-editor .markora-dialog-actions { margin-top: 4px; flex-wrap: wrap; }
-.markora-dialog-editor .markora-dialog-button { min-height: 36px; }
-.markora-dialog-editor .markora-dialog-button:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 480px) {
-  .markora-dialog-editor { padding: 18px; }
+.markora-dialog-button-primary:disabled {
+  background: color-mix(in srgb, var(--mdw-color-accent) 42%, var(--mdw-color-surface));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--mdw-color-on-accent, #fff) 82%, transparent);
 }
 
-.markora-dialog:not([open]) { display: none; }
-.markora-dialog, .markora-dialog * { box-sizing: border-box; }
-.markora-dialog { font-family: ui-sans-serif, system-ui, sans-serif; line-height: 1.5; color-scheme: var(--mdw-color-scheme, normal); }
-.markora-dialog-copy { min-width: 0; overflow-wrap: anywhere; }
-.markora-dialog-copy h2 { line-height: 1.5; }
-.markora-dialog-button { color: inherit; font-family: inherit; cursor: pointer; }
-.markora-dialog-button-primary { color: var(--mdw-color-on-accent, #fff); }
-.markora-dialog-button-danger, .markora-dialog-copy [role="alert"] { color: var(--mdw-color-danger); }
-.markora-dialog-button:focus-visible { outline: 2px solid var(--mdw-color-accent); outline-offset: 2px; }
+.markora-dialog-button:focus-visible {
+  outline: 2px solid var(--mdw-color-accent);
+  outline-offset: 2px;
+}
+
+.markora-dialog-editor {
+  --markora-control-height: 36px;
+  max-height: min(680px, calc(100vh - 48px));
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 0;
+}
+
+.markora-dialog-editor .markora-dialog-content {
+  padding: 18px 22px;
+}
+
+.markora-dialog-editor .markora-dialog-actions {
+  background: color-mix(in srgb, var(--mdw-color-surface-subtle) 70%, var(--mdw-color-surface));
+  border-top: 1px solid color-mix(in srgb, var(--mdw-color-border) 78%, transparent);
+  flex-wrap: wrap;
+  margin-top: 0;
+  padding: 13px 22px;
+}
+
+@media (max-width: 480px) {
+  .markora-dialog-editor .markora-dialog-header { padding: 16px 16px 13px; }
+  .markora-dialog-editor .markora-dialog-content { padding: 14px 16px; }
+  .markora-dialog-editor .markora-dialog-actions { padding: 12px 16px; }
+}
+
 .markora-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 0; }

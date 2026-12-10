@@ -37,7 +37,11 @@ export type ApplicationActionId =
   | "shortcuts"
   | "zoomIn"
   | "zoomOut"
-  | "zoomReset";
+  | "zoomReset"
+  | "closeTab"
+  | "nextTab"
+  | "previousTab"
+  | "findInFolder";
 
 export type ApplicationAction = Readonly<{
   enabled(): boolean;
@@ -114,6 +118,9 @@ export function matchApplicationShortcut(
   if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey))
     return null;
   const key = event.key.toLowerCase();
+  if (event.key === "Tab" && event.ctrlKey) return event.shiftKey ? "previousTab" : "nextTab";
+  if (event.key === "PageDown" && !event.shiftKey) return "nextTab";
+  if (event.key === "PageUp" && !event.shiftKey) return "previousTab";
   if (ownsHistory && (key === "z" || (key === "y" && !event.shiftKey))) {
     return key === "y" || event.shiftKey ? "redo" : "undo";
   }
@@ -122,6 +129,7 @@ export function matchApplicationShortcut(
     if (key === "o") return "openFolder";
     if (key === "m") return "math";
     if (key === "f") return "focus";
+    if (key === "h") return "findInFolder";
     if (key === "\\" || key === "|" || event.code === "Backslash") return "sidebar";
     if (key === "?" || event.code === "Slash") return "shortcuts";
     if (key === "+") return "zoomIn";
@@ -155,6 +163,8 @@ export function matchApplicationShortcut(
       return "open";
     case "s":
       return "save";
+    case "w":
+      return "closeTab";
     case "f":
     case "h":
       return "search";

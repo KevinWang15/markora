@@ -1,4 +1,7 @@
 import { MarkdownIt } from "markora/extension-api";
+import { documentNameFromPath, extractOpenPath, isMarkdownPath } from "./markdownPath";
+
+export { documentNameFromPath, extractOpenPath, isMarkdownPath };
 
 export type DocumentOutlineItem = Readonly<{
   id: string;
@@ -13,22 +16,6 @@ export type RecentDocument = Readonly<{
   path: string;
   touchedAt: number;
 }>;
-
-const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown", ".mdown", ".mkd", ".txt"]);
-
-function pathBasename(path: string) {
-  const segments = path.split(/[\\/]/u).filter(Boolean);
-  return segments[segments.length - 1] ?? path;
-}
-
-export function documentNameFromPath(path: string | null) {
-  return path ? pathBasename(path) : "Untitled.md";
-}
-
-export function isMarkdownPath(path: string) {
-  const match = /\.[^./\\]+$/u.exec(pathBasename(path));
-  return match ? MARKDOWN_EXTENSIONS.has(match[0].toLowerCase()) : false;
-}
 
 const outlineParser = new MarkdownIt("commonmark");
 
@@ -113,8 +100,4 @@ export function parseCommandLineArguments(commandLine: string) {
 
   if (current) args.push(current);
   return args;
-}
-
-export function extractOpenPath(args: readonly string[]) {
-  return args.find((argument) => !argument.startsWith("-") && isMarkdownPath(argument)) ?? null;
 }

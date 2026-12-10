@@ -104,7 +104,7 @@ sign_runtime() {
 # Remove any quarantine or Finder metadata before signing.
 xattr -cr "$app"
 
-# 1. Sign NW.js / Chromium bundle strictly inside-out with Hardened Runtime + entitlements:
+# 1. Sign Electron / Chromium bundle strictly inside-out with Hardened Runtime + entitlements:
 #    a) All Mach-O files (dylibs, shared libraries, helper/crashpad executables), deepest first.
 while IFS= read -r file; do
     if file -b "$file" | grep -q "Mach-O"; then

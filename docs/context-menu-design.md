@@ -6,7 +6,7 @@ Context menus belong to optional `markora-ui`. The core remains headless. An add
 
 `createDefaultUi({ contextMenu })` enables the shared menu by default; `contextMenu: false` preserves the platform menu. The app and playground use this same implementation. React and syntax renderers are not dependencies of `markora-ui`.
 
-The core also exposes `editor.clipboard.captureSelection()` and `editor.clipboard.paste(content)`. These reuse the native clipboard pipeline and table/extension rules without accessing the system clipboard. Programmatic paste runs custom clipboard handlers and the explicit ProseMirror paste APIs, so modifiers retained from keyboard menu opening cannot silently downgrade rich content. A capture carries immutable formats and a stale-safe `deleteSelection()` callback for deferred Cut. The app supplies a [native NW.js clipboard transport](https://docs.nwjs.io/References/Clipboard/); the webpage uses the browser Clipboard API.
+The core also exposes `editor.clipboard.captureSelection()` and `editor.clipboard.paste(content)`. These reuse the native clipboard pipeline and table/extension rules without accessing the system clipboard. Programmatic paste runs custom clipboard handlers and the explicit ProseMirror paste APIs, so modifiers retained from keyboard menu opening cannot silently downgrade rich content. A capture carries immutable formats and a stale-safe `deleteSelection()` callback for deferred Cut. The Electron app supplies a [native Electron clipboard transport](https://www.electronjs.org/docs/latest/api/clipboard) and presents the composed menu natively via `present`; the webpage uses the browser Clipboard API and built-in HTML menu.
 
 ## Separate responsibilities
 

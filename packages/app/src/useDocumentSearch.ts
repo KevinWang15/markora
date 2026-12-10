@@ -25,6 +25,7 @@ export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sour
   const [replacement, setReplacement] = useState("");
   const [searchIndex, setSearchIndex] = useState(-1);
   const [searchFocusRequest, setSearchFocusRequest] = useState(0);
+  const [revealRequest, setRevealRequest] = useState<Readonly<{ index: number; token: number }> | null>(null);
   const sourceMatches = useMemo(() => searchOpen && sourceMode
     ? findTextMatches(markdown.replace(/\r\n?/gu, "\n"), searchOptions) : EMPTY_SEARCH,
   [markdown, searchOptions, searchOpen, sourceMode]);
@@ -37,6 +38,27 @@ export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sour
   useEffect(() => {
     if (sourceMode) sourceEditorRef.current?.setSearch(searchOpen ? sourceMatches.matches : [], searchIndex);
   }, [sourceMode, searchOpen, sourceMatches, searchIndex, documentRevision]);
+
+  // Jump to a specific occurrence once the document and options have settled (used by
+  // "Search in Folder" results). Declared after the configure effect so it wins.
+  useEffect(() => {
+    if (!revealRequest || !searchOpen) return;
+    const handle = editorRef.current?.extensions.get(searchExtension);
+    if (!sourceModeRef.current) handle?.commands.configure(searchOptions);
+    const result = sourceModeRef.current ? sourceMatches : handle?.state.getMatches() ?? EMPTY_SEARCH;
+    setRevealRequest(null);
+    if (!result.matches.length) return;
+    const index = Math.min(revealRequest.index, result.matches.length - 1);
+    setSearchIndex(index);
+    if (sourceModeRef.current) sourceEditorRef.current?.selectMatch(result.matches[index]);
+    else handle?.commands.select(index);
+  }, [revealRequest, searchOpen, searchOptions, sourceMatches, documentRevision]);
+
+  const revealMatch = useCallback((options: SearchOptions, index: number) => {
+    setSearchOptions(options);
+    setSearchOpen(true);
+    setRevealRequest(current => ({ index, token: (current?.token ?? 0) + 1 }));
+  }, []);
 
   const openSearch = useCallback(() => {
     if (document.querySelector("dialog[open]")) return;
@@ -77,5 +99,5 @@ export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sour
 
   return { searchOpen, searchOptions, setSearchOptions, replacement, setReplacement,
     searchIndex, setSearchIndex, searchFocusRequest, searchResults, openSearch,
-    closeSearch, nextMatch, replaceMatches };
+    closeSearch, nextMatch, replaceMatches, revealMatch };
 }

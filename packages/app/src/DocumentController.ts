@@ -8,24 +8,35 @@ export type DocumentControllerSnapshot = Readonly<{
   exporting: boolean;
 }>;
 
+/** Everything needed to park a document in a background tab and bring it back intact:
+ * live content, disk baseline, identity, and its own undo/redo history. */
+export type DocumentStash = Readonly<{
+  document: DocumentSnapshot;
+  history: DocumentHistory;
+}>;
+
 /** Owns document identity and asynchronous operation ordering independently of
  * React. View adapters handle parsing, dialogs, resources and native transport. */
 export class DocumentController {
   private readonly session: DocumentSession;
-  readonly history: DocumentHistory;
+  private currentHistory: DocumentHistory;
   private current: DocumentControllerSnapshot;
   private listeners = new Set<() => void>();
   private openVersion = 0;
 
   constructor(markdown: string) {
     this.session = new DocumentSession(markdown);
-    this.history = new DocumentHistory(markdown);
+    this.currentHistory = new DocumentHistory(markdown);
     this.current = {
       document: this.session.snapshot,
       saving: false,
       savingCopy: false,
       exporting: false,
     };
+  }
+
+  get history() {
+    return this.currentHistory;
   }
 
   get snapshot() {
@@ -63,11 +74,31 @@ export class DocumentController {
     if (previous !== this.session.snapshot) this.publish();
   }
 
-  replace(path: string | null, markdown: string) {
+  replace(path: string | null, markdown: string, savedMarkdown = markdown) {
     this.openVersion += 1;
-    this.history.reset(markdown);
-    this.session.replace(path, markdown);
+    this.currentHistory = new DocumentHistory(markdown);
+    this.session.replace(path, markdown, savedMarkdown);
     this.publish();
+  }
+
+  /** Park the current document (for a background tab). */
+  stash(): DocumentStash {
+    return { document: this.session.snapshot, history: this.currentHistory };
+  }
+
+  /** Bring a parked document back as the active one, with its own history. */
+  restore(stash: DocumentStash) {
+    this.openVersion += 1;
+    this.currentHistory = stash.history;
+    this.session.restore(stash.document);
+    this.publish();
+  }
+
+  /** Record that the active document's file moved on disk. */
+  relocate(path: string) {
+    const previous = this.session.snapshot;
+    this.session.relocate(path);
+    if (previous !== this.session.snapshot) this.publish();
   }
 
   async open<T>(

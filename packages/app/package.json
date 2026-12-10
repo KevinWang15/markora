@@ -1,16 +1,16 @@
 {
   "name": "markora-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "The installable NW.js desktop application for Markora.",
+  "description": "The installable Electron desktop application for Markora.",
   "type": "module",
-  "main": "dist/index.html",
+  "main": "dist/electron/main.cjs",
   "scripts": {
-    "build": "vite build && node ./scripts/stage-manifest.mjs",
+    "build": "vite build && node ./scripts/build-electron.mjs",
     "dev": "vite --host 127.0.0.1 --port 5174",
-    "dev:nw": "pnpm run build && node ./scripts/nw.mjs run",
-    "dist:nw": "pnpm run build && node ./scripts/nw.mjs build",
-    "dist:nw:windows": "pnpm run build && node ./scripts/nw.mjs build win x64",
+    "dev:electron": "pnpm run build && node ./scripts/electron.mjs run",
+    "dist:electron": "pnpm run build && node ./scripts/electron.mjs build",
+    "dist:electron:windows": "pnpm run build && node ./scripts/electron.mjs build win x64",
     "test": "vitest run --root ../.. packages/app/test packages/react-ui/test",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -22,6 +22,7 @@
     "@codemirror/view": "^6.38.2",
     "@lezer/highlight": "^1.2.3",
     "@lucide/icons": "^1.37.0",
+    "@markora/react-ui": "workspace:*",
     "dompurify": "^3.4.15",
     "markora": "workspace:*",
     "markora-extension-alerts": "workspace:*",
@@ -31,19 +32,19 @@
     "markora-extension-html": "workspace:*",
     "markora-extension-math": "workspace:^",
     "markora-extension-toc": "workspace:*",
+    "markora-renderers": "workspace:*",
     "markora-ui": "workspace:*",
     "prosemirror-model": "^1.25.4",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1",
-    "@markora/react-ui": "workspace:*",
-    "markora-renderers": "workspace:*"
+    "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@types/node": "^24.3.0",
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^5.0.0",
-    "nw-builder": "4.19.0",
+    "electron": "45.7.0",
     "typescript": "^5.7.3",
     "vite": "^6.4.1"
   }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
-import { TriangleAlert as AlertTriangle } from "@lucide/icons";
+import { TriangleAlert as AlertTriangle, X } from "@lucide/icons";
 import { Icon } from "./Icon";
 
 export function Dialog({ title, message, children, onCancel, busy = false, error, content, variant = "alert", icon = AlertTriangle, initialFocus }: Readonly<{
@@ -40,12 +40,26 @@ export function Dialog({ title, message, children, onCancel, busy = false, error
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }}
-    onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
-    <div className="markora-dialog-icon"><Icon icon={icon} size={22} /></div>
-    <div className="markora-dialog-copy">
-      <h2 id={`${id}-title`}>{title}</h2>
-      <p id={`${id}-message`}>{message}</p>
-      {error && <p role="alert">{error}</p>}
+    onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}
+    onClick={event => { if (variant === "editor" && !busy && event.target === ref.current) onCancel(); }}>
+    <div className="markora-dialog-header">
+      <div className="markora-dialog-icon"><Icon icon={icon} size={20} /></div>
+      <div className="markora-dialog-copy">
+        <h2 id={`${id}-title`}>{title}</h2>
+        <p id={`${id}-message`}>{message}</p>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      {variant === "editor" && (
+        <button
+          aria-label="Close dialog"
+          className="markora-dialog-close"
+          disabled={busy}
+          onClick={onCancel}
+          type="button"
+        >
+          <Icon icon={X} size={16} />
+        </button>
+      )}
     </div>
     {content && <div className="markora-dialog-content">{content}</div>}
     <div className="markora-dialog-actions">{children}</div>

@@ -6,13 +6,13 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 
 [Try the live demo](https://KevinWang15.github.io/markora/)
 
-`markora` is an embedded Markdown editor toolkit built with ProseMirror and CodeMirror. The library keeps a clear host boundary: the host owns mounting, persistence, product chrome, network access, and security policy, while Markora owns the editor model, interactions, and predictable Markdown conversion. This repository also contains `markora-app`, an NW.js desktop host for people who want a complete local writing application.
+`markora` is an embedded Markdown editor toolkit built with ProseMirror and CodeMirror. The library keeps a clear host boundary: the host owns mounting, persistence, product chrome, network access, and security policy, while Markora owns the editor model, interactions, and predictable Markdown conversion. This repository also contains `markora-app`, an Electron desktop host for people who want a complete local writing application.
 
 ## Packages
 
 - `packages/core` — the npm package published as `markora`, including the `minimal` and `extension-api` entries
 - `packages/ui` — the optional workspace UI (the npm name `markora-ui` belongs to an unrelated project)
-- `packages/app` — the installable NW.js desktop application published as a self-contained distribution
+- `packages/app` — the installable Electron desktop application published as a self-contained distribution
 - `packages/extension-alerts` — GitHub-style alerts
 - [`packages/extension-components`](./packages/extension-components/README.md) — typed, editable custom components such as metrics charts
 - `packages/extension-diagrams` — Mermaid, PlantUML, GeoJSON, TopoJSON, and STL fences
@@ -332,7 +332,7 @@ Useful scripts:
 - `pnpm dev:core` — watch the `markora` package only
 - `pnpm dev:ui` — watch the `markora-ui` package only
 - `pnpm dev:demo` — run the docs/demo site only
-- `pnpm dev:app` — build and launch the desktop application in the NW.js SDK
+- `pnpm dev:app` — build and launch the Electron desktop application
 - `pnpm build` — build `markora`, all eight extension packages, `markora-ui`, the demo, and the desktop app
 - `pnpm dist:app` — build a self-contained desktop distribution for the current operating system
 - `pnpm dist:app:windows` — cross-build the portable Windows x64 application directory

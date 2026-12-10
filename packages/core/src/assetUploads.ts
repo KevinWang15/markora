@@ -54,6 +54,12 @@ type NormalizedUploadResult = Readonly<{
   url: string;
 }>;
 
+type UploadWidgetElements = {
+  labelEl: HTMLSpanElement;
+  progressBar: HTMLSpanElement | null;
+  progressFill: HTMLSpanElement | null;
+};
+
 type UploadTask = {
   attempt: number;
   batchId: string;
@@ -62,11 +68,13 @@ type UploadTask = {
   file: File;
   id: string;
   index: number;
+  previewUrl: string | null | undefined;
   progress: number | null;
   result: NormalizedUploadResult | null;
   source: MarkdownEditorAssetTransferKind;
   status: "failed" | "ready" | "uploading";
   transitioning: boolean;
+  widgetDom: UploadWidgetElements | null;
 };
 
 export type CreateAssetUploadControllerOptions = {
@@ -299,6 +307,55 @@ export function createAssetUploadController(
   let nextBatchId = 1;
   let nextUploadId = 1;
 
+  const ensureTaskPreviewUrl = (task: UploadTask): string | null => {
+    if (task.previewUrl !== undefined) {
+      return task.previewUrl;
+    }
+    if (
+      task.file.type.toLowerCase().startsWith("image/")
+      && task.file.size > 0
+      && typeof ownerWindow.URL?.createObjectURL === "function"
+    ) {
+      try {
+        task.previewUrl = ownerWindow.URL.createObjectURL(task.file);
+        return task.previewUrl;
+      } catch {
+        // Fall back to text chip when object URLs are unavailable.
+      }
+    }
+    task.previewUrl = null;
+    return null;
+  };
+
+  const releaseTaskPreview = (task: UploadTask) => {
+    if (task.previewUrl && typeof ownerWindow.URL?.revokeObjectURL === "function") {
+      try {
+        ownerWindow.URL.revokeObjectURL(task.previewUrl);
+      } catch {
+        // Ignore teardown revocation errors.
+      }
+    }
+    task.previewUrl = null;
+    task.widgetDom = null;
+  };
+
+  const syncTaskWidgetProgress = (task: UploadTask) => {
+    const dom = task.widgetDom;
+    if (!dom || task.status !== "uploading") return;
+    const fileName = task.file.name.trim() || messages.uploadedFileLabel;
+    dom.labelEl.textContent = messages.assetUploadingLabel(Object.freeze({ fileName, progress: task.progress }));
+    if (dom.progressBar && dom.progressFill) {
+      if (task.progress === null) {
+        dom.progressBar.hidden = true;
+      } else {
+        const percent = Math.round(task.progress * 100);
+        dom.progressBar.hidden = false;
+        dom.progressBar.setAttribute("aria-valuenow", String(percent));
+        dom.progressFill.style.width = `${percent}%`;
+      }
+    }
+  };
+
   const getAnchor = (id: string) => {
     const view = getView();
     return view ? uploadAnchorKey.getState(view.state)?.get(id) ?? null : null;
@@ -503,6 +560,10 @@ export function createAssetUploadController(
       return;
     }
 
+    for (const task of batch) {
+      releaseTaskPreview(task);
+    }
+
     for (const upload of completed) {
       emit("completed", upload);
     }
@@ -624,7 +685,11 @@ export function createAssetUploadController(
 
         task.progress = progress;
         emit("progress", snapshotTask(task));
-        refreshDecorations();
+        if (task.widgetDom) {
+          syncTaskWidgetProgress(task);
+        } else {
+          refreshDecorations();
+        }
       },
       signal: controller.signal,
       source: task.source,
@@ -681,6 +746,7 @@ export function createAssetUploadController(
     const cancelled = snapshotTask(task, "cancelled");
     task.controller = null;
     tasks.delete(id);
+    releaseTaskPreview(task);
 
     if (shouldDispatch) {
       dispatchMeta({ id, type: "remove" });
@@ -773,11 +839,13 @@ export function createAssetUploadController(
         file,
         id,
         index,
+        previewUrl: undefined,
         progress: null,
         result: null,
         source,
         status: "uploading",
         transitioning: false,
+        widgetDom: null,
       };
       tasks.set(id, task);
       results[slotIndex] = snapshotTask(task);
@@ -870,7 +938,17 @@ export function createAssetUploadController(
       const labelText = status === "failed"
         ? messages.assetUploadFailedLabel(Object.freeze({ fileName, progress: null }))
         : messages.assetUploadingLabel(Object.freeze({ fileName, progress }));
-      const key = `${task.id}:${status}:${progress ?? ""}:${labelText}`;
+      const previewUrl = ensureTaskPreviewUrl(task);
+      const resolvedAnchor = state.doc.resolve(anchor.to);
+      const isStandaloneImage = Boolean(
+        previewUrl && resolvedAnchor.parent.type.name === "paragraph" && resolvedAnchor.parent.content.size === 0,
+      );
+      const causeMessage = status === "failed" && task.error?.cause instanceof Error && task.error.cause.message.trim()
+        ? task.error.cause.message.trim()
+        : null;
+      const key = previewUrl
+        ? `${task.id}:image:${status}:${isStandaloneImage ? "block" : "inline"}:${causeMessage ?? ""}`
+        : `${task.id}:${status}:${progress ?? ""}:${labelText}`;
 
       widgets.push(
         Decoration.widget(
@@ -883,6 +961,95 @@ export function createAssetUploadController(
             chip.dataset.mdwUploadId = task.id;
             chip.dataset.mdwUploadStatus = status;
             chip.setAttribute("role", "status");
+
+            if (previewUrl) {
+              chip.dataset.mdwUploadKind = "image";
+              if (isStandaloneImage) {
+                chip.dataset.mdwUploadStandalone = "true";
+              }
+
+              const preview = doc.createElement("img");
+              preview.className = "mdw-upload-preview";
+              preview.src = previewUrl;
+              preview.alt = "";
+              preview.draggable = false;
+
+              const overlay = doc.createElement("span");
+              overlay.className = "mdw-upload-overlay";
+
+              const statusRow = doc.createElement("span");
+              statusRow.className = "mdw-upload-status-row";
+
+              if (status === "uploading") {
+                const spinner = doc.createElement("span");
+                spinner.className = "mdw-upload-spinner";
+                spinner.setAttribute("aria-hidden", "true");
+                statusRow.append(spinner);
+              } else {
+                const icon = doc.createElement("span");
+                icon.className = "mdw-upload-error-icon";
+                icon.textContent = "⚠️";
+                icon.setAttribute("aria-hidden", "true");
+                statusRow.append(icon);
+              }
+
+              const label = doc.createElement("span");
+              label.className = "mdw-upload-label";
+              label.textContent = labelText;
+              statusRow.append(label);
+              overlay.append(statusRow);
+
+              let progressBar: HTMLSpanElement | null = null;
+              let progressFill: HTMLSpanElement | null = null;
+              if (status === "uploading") {
+                progressBar = doc.createElement("span");
+                progressBar.className = "mdw-upload-progress";
+                progressBar.setAttribute("role", "progressbar");
+                progressBar.setAttribute("aria-valuemin", "0");
+                progressBar.setAttribute("aria-valuemax", "100");
+                progressFill = doc.createElement("span");
+                progressFill.className = "mdw-upload-progress-fill";
+                if (progress === null) {
+                  progressBar.hidden = true;
+                } else {
+                  const percent = Math.round(progress * 100);
+                  progressBar.setAttribute("aria-valuenow", String(percent));
+                  progressFill.style.width = `${percent}%`;
+                }
+                progressBar.append(progressFill);
+                overlay.append(progressBar);
+              } else {
+                if (causeMessage) {
+                  const detail = doc.createElement("span");
+                  detail.className = "mdw-upload-detail";
+                  detail.textContent = causeMessage;
+                  overlay.append(detail);
+                }
+                const actionsRow = doc.createElement("span");
+                actionsRow.className = "mdw-upload-actions";
+
+                const retryBtn = doc.createElement("button");
+                retryBtn.type = "button";
+                retryBtn.className = "mdw-upload-action";
+                retryBtn.textContent = "Retry";
+                retryBtn.addEventListener("mousedown", (event) => event.preventDefault());
+                retryBtn.addEventListener("click", () => { api.retry(task.id); });
+
+                const dismissBtn = doc.createElement("button");
+                dismissBtn.type = "button";
+                dismissBtn.className = "mdw-upload-action";
+                dismissBtn.textContent = "Dismiss";
+                dismissBtn.addEventListener("mousedown", (event) => event.preventDefault());
+                dismissBtn.addEventListener("click", () => { api.cancel(task.id); });
+
+                actionsRow.append(retryBtn, dismissBtn);
+                overlay.append(actionsRow);
+              }
+
+              task.widgetDom = { labelEl: label, progressBar, progressFill };
+              chip.append(preview, overlay);
+              return chip;
+            }
 
             if (status === "uploading") {
               const spinner = doc.createElement("span");
@@ -900,6 +1067,7 @@ export function createAssetUploadController(
             const label = doc.createElement("span");
             label.className = "mdw-upload-label";
             label.textContent = labelText;
+            task.widgetDom = { labelEl: label, progressBar: null, progressFill: null };
             chip.append(label);
             return chip;
           },

@@ -26,14 +26,14 @@ export function LinkDialog({ request, onCancel, onSubmit }: Readonly<{
     : `Link “${request.text.length > 60 ? `${request.text.slice(0, 57)}…` : request.text}” to a web page, file, or heading.`}
     variant="editor" icon={Link2} onCancel={onCancel} initialFocus={urlRef} content={<form className="app-link-form" id="app-link-form"
       onSubmit={event => { event.preventDefault(); submit(); }}>
-      <label>
-        <span>URL</span>
-        <input ref={urlRef} aria-label="Link URL" autoComplete="off" placeholder="https://example.com" spellCheck={false}
+      <label className="app-field">
+        <span className="app-field-label">URL</span>
+        <input ref={urlRef} className="app-input" aria-label="Link URL" autoComplete="off" placeholder="https://example.com" spellCheck={false}
           type="text" value={url} onChange={event => setUrl(event.target.value)} />
       </label>
-      {request.needsText && <label>
-        <span>Text</span>
-        <input aria-label="Link text" autoComplete="off" placeholder="Link text" type="text" value={text}
+      {request.needsText && <label className="app-field">
+        <span className="app-field-label">Text</span>
+        <input className="app-input" aria-label="Link text" autoComplete="off" placeholder="Link text" type="text" value={text}
           onChange={event => setText(event.target.value)} />
       </label>}
     </form>}>

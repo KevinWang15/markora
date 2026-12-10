@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+const docTabs = (page: Page) => page.getByRole("tablist", { name: "Open documents" });
 
 async function openDocument(page: Page, content: string) {
   const picking = page.waitForEvent("filechooser");
@@ -54,7 +55,10 @@ test("unsaved modal confines keyboard focus and Escape preserves the document", 
   await openDocument(page, "original"); await source(page);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Input.insertText", { text: "changed " });
-  await page.getByRole("button", { name: "New document", exact: true }).click();
+  // New documents open in their own tab, so closing the dirty tab is what asks to save.
+  const tab = docTabs(page).getByRole("tab", { selected: true });
+  await expect(tab).toHaveAttribute("data-dirty", "true");
+  await tab.getByRole("button", { name: /Close .* \(unsaved changes\)/ }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   for (let index = 0; index < 8; index += 1) {
     await page.keyboard.press("Tab");
@@ -63,6 +67,28 @@ test("unsaved modal confines keyboard focus and Escape preserves the document", 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(await sourceText(page)).toContain("changed");
+});
+
+test("documents open in tabs with unsaved indicators, switching keeps each document", async ({ page, context }) => {
+  await openDocument(page, "first document");
+  await page.getByRole("button", { name: "New document", exact: true }).click();
+  await expect(docTabs(page).getByRole("tab")).toHaveCount(2);
+  const body = page.getByRole("textbox", { name: "Markdown document", exact: true });
+  await body.click();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.insertText", { text: "second document" });
+  const second = docTabs(page).getByRole("tab", { selected: true });
+  await expect(second).toHaveAttribute("data-dirty", "true");
+  await docTabs(page).getByRole("tab").first().click();
+  await expect(body).toHaveText("first document");
+  await expect(docTabs(page).getByRole("tab").first()).not.toHaveAttribute("data-dirty");
+  await page.keyboard.press("Control+Tab");
+  await expect(body).toHaveText("second document");
+  await expect(docTabs(page).getByRole("tab", { selected: true })).toHaveAttribute("data-dirty", "true");
+  await docTabs(page).getByRole("tab").first().click();
+  await page.keyboard.press("Control+w");
+  await expect(docTabs(page).getByRole("tab")).toHaveCount(1);
+  await expect(body).toHaveText("second document");
 });
 
 test("outline uses actual model headings, including Setext and literal hashes", async ({ page }) => {

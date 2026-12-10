@@ -519,6 +519,128 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.mdw-host .ProseMirror .mdw-upload-placeholder[data-mdw-upload-kind="image"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin-block: var(--mdw-upload-preview-margin-block, 4px);
+  min-inline-size: var(--mdw-upload-preview-min-inline-size, 180px);
+  min-block-size: var(--mdw-upload-preview-min-block-size, 96px);
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--mdw-image-radius, 10px);
+  box-shadow: var(--mdw-shadow-subtle, 0 1px 2px rgba(31, 35, 40, 0.08));
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.mdw-host .ProseMirror .mdw-upload-placeholder[data-mdw-upload-kind="image"][data-mdw-upload-standalone="true"] {
+  display: flex;
+  width: fit-content;
+  margin: var(--mdw-image-block-margin, 0.5rem) auto;
+}
+
+.mdw-host .ProseMirror .mdw-upload-preview {
+  display: block;
+  max-width: 100%;
+  max-block-size: var(--mdw-upload-preview-max-block-size, 360px);
+  width: auto;
+  height: auto;
+  opacity: 0.85;
+  filter: saturate(0.85) blur(var(--mdw-upload-preview-blur, 0.8px));
+  pointer-events: none;
+}
+
+.mdw-host .ProseMirror .mdw-upload-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mdw-image-gap, 8px);
+  padding-block: var(--mdw-image-status-padding, 12px);
+  padding-inline: var(--mdw-upload-overlay-padding-inline, 16px);
+  background: var(--mdw-upload-overlay-background, rgba(15, 23, 42, 0.46));
+  color: var(--mdw-upload-overlay-color, #ffffff);
+  text-align: center;
+}
+
+.mdw-host .ProseMirror .mdw-upload-placeholder[data-mdw-upload-kind="image"][data-mdw-upload-status="failed"] .mdw-upload-overlay {
+  background: var(--mdw-upload-overlay-danger-background, rgba(127, 29, 29, 0.72));
+}
+
+.mdw-host .ProseMirror .mdw-upload-status-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mdw-upload-gap, 6px);
+  max-width: 100%;
+  font-size: var(--mdw-image-status-font-size, 12px);
+  font-weight: 500;
+  text-shadow: var(--mdw-upload-overlay-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.mdw-host .ProseMirror .mdw-upload-placeholder[data-mdw-upload-kind="image"] .mdw-upload-spinner {
+  border-color: var(--mdw-upload-overlay-track, rgba(255, 255, 255, 0.35));
+  border-block-start-color: var(--mdw-upload-overlay-color, #ffffff);
+}
+
+.mdw-host .ProseMirror .mdw-upload-progress {
+  display: block;
+  inline-size: min(var(--mdw-upload-progress-inline-size, 180px), 75%);
+  block-size: var(--mdw-upload-progress-block-size, 4px);
+  border-radius: var(--mdw-radius-pill, 999px);
+  background: var(--mdw-upload-overlay-track, rgba(255, 255, 255, 0.28));
+  overflow: hidden;
+}
+
+.mdw-host .ProseMirror .mdw-upload-progress[hidden] {
+  display: none;
+}
+
+.mdw-host .ProseMirror .mdw-upload-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: var(--mdw-radius-pill, 999px);
+  background: var(--mdw-upload-overlay-color, #ffffff);
+  transition: width var(--mdw-motion-duration-fast, 120ms) ease;
+}
+
+.mdw-host .ProseMirror .mdw-upload-detail {
+  max-inline-size: var(--mdw-upload-detail-max-inline-size, 280px);
+  font-size: var(--mdw-image-status-font-size, 12px);
+  line-height: 1.35;
+  opacity: 0.92;
+  white-space: normal;
+}
+
+.mdw-host .ProseMirror .mdw-upload-actions {
+  display: inline-flex;
+  gap: var(--mdw-upload-gap, 6px);
+  margin-block-start: var(--mdw-upload-padding-block, 2px);
+}
+
+.mdw-host .ProseMirror .mdw-upload-action {
+  appearance: none;
+  border: var(--mdw-border-width, 1px) solid var(--mdw-upload-overlay-action-border, rgba(255, 255, 255, 0.45));
+  border-radius: var(--mdw-opaque-control-radius, 6px);
+  background: var(--mdw-upload-overlay-action-background, rgba(255, 255, 255, 0.16));
+  color: var(--mdw-upload-overlay-color, #ffffff);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--mdw-image-status-font-size, 12px);
+  font-weight: 500;
+  padding-block: var(--mdw-upload-action-padding-block, 3px);
+  padding-inline: var(--mdw-upload-action-padding-inline, 10px);
+}
+
+.mdw-host .ProseMirror .mdw-upload-action:hover {
+  background: var(--mdw-upload-overlay-action-hover-background, rgba(255, 255, 255, 0.28));
+}
 .mdw-host .ProseMirror :not(pre) > code {
   padding-block: var(--mdw-inline-code-padding-block, 0.15em);
   padding-inline: var(--mdw-inline-code-padding-inline, 0.35em);

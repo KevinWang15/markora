@@ -1,28 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { buildApplicationMenuTemplate, buildContextMenuTemplate, toElectronAccelerator } from "../electron/menuModel";
+import type { MarkoraDesktopBridge, NativeMenuCommand, NativeMenuState } from "../electron/protocol";
 import { desktop, type DesktopMenuActions } from "../src/desktop";
-
-class MenuItem {
-  checked?: boolean;
-  label?: string;
-  submenu?: Menu;
-  click?: () => void;
-  enabled?: boolean;
-  modifiers?: string;
-  constructor(options: Record<string, unknown>) { Object.assign(this, options); }
-}
-class Menu {
-  items: MenuItem[] = [];
-  append(item: MenuItem) { this.items.push(item); }
-  insert(item: MenuItem, index: number) { this.items.splice(index, 0, item); }
-  createMacBuiltin = vi.fn(() => {
-    for (const label of ["Markora", "Edit", "Window"]) this.append(new MenuItem({ label, submenu: new Menu() }));
-  });
-}
 
 function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuActions {
   return {
     newDocument: vi.fn(), openDocument: vi.fn(), openFolder: vi.fn(), quickOpen: vi.fn(),
-    saveDocument: vi.fn(), saveDocumentAs: vi.fn(),
+    saveDocument: vi.fn(), saveDocumentAs: vi.fn(), closeTab: vi.fn(), findInFolder: vi.fn(),
     exportPdf: vi.fn(), exportHtml: vi.fn(), canExport: true,
     undo: vi.fn(), canUndo: true, redo: vi.fn(), canRedo: false,
     find: vi.fn(), copyMarkdown: vi.fn(), pastePlainText: vi.fn(), canFormat: true,
@@ -35,101 +19,117 @@ function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuAc
     typewriterMode: false, toggleTypewriterMode: vi.fn(),
     showPreferences: vi.fn(), showShortcuts: vi.fn(),
     zoomIn: vi.fn(), zoomOut: vi.fn(), zoomReset: vi.fn(),
-    themes: [], theme: "night", setTheme: vi.fn(),
+    themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],
+    theme: "newsprint", setTheme: vi.fn(),
     ...overrides,
   };
 }
 
-afterEach(() => { delete window.nw; });
-
-it.each(["win32", "darwin"])("keeps native theme selection and its checkmark consistent on %s", platform => {
-  const nativeWindow = { menu: null as Menu | null };
-  window.nw = {
-    Menu, MenuItem, Window: { get: () => nativeWindow }, process: { platform },
-  } as unknown as NonNullable<Window["nw"]>;
-  const actions = menuActions({
-    themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],
+function menuState(overrides: Partial<NativeMenuState> = {}): NativeMenuState {
+  return {
+    canExport: true, canUndo: true, canRedo: false, canFormat: true,
+    canInsertMath: true, canInsertLink: true, typewriterMode: false,
     theme: "newsprint",
-  });
-  desktop.installMenu(actions);
-  const items = nativeWindow.menu!.items.find(item => item.label === "Themes")!.submenu!.items;
-  expect(items.map(item => item.checked)).toEqual([true, false]);
-  // NW.js toggles a checkbox before dispatching its callback, including an already selected one.
-  items[0].checked = false;
-  items[0].click!();
-  expect(items[0].checked).toBe(true);
-  expect(actions.setTheme).toHaveBeenLastCalledWith("newsprint");
-  items[1].checked = true;
-  items[1].click!();
-  expect(actions.setTheme).toHaveBeenLastCalledWith("night");
-  desktop.installMenu({ ...actions, theme: "night" });
-  const selected = nativeWindow.menu!.items.find(item => item.label === "Themes")!.submenu!.items;
-  expect(selected.map(item => item.checked)).toEqual([false, true]);
+    themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],
+    ...overrides,
+  };
+}
+
+afterEach(() => { delete window.markoraDesktop; });
+
+it.each([false, true])("builds full native menubar template for isMac=%s", (isMac) => {
+  const sent: NativeMenuCommand[] = [];
+  const template = buildApplicationMenuTemplate(menuState(), isMac, (command) => sent.push(command));
+  expect(template.map((entry) => entry.label)).toEqual(
+    isMac
+      ? ["Markora", "File", "Edit", "Paragraph", "Format", "Insert", "View", "Window", "Themes"]
+      : ["File", "Edit", "Paragraph", "Format", "Insert", "View", "Themes"],
+  );
+
+  const themes = template.find((entry) => entry.label === "Themes")!.submenu as Electron.MenuItemConstructorOptions[];
+  expect(themes.map((item) => [item.label, item.type, item.checked])).toEqual([
+    ["Newsprint", "radio", true],
+    ["Night", "radio", false],
+  ]);
+  themes[1].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "setTheme", themeId: "night" });
+
+  const insert = template.find((entry) => entry.label === "Insert")!.submenu as Electron.MenuItemConstructorOptions[];
+  expect(insert.map((item) => item.label)).toEqual(["Math", "Link…", "Table…", "Horizontal Rule", "YAML Front Matter"]);
+  insert[0].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "insertMath" });
+
+  const paragraph = template.find((entry) => entry.label === "Paragraph")!.submenu as Electron.MenuItemConstructorOptions[];
+  paragraph.find((item) => item.label === "Heading 2")!.click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "setHeading", level: 2 });
+
+  const alerts = paragraph.find((item) => item.label === "Alert")!.submenu as Electron.MenuItemConstructorOptions[];
+  alerts.find((item) => item.label === "Warning")!.click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "insertAlert", alertKind: "warning" });
 });
 
-it.each(["win32", "darwin"])("installs File, Edit, Paragraph, Format, Insert, View and Themes menus on %s", platform => {
-  const nativeWindow = { menu: null as Menu | null };
-  window.nw = {
-    Menu, MenuItem, Window: { get: () => nativeWindow }, process: { platform },
-  } as unknown as NonNullable<Window["nw"]>;
-  const actions = menuActions();
-  desktop.installMenu(actions);
-  expect(nativeWindow.menu!.items.map(item => item.label)).toEqual(platform === "darwin"
-    ? ["Markora", "File", "Edit", "Paragraph", "Format", "Insert", "View", "Window", "Themes"]
-    : ["File", "Edit", "Paragraph", "Format", "Insert", "View", "Themes"]);
+it("syncs menu state to Electron and routes native menu commands to the latest action callbacks", () => {
+  let commandListener: ((command: NativeMenuCommand) => void) | null = null;
+  const syncMenu = vi.fn();
+  const onMenuCommand = vi.fn((listener: (command: NativeMenuCommand) => void) => {
+    commandListener = listener;
+    return () => { commandListener = null; };
+  });
+  window.markoraDesktop = { syncMenu, onMenuCommand } as unknown as MarkoraDesktopBridge;
 
-  const insertItems = nativeWindow.menu!.items.find(item => item.label === "Insert")!.submenu!.items;
-  const math = () => nativeWindow.menu!.items.find(item => item.label === "Insert")!.submenu!.items[0];
-  expect(math().label).toBe("Math");
-  expect(math().modifiers).toBe(platform === "darwin" ? "cmd-shift" : "ctrl-shift");
-  math().click!();
-  expect(actions.insertMath).toHaveBeenCalledOnce();
-  expect(insertItems.map(item => item.label)).toEqual(["Math", "Link…", "Table…", "Horizontal Rule", "YAML Front Matter"]);
-  insertItems[1].click!();
-  expect(actions.insertLink).toHaveBeenCalledOnce();
-  insertItems[2].click!();
-  expect(actions.insertTable).toHaveBeenCalledOnce();
-  insertItems[4].click!();
-  expect(actions.insertFrontmatter).toHaveBeenCalledOnce();
+  const firstUndo = vi.fn();
+  const secondUndo = vi.fn();
+  const first = menuActions({ undo: firstUndo, canUndo: false });
+  desktop.installMenu(first);
+  expect(onMenuCommand).toHaveBeenCalledOnce();
+  expect(syncMenu).toHaveBeenCalledWith(expect.objectContaining({ canUndo: false, theme: "newsprint" }));
 
-  const paragraphItems = nativeWindow.menu!.items.find(item => item.label === "Paragraph")!.submenu!.items;
-  paragraphItems.find(item => item.label === "Heading 2")!.click!();
-  expect(actions.setHeading).toHaveBeenCalledWith(2);
-  const alertsSubmenu = paragraphItems.find(item => item.label === "Alert")!.submenu!.items;
-  alertsSubmenu.find(item => item.label === "Warning")!.click!();
-  expect(actions.insertAlert).toHaveBeenCalledWith("warning");
+  const second = menuActions({ undo: secondUndo, canUndo: true, theme: "night", typewriterMode: true });
+  desktop.installMenu(second);
+  // Reuses the existing IPC command listener without re-subscribing.
+  expect(onMenuCommand).toHaveBeenCalledOnce();
+  expect(syncMenu).toHaveBeenLastCalledWith(expect.objectContaining({ canUndo: true, theme: "night", typewriterMode: true }));
 
-  const formatItems = nativeWindow.menu!.items.find(item => item.label === "Format")!.submenu!.items;
-  formatItems.find(item => item.label === "Bold")!.click!();
-  expect(actions.toggleBold).toHaveBeenCalledOnce();
+  commandListener!({ kind: "undo" });
+  expect(firstUndo).not.toHaveBeenCalled();
+  expect(secondUndo).toHaveBeenCalledOnce();
 
-  const viewItems = nativeWindow.menu!.items.find(item => item.label === "View")!.submenu!.items;
-  viewItems.find(item => item.label === "Focus Mode")!.click!();
-  expect(actions.toggleFocusMode).toHaveBeenCalledOnce();
-  viewItems.find(item => item.label === "Typewriter Mode")!.click!();
-  expect(actions.toggleTypewriterMode).toHaveBeenCalledOnce();
-  viewItems.find(item => item.label === "Keyboard Shortcuts")!.click!();
-  expect(actions.showShortcuts).toHaveBeenCalledOnce();
-  viewItems.find(item => item.label === "Zoom In")!.click!();
-  expect(actions.zoomIn).toHaveBeenCalledOnce();
+  commandListener!({ kind: "setTheme", themeId: "night" });
+  expect(second.setTheme).toHaveBeenCalledWith("night");
+});
 
-  const file = () => nativeWindow.menu!.items.find(item => item.label === "File")!.submenu!;
-  expect(file().items.find(item => item.label === "Save")!.modifiers).toBe(platform === "darwin" ? "cmd" : "ctrl");
-  file().items.find(item => item.label === "Open Folder…")!.click!();
-  expect(actions.openFolder).toHaveBeenCalledOnce();
-  file().items.find(item => item.label === "Quick Open…")!.click!();
-  expect(actions.quickOpen).toHaveBeenCalledOnce();
-  file().items.find(item => item.label === "Preferences…")!.click!();
-  expect(actions.showPreferences).toHaveBeenCalledOnce();
+it("converts context menu items and shortcuts to native Electron templates", () => {
+  expect(toElectronAccelerator("⌘⇧X")).toBe("Cmd+Shift+X");
+  expect(toElectronAccelerator("Ctrl+B")).toBe("Ctrl+B");
 
-  const exports = () => file().items.find(item => item.label === "Export")!.submenu!.items;
-  expect(exports().map(item => [item.label, item.enabled])).toEqual([["PDF…", true], ["HTML…", true]]);
-  exports()[0].click!();
-  expect(actions.exportPdf).toHaveBeenCalledOnce();
-  expect(actions.exportHtml).not.toHaveBeenCalled();
-  exports()[1].click!();
-  expect(actions.exportHtml).toHaveBeenCalledOnce();
-  desktop.installMenu({ ...actions, canExport: false, canInsertMath: false, canFormat: false });
-  expect(math().enabled).toBe(false);
-  expect(exports().map(item => item.enabled)).toEqual([false, false]);
+  const picked: string[] = [];
+  const template = buildContextMenuTemplate([
+    { type: "action", id: "format.bold", label: "Bold", shortcut: "Ctrl+B", checked: true },
+    { type: "separator" },
+    {
+      type: "submenu",
+      id: "table",
+      label: "Table",
+      items: [{ type: "action", id: "table.delete", label: "Delete table", enabled: false }],
+    },
+  ], (id) => picked.push(id));
+
+  expect(template[0]).toMatchObject({ label: "Bold", type: "checkbox", checked: true, accelerator: "Ctrl+B", registerAccelerator: false });
+  expect(template[1]).toEqual({ type: "separator" });
+  expect((template[2].submenu as Electron.MenuItemConstructorOptions[])[0]).toMatchObject({ label: "Delete table", enabled: false });
+  template[0].click!(undefined as never, undefined as never, undefined as never);
+  expect(picked).toEqual(["format.bold"]);
+});
+
+it("bridges native message boxes and context menus when running in Electron", async () => {
+  expect(desktop.showMessageBox({ title: "T", message: "M", buttons: ["OK"] })).toBeNull();
+  expect(desktop.showContextMenu([{ type: "action", id: "a", label: "A", run: () => {} }])).toBeNull();
+
+  const showMessageBox = vi.fn().mockResolvedValue(1);
+  const showContextMenu = vi.fn().mockResolvedValue("a");
+  window.markoraDesktop = { showMessageBox, showContextMenu } as unknown as MarkoraDesktopBridge;
+
+  await expect(desktop.showMessageBox({ title: "Save?", message: "Save?", buttons: ["Save", "Cancel"] })).resolves.toBe(1);
+  await expect(desktop.showContextMenu([{ type: "action", id: "a", label: "A", run: () => {} }], 12, 34)).resolves.toBe("a");
+  expect(showContextMenu).toHaveBeenCalledWith([{ type: "action", id: "a", label: "A" }], 12, 34);
 });

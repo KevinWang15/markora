@@ -10,5 +10,5 @@
       "@lucide/icons/icons/*": ["src/lucide-icon-data.d.ts"]
     }
   },
-  "include": ["src/**/*", "test/**/*", "vite.config.ts"]
+  "include": ["src/**/*", "electron/**/*", "test/**/*", "vite.config.ts"]
 }

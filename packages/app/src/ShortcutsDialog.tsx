@@ -1,5 +1,6 @@
 import Keyboard from "@lucide/icons/icons/keyboard";
-import { Dialog } from "./Dialog";
+import { desktop } from "./desktop";
+import { WindowDialog } from "./WindowDialog";
 
 type Shortcut = readonly [label: string, keys: string];
 
@@ -15,6 +16,8 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
       ["Quick open…", join(mod, "P")],
       ["Save", join(mod, "S")],
       ["Save as…", join(mod, shift, "S")],
+      ["Close tab", join(mod, "W")],
+      ["Next / previous tab", `${join("Ctrl", "Tab")}  ${join("Ctrl", shift, "Tab")}`],
       ["Preferences…", join(mod, ",")],
     ]],
     ["Edit", [
@@ -23,6 +26,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
       ["Copy as Markdown", join(mod, shift, "C")],
       ["Paste as plain text", join(mod, shift, "V")],
       ["Find and replace", join(mod, "F")],
+      ["Find in folder", join(mod, shift, "H")],
     ]],
     ["Format & Insert", [
       ["Bold", join(mod, "B")],
@@ -53,9 +57,22 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
   ];
 }
 
-export function ShortcutsDialog({ isMac, onClose }: Readonly<{ isMac: boolean; onClose: () => void }>) {
-  return <Dialog title="Keyboard shortcuts" message="Work faster without leaving the keyboard." variant="editor" icon={Keyboard}
-    onCancel={onClose} content={<div className="app-shortcuts">
+export function ShortcutsDialog({
+  isMac,
+  themeId,
+  focusToken = 0,
+  onClose,
+}: Readonly<{ isMac: boolean; themeId: string; focusToken?: number; onClose: () => void }>) {
+  return <WindowDialog
+    windowName="markora-window:shortcuts"
+    windowTitle="Keyboard Shortcuts — Markora"
+    themeId={themeId}
+    focusToken={focusToken}
+    title="Keyboard shortcuts"
+    message="Work faster without leaving the keyboard."
+    icon={Keyboard}
+    onCancel={onClose}
+    content={<div className="app-shortcuts">
       {shortcutGroups(isMac).map(([group, items]) => <section key={group} aria-label={group}>
         <h3>{group}</h3>
         <dl>
@@ -65,7 +82,8 @@ export function ShortcutsDialog({ isMac, onClose }: Readonly<{ isMac: boolean; o
           </div>)}
         </dl>
       </section>)}
-    </div>}>
-    <button autoFocus className="markora-dialog-button markora-dialog-button-primary" type="button" onClick={onClose}>Done</button>
-  </Dialog>;
+    </div>}
+  >
+    <button autoFocus={!desktop.isNative} className="markora-dialog-button markora-dialog-button-primary" type="button" onClick={onClose}>Done</button>
+  </WindowDialog>;
 }

@@ -1,4 +1,4 @@
-import { isMarkdownPath } from "./document";
+import { isMarkdownPath } from "./markdownPath";
 import type { FileSystem, PathModule } from "./persistence";
 
 export type WorkspaceFileNode = Readonly<{
@@ -48,17 +48,21 @@ export async function scanWorkspaceFolder(
   let visited = 0;
   let truncated = false;
 
-  async function walk(directory: string, relativeBase: string, depth: number): Promise<WorkspaceNode[]> {
+  async function walk(directory: string, relativeBase: string, depth: number): Promise<{ nodes: WorkspaceNode[]; empty: boolean }> {
     if (depth > MAX_DEPTH || visited >= MAX_ENTRIES) {
       truncated = true;
-      return [];
+      return { nodes: [], empty: false };
     }
     let entries;
     try {
       entries = await fs.readdir(directory, { withFileTypes: true });
     } catch {
-      return [];
+      return { nodes: [], empty: false };
     }
+    // A folder with nothing visible in it (for example one just created from the tree)
+    // is kept so it can be used as a drop/creation target; folders holding only
+    // non-Markdown files stay hidden to keep the tree focused on documents.
+    const empty = !entries.some(entry => !entry.name.startsWith("."));
 
     const folders: WorkspaceFolderNode[] = [];
     const markdownFiles: WorkspaceFileNode[] = [];
@@ -73,9 +77,9 @@ export async function scanWorkspaceFolder(
       if (entry.isDirectory()) {
         if (shouldSkipDirectory(entry.name)) continue;
         visited += 1;
-        const children = await walk(fullPath, relativePath, depth + 1);
-        if (children.length > 0) {
-          folders.push({ kind: "folder", name: entry.name, path: fullPath, relativePath, children });
+        const child = await walk(fullPath, relativePath, depth + 1);
+        if (child.nodes.length > 0 || child.empty) {
+          folders.push({ kind: "folder", name: entry.name, path: fullPath, relativePath, children: child.nodes });
         }
       } else if (entry.isFile() && isMarkdownPath(entry.name)) {
         visited += 1;
@@ -86,10 +90,10 @@ export async function scanWorkspaceFolder(
     }
     folders.sort((a, b) => compareNames(a.name, b.name));
     markdownFiles.sort((a, b) => compareNames(a.name, b.name));
-    return [...folders, ...markdownFiles];
+    return { nodes: [...folders, ...markdownFiles], empty };
   }
 
-  const nodes = await walk(rootPath, "", 0);
+  const { nodes } = await walk(rootPath, "", 0);
   files.sort((a, b) => compareNames(a.relativePath, b.relativePath));
   const rootName = path.basename(rootPath) || rootPath;
   return { rootPath, rootName, nodes, files, truncated };
