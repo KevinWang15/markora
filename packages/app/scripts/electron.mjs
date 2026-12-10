@@ -107,7 +107,19 @@ if (mode === "run") {
             CFBundleTypeName: "Markdown Document",
             CFBundleTypeRole: "Editor",
             LSHandlerRank: "Alternate",
-            CFBundleTypeExtensions: ["md", "markdown", "mdown", "mkd"],
+            CFBundleTypeExtensions: ["md", "markdown", "mdown", "mkd", "mkdn", "mdx"],
+            LSItemContentTypes: ["net.daringfireball.markdown"],
+          },
+        ],
+        UTImportedTypeDeclarations: [
+          {
+            UTTypeIdentifier: "net.daringfireball.markdown",
+            UTTypeDescription: "Markdown Document",
+            UTTypeConformsTo: ["public.plain-text"],
+            UTTypeTagSpecification: {
+              "public.filename-extension": ["md", "markdown", "mdown", "mkd", "mkdn", "mdx"],
+              "public.mime-type": ["text/markdown", "text/x-markdown"],
+            },
           },
         ],
       },
@@ -126,6 +138,9 @@ if (mode === "run") {
       const installerDestination = path.join(finalOutDir, "install.sh");
       await copyFile(path.join(packageRoot, "packaging", "linux", "install.sh"), installerDestination);
       await chmod(installerDestination, 0o755);
+      const uninstallerDestination = path.join(finalOutDir, "uninstall.sh");
+      await copyFile(path.join(packageRoot, "packaging", "linux", "uninstall.sh"), uninstallerDestination);
+      await chmod(uninstallerDestination, 0o755);
     }
 
     console.log(`Packaged Electron application (${platform}-${arch}) at ${finalOutDir}`);

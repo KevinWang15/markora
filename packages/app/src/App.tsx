@@ -77,10 +77,13 @@ import {
   desktop,
   type DesktopMenuActions,
   type DragItemIdentity,
+  type FileAssociationStatus,
   type NativeContextMenuItem,
   type NativeEditRole,
   type TransferredPayload,
   type TransferredTab,
+  type UpdateCheckResult,
+  type UserThemeDefinition,
   type WorkspaceDragVisualState,
 } from "./desktop";
 import {
@@ -148,10 +151,29 @@ const RECENTS_KEY = "markora-app.recent-documents";
 const WORKSPACE_FOLDER_KEY = "markora-app.workspace-folder";
 const SIDEBAR_WIDTH_KEY = "markora-app.sidebar-width";
 const SIDEBAR_OPEN_KEY = "markora-app.sidebar-open";
+const USER_THEME_KEY = "markora-app.user-theme";
+const DISMISSED_UPDATE_KEY = "markora-app.dismissed-update";
 const SIDEBAR_DEFAULT_WIDTH = 265;
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_MAX_WIDTH = 440;
 const SIDEBAR_COLLAPSE_THRESHOLD = 120;
+
+function readStoredString(key: string): string | null {
+  try {
+    return localStorage.getItem(key) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredString(key: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    // Ignore restricted storage.
+  }
+}
 
 function clampSidebarWidth(width: number) {
   return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)));
@@ -408,6 +430,15 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const [linkRequest, setLinkRequest] = useState<Readonly<{ paneId: string; request: LinkRequest }> | null>(null);
   const [zoom, setZoom] = useState(readStoredZoom);
   const [preferences, setPreferences] = useState<AppPreferences>(readStoredPreferences);
+  const [userThemes, setUserThemes] = useState<readonly UserThemeDefinition[]>([]);
+  const [userThemesDir, setUserThemesDir] = useState("");
+  const [userThemeId, setUserThemeId] = useState<string | null>(() => readStoredString(USER_THEME_KEY));
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(() =>
+    readStoredString(DISMISSED_UPDATE_KEY),
+  );
+  const [fileAssociationStatus, setFileAssociationStatus] = useState<FileAssociationStatus | null>(null);
   const [workspaceTree, setWorkspaceTree] = useState<WorkspaceTree | null>(null);
   const workspaceFollowsDocumentRef = useRef(false);
   const browserFileReaderRef = useRef<((path: string) => Promise<string>) | null>(null);
@@ -419,14 +450,94 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   useEffect(() => { storeZoom(zoom); }, [zoom]);
   useEffect(() => { storePreferences(preferences); }, [preferences]);
 
-  // Keep font size synced across multiple open Markora windows.
+  const activeUserTheme = useMemo(
+    () => (userThemeId ? userThemes.find((entry) => entry.id === userThemeId) ?? null : null),
+    [userThemeId, userThemes],
+  );
+  const activeUserThemeRef = useRef<UserThemeDefinition | null>(null);
+  activeUserThemeRef.current = activeUserTheme;
+  const effectiveThemeId = activeUserTheme?.id ?? theme.id;
+  const effectiveThemeDescription = activeUserTheme?.description ?? theme.description;
+
+  const selectTheme = useCallback(
+    (nextId: string) => {
+      const custom = userThemes.find((entry) => entry.id === nextId);
+      if (custom) {
+        setUserThemeId(custom.id);
+        writeStoredString(USER_THEME_KEY, custom.id);
+        themeController.setTheme(custom.base);
+        return;
+      }
+      setUserThemeId(null);
+      writeStoredString(USER_THEME_KEY, null);
+      if (themeController.themes.some((entry) => entry.id === nextId)) {
+        themeController.setTheme(nextId);
+      }
+    },
+    [themeController, userThemes],
+  );
+
+  // Load drop-in custom CSS themes and subscribe to live filesystem hot-reload.
+  useEffect(() => {
+    if (!desktop.isNative) return;
+    let active = true;
+    const applySnapshot = (snapshot: { directory: string; themes: readonly UserThemeDefinition[] }) => {
+      if (!active) return;
+      setUserThemesDir(snapshot.directory);
+      setUserThemes(snapshot.themes);
+    };
+    void desktop.listUserThemes().then(applySnapshot).catch(() => undefined);
+    const unsubscribe = desktop.onUserThemesChanged(applySnapshot);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Inject/update the active custom CSS stylesheet and sync its base theme.
+  useLayoutEffect(() => {
+    let styleEl = document.getElementById("markora-user-theme") as HTMLStyleElement | null;
+    if (activeUserTheme) {
+      if (themeController.getSnapshot().id !== activeUserTheme.base) {
+        themeController.setTheme(activeUserTheme.base);
+      }
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "markora-user-theme";
+        document.head.append(styleEl);
+      }
+      if (styleEl.textContent !== activeUserTheme.css) {
+        styleEl.textContent = activeUserTheme.css;
+      }
+      document.documentElement.setAttribute("data-user-theme", activeUserTheme.id);
+    } else {
+      styleEl?.remove();
+      document.documentElement.removeAttribute("data-user-theme");
+    }
+  }, [activeUserTheme, themeController]);
+
+  const getCustomThemeCss = useCallback(() => activeUserThemeRef.current?.css ?? "", []);
+
+  // Keep font size and custom theme selection synced across multiple open Markora windows.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === ZOOM_KEY) setZoom(readStoredZoom());
+      if (event.key === USER_THEME_KEY) setUserThemeId(readStoredString(USER_THEME_KEY));
+      if (event.key === DISMISSED_UPDATE_KEY) setDismissedUpdateVersion(readStoredString(DISMISSED_UPDATE_KEY));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  // Load file association status when Preferences opens (and once on desktop startup).
+  useEffect(() => {
+    if (!desktop.isNative) return;
+    let active = true;
+    void desktop.getFileAssociationStatus()
+      .then((status) => { if (active) setFileAssociationStatus(status); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [preferencesOpen]);
 
   // Ctrl/Cmd + mouse wheel (and trackpad pinch) adjusts document font size cleanly.
   const hasOpenDialogRef = useRef(false);
@@ -476,6 +587,44 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     },
     [],
   );
+
+  const runUpdateCheck = useCallback(
+    async (interactive: boolean) => {
+      if (!desktop.isNative) return;
+      setCheckingUpdates(true);
+      try {
+        const result = await desktop.checkForUpdates();
+        setUpdateResult(result);
+        if (interactive) {
+          if (result.status === "available") {
+            setDismissedUpdateVersion(null);
+            writeStoredString(DISMISSED_UPDATE_KEY, null);
+          } else if (result.status === "up-to-date") {
+            flashNotice(`Markora v${result.currentVersion} is up to date`);
+          } else {
+            setError(`Could not check for updates: ${result.error}`);
+          }
+        }
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "Could not reach GitHub Releases.";
+        setUpdateResult({ status: "error", currentVersion: desktop.appVersion, error: message });
+        if (interactive) setError(`Could not check for updates: ${message}`);
+      } finally {
+        setCheckingUpdates(false);
+      }
+    },
+    [flashNotice, setError],
+  );
+
+  // Quietly check for newer desktop releases after startup when enabled in Preferences.
+  useEffect(() => {
+    if (!desktop.isNative || !desktop.isPackaged || !preferences.checkUpdatesOnStartup) return;
+    if (windowInit.kind !== "primary") return;
+    const timer = window.setTimeout(() => {
+      void runUpdateCheck(false);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [preferences.checkUpdatesOnStartup, runUpdateCheck, windowInit.kind]);
 
   const showError = useCallback((cause: unknown, fallback: string) => {
     setError(cause instanceof Error ? cause.message : fallback);
@@ -1851,7 +2000,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       window.cancelAnimationFrame(frame);
       media.removeEventListener("change", syncOverlay);
     };
-  }, [theme.id, theme.colorScheme, hasWebDialog, focusMode]);
+  }, [theme.id, theme.colorScheme, activeUserTheme?.id, activeUserTheme?.css, hasWebDialog, focusMode]);
 
   useEffect(() => {
     const anyDirty = allTabsInState(paneState).some((tab) => isTabDirty(tab.id));
@@ -2153,6 +2302,35 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const activeMarks = activePaneSnapshot?.activeMarks ?? { bold: false, italic: false, strike: false, code: false, link: false };
   const activeBlock = activePaneSnapshot?.activeHeading ?? "";
 
+  const allMenuThemes = useMemo(
+    () => [
+      ...themeController.themes.map((entry) => ({ id: entry.id, label: entry.label })),
+      ...userThemes.map((entry) => ({ id: entry.id, label: entry.label })),
+    ],
+    [themeController.themes, userThemes],
+  );
+
+  const handleOpenThemesFolder = useCallback(() => {
+    void desktop.openThemesFolder().then((dir) => {
+      if (dir) {
+        setUserThemesDir(dir);
+        flashNotice("Opened custom themes folder");
+      }
+    }).catch((cause) => showError(cause, "Could not open the themes folder."));
+  }, [flashNotice, showError]);
+
+  const handleReloadUserThemes = useCallback(() => {
+    void desktop.reloadUserThemes().then((snapshot) => {
+      setUserThemesDir(snapshot.directory);
+      setUserThemes(snapshot.themes);
+      flashNotice(
+        snapshot.themes.length > 0
+          ? `Loaded ${snapshot.themes.length} custom ${snapshot.themes.length === 1 ? "theme" : "themes"}`
+          : "No custom .css themes found",
+      );
+    }).catch((cause) => showError(cause, "Could not reload custom themes."));
+  }, [flashNotice, showError]);
+
   const desktopMenuActions = useMemo<DesktopMenuActions>(
     () => ({
       newDocument: () => { actions.run("new"); },
@@ -2206,14 +2384,39 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       zoomReset: () => { actions.run("zoomReset"); },
       exportPdf: () => { actions.run("exportPdf"); },
       exportHtml: () => { actions.run("exportHtml"); },
+      ...(desktop.isNative
+        ? {
+            exportDocx: () => { getActiveHandle()?.exportPandoc("docx"); },
+            exportEpub: () => { getActiveHandle()?.exportPandoc("epub"); },
+            exportLatex: () => { getActiveHandle()?.exportPandoc("latex"); },
+            openThemesFolder: handleOpenThemesFolder,
+            reloadUserThemes: handleReloadUserThemes,
+            checkForUpdates: () => { void runUpdateCheck(true); },
+          }
+        : {}),
       canExport,
       insertMath: () => { actions.run("math"); },
       canInsertMath,
-      themes: themeController.themes,
-      theme: theme.id,
-      setTheme: themeController.setTheme,
+      themes: allMenuThemes,
+      theme: effectiveThemeId,
+      setTheme: selectTheme,
     }),
-    [actions, themeController, theme.id, preferences.typewriterMode, canUndo, canRedo, canFormat, canExport, canInsertMath, canInsertLink],
+    [
+      actions,
+      allMenuThemes,
+      effectiveThemeId,
+      selectTheme,
+      handleOpenThemesFolder,
+      handleReloadUserThemes,
+      runUpdateCheck,
+      preferences.typewriterMode,
+      canUndo,
+      canRedo,
+      canFormat,
+      canExport,
+      canInsertMath,
+      canInsertLink,
+    ],
   );
 
   const handleEditRole = useCallback((role: NativeEditRole) => {
@@ -2318,6 +2521,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     setTableSaveWarning({ paneId, ...warning });
   }, []);
   const handleOpenImagePreferences = useCallback(() => openPreferences("images"), [openPreferences]);
+  const handleOpenExportPreferences = useCallback(() => openPreferences("export"), [openPreferences]);
   const handleRunMathAction = useCallback(() => { actions.run("math"); }, [actions]);
 
   const mountedPaneIds = Object.keys(paneState.panes);
@@ -2328,6 +2532,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       className="markora-app mdw-ui"
       data-desktop-chrome={desktop.isNative ? (desktop.isMac ? "mac" : desktop.isWindows ? "overlay" : "linux") : undefined}
       data-theme={theme.id}
+      data-user-theme={activeUserTheme?.id}
       data-focus-mode={focusMode || undefined}
       data-focus-dim={preferences.focusDim || undefined}
       data-typewriter={preferences.typewriterMode || undefined}
@@ -2391,14 +2596,15 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           <select
             aria-label="Theme"
             className="app-select app-theme-select"
-            data-swatch={theme.id}
-            title={theme.description}
-            value={theme.id}
+            data-swatch={effectiveThemeId}
+            style={activeUserTheme ? ({ "--app-theme-swatch-color": activeUserTheme.swatch } as CSSProperties) : undefined}
+            title={effectiveThemeDescription}
+            value={effectiveThemeId}
             onPointerDown={() => { themePickerPointerRef.current = true; }}
             onKeyDown={() => { themePickerPointerRef.current = false; }}
             onBlur={() => { themePickerPointerRef.current = false; }}
             onChange={(event) => {
-              themeController.setTheme(event.target.value);
+              selectTheme(event.target.value);
               if (themePickerPointerRef.current) {
                 themePickerPointerRef.current = false;
                 event.currentTarget.blur();
@@ -2411,6 +2617,16 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                 <span>{option.label}</span>
               </option>
             ))}
+            {userThemes.length > 0 && (
+              <optgroup label="Custom Themes">
+                {userThemes.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    <span className="app-theme-swatch" style={{ backgroundColor: option.swatch }} aria-hidden="true" />
+                    <span>{option.label}</span>
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
       </header>
@@ -2677,6 +2893,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                   outlinePanelOpen={sidebarOpen && sidebarTab === "outline"}
                   preferences={preferences}
                   themeController={themeController}
+                  getCustomThemeCss={getCustomThemeCss}
                   renderersRef={renderersRef}
                   parkedTabsRef={parkedTabsRef}
                   isTabAlive={isTabAlive}
@@ -2702,6 +2919,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                   onShowError={showError}
                   onFlashNotice={flashNotice}
                   onOpenImagePreferences={handleOpenImagePreferences}
+                  onOpenExportPreferences={handleOpenExportPreferences}
                   onRunMathAction={handleRunMathAction}
                 />
               );
@@ -2936,11 +3154,41 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           onZoomStep={(direction) => setZoom((current) => stepZoom(current, direction))}
           onZoomReset={() => setZoom(1)}
           isNative={desktop.isNative}
-          themeId={theme.id}
+          appVersion={desktop.appVersion}
+          themeId={effectiveThemeId}
+          userThemes={userThemes}
+          userThemesDir={userThemesDir}
+          onOpenThemesFolder={handleOpenThemesFolder}
+          onReloadUserThemes={handleReloadUserThemes}
+          onSelectTheme={selectTheme}
           initialTab={preferencesTab}
           focusToken={preferencesFocusToken}
           onChange={setPreferences}
           onTestUploader={(command) => desktop.testImageUploader(command)}
+          onDetectPandoc={(customPath) => desktop.detectPandoc(customPath)}
+          onOpenExternal={(url) => desktop.openExternal(url)}
+          updateResult={updateResult}
+          checkingUpdates={checkingUpdates}
+          onCheckUpdates={() => { void runUpdateCheck(true); }}
+          fileAssociationStatus={fileAssociationStatus}
+          onRegisterFileAssociations={async () => {
+            try {
+              const status = await desktop.registerFileAssociations();
+              setFileAssociationStatus(status);
+              flashNotice("Registered .md file associations");
+            } catch (cause) {
+              showError(cause, "Could not register .md file associations.");
+            }
+          }}
+          onUnregisterFileAssociations={async () => {
+            try {
+              const status = await desktop.unregisterFileAssociations();
+              setFileAssociationStatus(status);
+              flashNotice("Removed .md file associations");
+            } catch (cause) {
+              showError(cause, "Could not remove .md file associations.");
+            }
+          }}
           onClose={() => setPreferencesOpen(false)}
         />
       )}
@@ -2964,6 +3212,41 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             paneHandlesRef.current.get(target.paneId)?.applyLink(url, text, target.request.needsText);
           }}
         />
+      )}
+
+      {!errorBanner && updateResult?.status === "available" && updateResult.latestVersion !== dismissedUpdateVersion && (
+        <div className="app-toast app-toast-update" role="status" aria-live="polite">
+          <span className="app-toast-icon app-toast-icon-accent"><Icon icon={Download} size={17} /></span>
+          <span className="app-toast-copy">
+            <strong>Markora v{updateResult.latestVersion} is available</strong>
+            <span>You’re running v{updateResult.currentVersion}.</span>
+          </span>
+          <button
+            className="app-toast-action app-toast-action-primary"
+            onClick={() => desktop.openExternal(updateResult.downloadUrl)}
+            type="button"
+          >
+            Download
+          </button>
+          <button
+            className="app-toast-action"
+            onClick={() => desktop.openExternal(updateResult.releaseUrl)}
+            type="button"
+          >
+            Notes
+          </button>
+          <button
+            aria-label="Dismiss update notification"
+            className="app-toast-dismiss"
+            onClick={() => {
+              setDismissedUpdateVersion(updateResult.latestVersion);
+              writeStoredString(DISMISSED_UPDATE_KEY, updateResult.latestVersion);
+            }}
+            type="button"
+          >
+            <Icon icon={X} size={16} />
+          </button>
+        </div>
       )}
 
       {errorBanner && (

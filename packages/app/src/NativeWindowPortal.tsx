@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { createPortal } from "react-dom";
 
 function syncRootAttributes(source: HTMLElement, target: HTMLElement) {
-  const synced = ["data-mdw-theme", "class", "lang", "dir"] as const;
+  const synced = ["data-mdw-theme", "data-mdw-theme-id", "data-user-theme", "class", "lang", "dir"] as const;
   for (const attr of synced) {
     const value = source.getAttribute(attr);
     if (value === null) target.removeAttribute(attr);
@@ -11,6 +11,24 @@ function syncRootAttributes(source: HTMLElement, target: HTMLElement) {
   const colorScheme = source.style.colorScheme;
   if (colorScheme) target.style.colorScheme = colorScheme;
   else target.style.removeProperty("color-scheme");
+}
+
+function syncUserThemeStyle(sourceDoc: Document, targetDoc: Document) {
+  const sourceStyle = sourceDoc.getElementById("markora-user-theme");
+  const existing = targetDoc.getElementById("markora-user-theme");
+  const css = sourceStyle?.textContent ?? "";
+  if (!css) {
+    existing?.remove();
+    return;
+  }
+  if (existing) {
+    if (existing.textContent !== css) existing.textContent = css;
+    return;
+  }
+  const style = targetDoc.createElement("style");
+  style.id = "markora-user-theme";
+  style.textContent = css;
+  targetDoc.head.append(style);
 }
 
 function copyStylesheets(sourceDoc: Document, targetDoc: Document) {
@@ -22,6 +40,7 @@ function copyStylesheets(sourceDoc: Document, targetDoc: Document) {
       targetDoc.head.append(link);
     } else if (node instanceof HTMLStyleElement) {
       const style = targetDoc.createElement("style");
+      if (node.id) style.id = node.id;
       style.textContent = node.textContent;
       targetDoc.head.append(style);
     }
@@ -94,12 +113,19 @@ export function NativeWindowPortal({
     setMountNode(container);
 
     const observer = new MutationObserver(() => {
-      if (!childWin.closed) syncRootAttributes(document.documentElement, childDoc.documentElement);
+      if (!childWin.closed) {
+        syncRootAttributes(document.documentElement, childDoc.documentElement);
+        syncUserThemeStyle(document, childDoc);
+      }
     });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-mdw-theme", "class", "style", "lang", "dir"],
+      attributeFilter: ["data-mdw-theme", "data-mdw-theme-id", "data-user-theme", "class", "style", "lang", "dir"],
     });
+    const headObserver = new MutationObserver(() => {
+      if (!childWin.closed) syncUserThemeStyle(document, childDoc);
+    });
+    headObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
     let closingFromParent = false;
     const handleUnload = () => {
@@ -118,6 +144,7 @@ export function NativeWindowPortal({
     return () => {
       closingFromParent = true;
       observer.disconnect();
+      headObserver.disconnect();
       childWin.removeEventListener("beforeunload", handleUnload);
       childWin.removeEventListener("keydown", handleKeyDown);
       setMountNode(null);

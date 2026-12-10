@@ -52,9 +52,27 @@ it.each([false, true])("builds full native menubar template for isMac=%s", (isMa
   expect(themes.map((item) => [item.label, item.type, item.checked])).toEqual([
     ["Newsprint", "radio", true],
     ["Night", "radio", false],
+    [undefined, "separator", undefined],
+    ["Open Themes Folder…", undefined, undefined],
+    ["Reload Custom Themes", undefined, undefined],
   ]);
   themes[1].click!(undefined as never, undefined as never, undefined as never);
   expect(sent).toContainEqual({ kind: "setTheme", themeId: "night" });
+  themes[3].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "openThemesFolder" });
+
+  const fileMenu = template.find((entry) => entry.label === "File")!.submenu as Electron.MenuItemConstructorOptions[];
+  const exportMenu = fileMenu.find((item) => item.label === "Export")!.submenu as Electron.MenuItemConstructorOptions[];
+  expect(exportMenu.map((item) => item.label ?? "---")).toEqual([
+    "PDF…",
+    "HTML…",
+    "---",
+    "Word (.docx)…",
+    "EPUB (.epub)…",
+    "LaTeX (.tex)…",
+  ]);
+  exportMenu[3].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "exportDocx" });
 
   const insert = template.find((entry) => entry.label === "Insert")!.submenu as Electron.MenuItemConstructorOptions[];
   expect(insert.map((item) => item.label)).toEqual(["Math", "Link…", "Table…", "Horizontal Rule", "YAML Front Matter"]);

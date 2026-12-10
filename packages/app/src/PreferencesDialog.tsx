@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import Check from "@lucide/icons/icons/check";
 import CircleAlert from "@lucide/icons/icons/circle-alert";
+import Download from "@lucide/icons/icons/download";
+import ExternalLink from "@lucide/icons/icons/external-link";
+import FolderOpen from "@lucide/icons/icons/folder-open";
 import ImagePlus from "@lucide/icons/icons/image-plus";
 import Minus from "@lucide/icons/icons/minus";
+import Package from "@lucide/icons/icons/package";
 import Plus from "@lucide/icons/icons/plus";
+import RefreshCw from "@lucide/icons/icons/refresh-cw";
 import Settings from "@lucide/icons/icons/settings";
 import SlidersHorizontal from "@lucide/icons/icons/sliders-horizontal";
-import type { NativeTestUploaderResult } from "./desktop";
+import type {
+  FileAssociationStatus,
+  NativeTestUploaderResult,
+  PandocDetectResult,
+  UpdateCheckResult,
+  UserThemeDefinition,
+} from "./desktop";
 import { Icon } from "./Icon";
 import { WindowDialog } from "./WindowDialog";
 import {
@@ -18,7 +29,9 @@ import {
   type ImageInsertMode,
 } from "./preferences";
 
-export type PreferencesTab = "editor" | "images";
+export type PreferencesTab = "editor" | "images" | "export";
+
+const TAB_ORDER: readonly PreferencesTab[] = ["editor", "images", "export"];
 
 type ImageModeOption = Readonly<{
   value: ImageInsertMode;
@@ -109,11 +122,25 @@ export function PreferencesDialog({
   onZoomStep,
   onZoomReset,
   isNative,
+  appVersion = "0.0.0",
   themeId,
+  userThemes = [],
+  userThemesDir = "",
+  onOpenThemesFolder,
+  onReloadUserThemes,
+  onSelectTheme,
   initialTab = "editor",
   focusToken = 0,
   onChange,
   onTestUploader,
+  onDetectPandoc,
+  onOpenExternal,
+  updateResult,
+  checkingUpdates = false,
+  onCheckUpdates,
+  fileAssociationStatus,
+  onRegisterFileAssociations,
+  onUnregisterFileAssociations,
   onClose,
 }: Readonly<{
   preferences: AppPreferences;
@@ -123,17 +150,35 @@ export function PreferencesDialog({
   onZoomStep?: (direction: 1 | -1) => void;
   onZoomReset?: () => void;
   isNative: boolean;
+  appVersion?: string;
   themeId: string;
+  userThemes?: readonly UserThemeDefinition[];
+  userThemesDir?: string;
+  onOpenThemesFolder?: () => void;
+  onReloadUserThemes?: () => void;
+  onSelectTheme?: (id: string) => void;
   initialTab?: PreferencesTab;
   focusToken?: number;
   onChange: (next: AppPreferences) => void;
   onTestUploader?: (commandTemplate: string) => Promise<NativeTestUploaderResult>;
+  onDetectPandoc?: (customPath?: string) => Promise<PandocDetectResult>;
+  onOpenExternal?: (url: string) => void;
+  updateResult?: UpdateCheckResult | null;
+  checkingUpdates?: boolean;
+  onCheckUpdates?: () => void;
+  fileAssociationStatus?: FileAssociationStatus | null;
+  onRegisterFileAssociations?: () => Promise<void>;
+  onUnregisterFileAssociations?: () => Promise<void>;
   onClose: () => void;
 }>) {
   const [activeTab, setActiveTab] = useState<PreferencesTab>(initialTab);
   const [testingUploader, setTestingUploader] = useState(false);
   const [uploaderTest, setUploaderTest] = useState<NativeTestUploaderResult | null>(null);
+  const [detectingPandoc, setDetectingPandoc] = useState(false);
+  const [pandocStatus, setPandocStatus] = useState<PandocDetectResult | null>(null);
+  const [updatingAssoc, setUpdatingAssoc] = useState(false);
   const commandInputRef = useRef<HTMLInputElement>(null);
+  const pandocInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -145,8 +190,24 @@ export function PreferencesDialog({
     }
   }, [activeTab, initialTab, focusToken, preferences.imageMode]);
 
+  useEffect(() => {
+    if (activeTab !== "export" || !isNative || !onDetectPandoc) return;
+    let cancelled = false;
+    setDetectingPandoc(true);
+    void onDetectPandoc(preferences.pandocPath || undefined)
+      .then(result => { if (!cancelled) setPandocStatus(result); })
+      .catch(cause => {
+        if (!cancelled) {
+          setPandocStatus({ available: false, error: cause instanceof Error ? cause.message : String(cause) });
+        }
+      })
+      .finally(() => { if (!cancelled) setDetectingPandoc(false); });
+    return () => { cancelled = true; };
+  }, [activeTab, isNative, onDetectPandoc]);
+
   const update = <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => {
     if (key === "imageMode" || key === "imageUploaderCommand") setUploaderTest(null);
+    if (key === "pandocPath") setPandocStatus(null);
     onChange({ ...preferences, [key]: value });
   };
   const hasChanges = zoom !== 1 || (Object.keys(DEFAULT_PREFERENCES) as (keyof AppPreferences)[])
@@ -165,14 +226,36 @@ export function PreferencesDialog({
     }
   };
 
+  const handleDetectPandoc = async () => {
+    if (!onDetectPandoc || detectingPandoc) return;
+    setDetectingPandoc(true);
+    try {
+      setPandocStatus(await onDetectPandoc(preferences.pandocPath || undefined));
+    } catch (cause) {
+      setPandocStatus({ available: false, error: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      setDetectingPandoc(false);
+    }
+  };
+
+  const handleAssocAction = async (fn?: () => Promise<void>) => {
+    if (!fn || updatingAssoc) return;
+    setUpdatingAssoc(true);
+    try {
+      await fn();
+    } finally {
+      setUpdatingAssoc(false);
+    }
+  };
+
   return <WindowDialog
     windowName="markora-window:preferences"
     windowTitle="Preferences — Markora"
     themeId={themeId}
     focusToken={focusToken}
-    initialFocus={initialTab === "images" ? commandInputRef : undefined}
+    initialFocus={initialTab === "images" ? commandInputRef : initialTab === "export" ? pandocInputRef : undefined}
     title="Preferences"
-    message="Customize typography, writing aids, image handling, and document saving."
+    message="Customize typography, custom CSS themes, images, Pandoc export, and updates."
     icon={Settings}
     onCancel={onClose}
     content={<div className="app-preferences">
@@ -183,7 +266,8 @@ export function PreferencesDialog({
         onKeyDown={event => {
           if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
             event.preventDefault();
-            setActiveTab(tab => (tab === "editor" ? "images" : "editor"));
+            const delta = event.key === "ArrowRight" ? 1 : -1;
+            setActiveTab(tab => TAB_ORDER[(TAB_ORDER.indexOf(tab) + delta + TAB_ORDER.length) % TAB_ORDER.length]);
           }
         }}
       >
@@ -205,9 +289,18 @@ export function PreferencesDialog({
         >
           <Icon icon={ImagePlus} size={14} /> Images
         </button>
+        <button
+          aria-selected={activeTab === "export"}
+          className="app-pref-tab"
+          onClick={() => setActiveTab("export")}
+          role="tab"
+          type="button"
+        >
+          <Icon icon={Package} size={14} /> Export &amp; App
+        </button>
       </div>
 
-      {activeTab === "editor" ? (
+      {activeTab === "editor" && (
         <div className="app-pref-panel" role="tabpanel" aria-label="Editor and files preferences">
           <section aria-label="Appearance and layout">
             <h3>Typography &amp; Layout</h3>
@@ -270,6 +363,68 @@ export function PreferencesDialog({
             </div>
           </section>
 
+          {isNative && (
+            <section aria-label="Custom CSS themes">
+              <h3>Custom CSS Themes</h3>
+              <div className="app-pref-card">
+                <div className="app-pref-action-row">
+                  <span className="app-pref-copy">
+                    <strong>Drop-in theme stylesheets</strong>
+                    <span>
+                      {userThemes.length > 0
+                        ? `${userThemes.length} custom ${userThemes.length === 1 ? "theme" : "themes"} loaded — edits hot-reload automatically.`
+                        : "Place any .css file in your Themes folder to add custom themes with live reload."}
+                    </span>
+                    {userThemesDir && <code className="app-pref-path">{userThemesDir}</code>}
+                  </span>
+                  <div className="app-pref-actions">
+                    {onReloadUserThemes && (
+                      <button
+                        aria-label="Reload custom themes"
+                        className="markora-dialog-button"
+                        onClick={onReloadUserThemes}
+                        title="Reload custom themes"
+                        type="button"
+                      >
+                        <Icon icon={RefreshCw} size={13} />
+                      </button>
+                    )}
+                    {onOpenThemesFolder && (
+                      <button
+                        className="markora-dialog-button"
+                        onClick={onOpenThemesFolder}
+                        type="button"
+                      >
+                        <Icon icon={FolderOpen} size={13} /> Open Folder
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {userThemes.length > 0 && onSelectTheme && (
+                  <div className="app-pref-theme-chips" role="list" aria-label="Installed custom themes">
+                    {userThemes.map(userTheme => (
+                      <button
+                        aria-pressed={themeId === userTheme.id}
+                        className="app-pref-theme-chip"
+                        key={userTheme.id}
+                        onClick={() => onSelectTheme(userTheme.id)}
+                        title={userTheme.description}
+                        type="button"
+                      >
+                        <span
+                          className="app-pref-theme-dot"
+                          style={{ backgroundColor: userTheme.swatch }}
+                          aria-hidden="true"
+                        />
+                        <span>{userTheme.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           <section aria-label="Writing">
             <h3>Writing</h3>
             <div className="app-pref-card">
@@ -314,7 +469,9 @@ export function PreferencesDialog({
             </div>
           </section>
         </div>
-      ) : (
+      )}
+
+      {activeTab === "images" && (
         <div className="app-pref-panel" role="tabpanel" aria-label="Image preferences">
           <section aria-label="Images">
             <h3>When inserting or pasting images</h3>
@@ -419,6 +576,177 @@ export function PreferencesDialog({
           </section>
         </div>
       )}
+
+      {activeTab === "export" && (
+        <div className="app-pref-panel" role="tabpanel" aria-label="Export and app preferences">
+          <section aria-label="Pandoc export">
+            <h3>Pandoc Export (Word, EPUB, LaTeX)</h3>
+            <div className="app-pref-uploader">
+              <div className="app-field">
+                <label className="app-field-label" htmlFor="app-pref-pandoc-path">
+                  Pandoc executable path
+                </label>
+                <div className="app-control-row">
+                  <input
+                    ref={pandocInputRef}
+                    aria-label="Pandoc executable path"
+                    autoComplete="off"
+                    className="app-input app-input-mono"
+                    id="app-pref-pandoc-path"
+                    onChange={event => update("pandocPath", event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void handleDetectPandoc();
+                      }
+                    }}
+                    placeholder="Auto-detect pandoc on PATH"
+                    spellCheck={false}
+                    type="text"
+                    value={preferences.pandocPath}
+                  />
+                  {onDetectPandoc && (
+                    <button
+                      className="markora-dialog-button"
+                      disabled={!isNative || detectingPandoc}
+                      onClick={() => { void handleDetectPandoc(); }}
+                      type="button"
+                    >
+                      {detectingPandoc ? "Checking…" : "Detect"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {pandocStatus && (
+                <div className="app-pref-test-status" data-state={pandocStatus.available ? "ok" : "error"} role="status">
+                  <Icon icon={pandocStatus.available ? Check : CircleAlert} size={15} />
+                  <span>
+                    {pandocStatus.available
+                      ? `Pandoc ${pandocStatus.version} detected (${pandocStatus.path})`
+                      : pandocStatus.error}
+                  </span>
+                  {!pandocStatus.available && onOpenExternal && (
+                    <button
+                      className="app-pref-link-button"
+                      onClick={() => onOpenExternal("https://pandoc.org/installing.html")}
+                      type="button"
+                    >
+                      Install Pandoc <Icon icon={ExternalLink} size={12} />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="app-field">
+                <label className="app-field-label" htmlFor="app-pref-pandoc-args">
+                  Extra Pandoc arguments (optional)
+                </label>
+                <input
+                  aria-label="Extra Pandoc arguments"
+                  autoComplete="off"
+                  className="app-input app-input-mono"
+                  id="app-pref-pandoc-args"
+                  onChange={event => update("pandocExtraArgs", event.target.value)}
+                  placeholder="e.g. --toc --number-sections"
+                  spellCheck={false}
+                  type="text"
+                  value={preferences.pandocExtraArgs}
+                />
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="File associations">
+            <h3>Markdown File Associations</h3>
+            <div className="app-pref-card">
+              <div className="app-pref-action-row">
+                <span className="app-pref-copy">
+                  <strong>Open .md files with Markora</strong>
+                  <span>
+                    {fileAssociationStatus?.detail
+                      ?? (isNative
+                        ? "Manage .md, .markdown, .mdown, and .mkd file associations."
+                        : "Available in the desktop app.")}
+                  </span>
+                </span>
+                {isNative && fileAssociationStatus?.supported && (
+                  <div className="app-pref-actions">
+                    {fileAssociationStatus.registered ? (
+                      <button
+                        className="markora-dialog-button"
+                        disabled={updatingAssoc}
+                        onClick={() => { void handleAssocAction(onUnregisterFileAssociations); }}
+                        type="button"
+                      >
+                        {updatingAssoc ? "Updating…" : "Unregister"}
+                      </button>
+                    ) : (
+                      <button
+                        className="markora-dialog-button"
+                        disabled={updatingAssoc}
+                        onClick={() => { void handleAssocAction(onRegisterFileAssociations); }}
+                        type="button"
+                      >
+                        {updatingAssoc ? "Registering…" : "Register .md"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="Updates">
+            <h3>Updates</h3>
+            <div className="app-pref-card">
+              <ToggleRow
+                label="Check for updates automatically"
+                description="Notify quietly when a newer Markora desktop release is published on GitHub."
+                checked={preferences.checkUpdatesOnStartup}
+                onChange={value => update("checkUpdatesOnStartup", value)}
+              />
+              <div className="app-pref-action-row">
+                <span className="app-pref-copy">
+                  <strong>Markora Desktop {isNative ? `v${appVersion}` : "(Web Preview)"}</strong>
+                  <span>
+                    {checkingUpdates
+                      ? "Checking GitHub Releases…"
+                      : updateResult?.status === "available"
+                        ? `Markora v${updateResult.latestVersion} is available.`
+                        : updateResult?.status === "up-to-date"
+                          ? `You’re up to date (v${updateResult.currentVersion}).`
+                          : updateResult?.status === "error"
+                            ? updateResult.error
+                            : "Check GitHub Releases for newer desktop builds."}
+                  </span>
+                </span>
+                <div className="app-pref-actions">
+                  {updateResult?.status === "available" && onOpenExternal && (
+                    <button
+                      className="markora-dialog-button markora-dialog-button-primary"
+                      onClick={() => onOpenExternal(updateResult.downloadUrl)}
+                      type="button"
+                    >
+                      <Icon icon={Download} size={13} /> Download v{updateResult.latestVersion}
+                    </button>
+                  )}
+                  {isNative && onCheckUpdates && (
+                    <button
+                      className="markora-dialog-button"
+                      disabled={checkingUpdates}
+                      onClick={onCheckUpdates}
+                      type="button"
+                    >
+                      {checkingUpdates ? "Checking…" : "Check now"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>}
   >
     {hasChanges && (
@@ -427,6 +755,7 @@ export function PreferencesDialog({
         type="button"
         onClick={() => {
           setUploaderTest(null);
+          setPandocStatus(null);
           onChange(DEFAULT_PREFERENCES);
           onZoomReset?.();
         }}

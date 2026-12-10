@@ -16,7 +16,9 @@ import type {
   NativeThemeSource,
   NativeTitleBarOverlay,
   NativeWindowState,
+  PandocExportRequest,
   TransferredPayload,
+  UserThemesSnapshot,
   WindowDragGeometry,
   WindowInitData,
   WorkspaceDragVisualState,
@@ -64,9 +66,13 @@ function resolveResource(documentPath: string | null, storedUrl: string): string
 
 let nextWatchId = 1;
 
+const appInfo = ipcRenderer.sendSync("markora:getAppInfo") as Readonly<{ version: string; isPackaged: boolean }>;
+
 const bridge: MarkoraDesktopBridge = Object.freeze({
   platform: process.platform,
   isMac: process.platform === "darwin",
+  appVersion: appInfo?.version ?? "0.0.0",
+  isPackaged: Boolean(appInfo?.isPackaged),
 
   getStartupPath: () => ipcRenderer.sendSync("markora:getStartupPath") as string | null,
 
@@ -187,6 +193,39 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
 
   exportImage: (documentPath: string | null, storedUrl: string) =>
     ipcRenderer.invoke("markora:exportImage", { documentPath, storedUrl }),
+
+  detectPandoc: (customPath?: string) =>
+    ipcRenderer.invoke("markora:detectPandoc", { customPath }),
+
+  exportPandoc: (request: PandocExportRequest) =>
+    ipcRenderer.invoke("markora:exportPandoc", request),
+
+  listUserThemes: () =>
+    ipcRenderer.invoke("markora:listUserThemes"),
+
+  openThemesFolder: () =>
+    ipcRenderer.invoke("markora:openThemesFolder"),
+
+  reloadUserThemes: () =>
+    ipcRenderer.invoke("markora:reloadUserThemes"),
+
+  onUserThemesChanged: (listener: (snapshot: UserThemesSnapshot) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, snapshot: UserThemesSnapshot) => listener(snapshot);
+    ipcRenderer.on("markora:userThemesChanged", handler);
+    return () => { ipcRenderer.removeListener("markora:userThemesChanged", handler); };
+  },
+
+  checkForUpdates: () =>
+    ipcRenderer.invoke("markora:checkForUpdates"),
+
+  getFileAssociationStatus: () =>
+    ipcRenderer.invoke("markora:getFileAssociationStatus"),
+
+  registerFileAssociations: () =>
+    ipcRenderer.invoke("markora:registerFileAssociations"),
+
+  unregisterFileAssociations: () =>
+    ipcRenderer.invoke("markora:unregisterFileAssociations"),
 
   readRecovery: () =>
     ipcRenderer.invoke("markora:readRecovery"),

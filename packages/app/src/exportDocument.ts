@@ -46,10 +46,11 @@ const escapeStyleText = (css: string) => css.replace(/</gu, "\\3c ");
 export type ExportOptions = Readonly<{
   resolveImage?: (url: string) => Promise<string>;
   theme?: ExportTheme;
+  extraCss?: string;
 }>;
 
 export async function buildExport(doc: MarkdownNode, title: string, options: ExportOptions = {}) {
-  const { resolveImage = async (url: string) => url, theme } = options;
+  const { resolveImage = async (url: string) => url, theme, extraCss } = options;
   const ownerDocument = document;
   const article = ownerDocument.createElement("article");
   if (theme) article.dataset.theme = theme.id;
@@ -103,7 +104,11 @@ export async function buildExport(doc: MarkdownNode, title: string, options: Exp
   const policy = exported.createElement("meta"); policy.httpEquiv = "Content-Security-Policy";
   policy.content = "default-src 'none'; img-src data: https: http: file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
   exported.head.append(policy);
-  const css = escapeStyleText((theme ? `:host,body { ${theme.declarations} }\n` : "") + exportStyles);
+  const css = escapeStyleText(
+    (theme ? `:host,body { ${theme.declarations} }\n` : "")
+      + exportStyles
+      + (extraCss?.trim() ? `\n/* Custom user theme */\n${extraCss}\n` : ""),
+  );
   const pageStyles = escapeStyleText(`@page { margin:20mm; ${theme?.pageDeclarations ?? ""} }\n`
     + (theme ? `@media print { html,body { ${theme.pageDeclarations} -webkit-print-color-adjust:exact; print-color-adjust:exact; } }` : ""));
   const styles = exported.createElement("style"); styles.textContent = css + pageStyles; exported.head.append(styles);

@@ -1,4 +1,5 @@
 import type { AlertKind } from "markora-extension-alerts";
+import type { BuiltInThemeId } from "markora/themes";
 import type { RecoveryRecord } from "../src/documentSession";
 import type { FolderSearchOptions, FolderSearchResult } from "../src/folderSearch";
 import type { PaneBounds, PanePlacement } from "../src/paneLayout";
@@ -160,6 +161,9 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "findInFolder" }>
   | Readonly<{ kind: "exportPdf" }>
   | Readonly<{ kind: "exportHtml" }>
+  | Readonly<{ kind: "exportDocx" }>
+  | Readonly<{ kind: "exportEpub" }>
+  | Readonly<{ kind: "exportLatex" }>
   | Readonly<{ kind: "undo" }>
   | Readonly<{ kind: "redo" }>
   | Readonly<{ kind: "find" }>
@@ -196,7 +200,10 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "zoomIn" }>
   | Readonly<{ kind: "zoomOut" }>
   | Readonly<{ kind: "zoomReset" }>
-  | Readonly<{ kind: "setTheme"; themeId: string }>;
+  | Readonly<{ kind: "setTheme"; themeId: string }>
+  | Readonly<{ kind: "openThemesFolder" }>
+  | Readonly<{ kind: "reloadUserThemes" }>
+  | Readonly<{ kind: "checkForUpdates" }>;
 
 export type NativeContextMenuItem =
   | Readonly<{ type: "separator" }>
@@ -283,9 +290,75 @@ export type NativeTitleBarOverlay = Readonly<{
 
 export type NativeEditRole = "cut" | "copy" | "paste" | "selectAll";
 
+export type UserThemeDefinition = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  base: BuiltInThemeId;
+  swatch: string;
+  fileName: string;
+  filePath: string;
+  css: string;
+}>;
+
+export type UserThemesSnapshot = Readonly<{
+  directory: string;
+  themes: readonly UserThemeDefinition[];
+}>;
+
+export type PandocExportFormat = "docx" | "epub" | "latex";
+
+export type PandocDetectResult =
+  | Readonly<{ available: true; path: string; version: string }>
+  | Readonly<{ available: false; error: string }>;
+
+export type PandocExportRequest = Readonly<{
+  format: PandocExportFormat;
+  suggestedName: string;
+  title: string;
+  markdown: string;
+  documentPath: string | null;
+  pandocPath?: string;
+  extraArgs?: string;
+}>;
+
+export type PandocExportResult =
+  | Readonly<{ status: "exported"; path: string }>
+  | Readonly<{ status: "cancelled" }>
+  | Readonly<{ status: "error"; error: string; missingPandoc?: boolean }>;
+
+export type UpdateCheckResult =
+  | Readonly<{
+      status: "available";
+      currentVersion: string;
+      latestVersion: string;
+      tag: string;
+      releaseUrl: string;
+      downloadUrl: string;
+      publishedAt: string | null;
+    }>
+  | Readonly<{
+      status: "up-to-date";
+      currentVersion: string;
+      latestVersion: string;
+    }>
+  | Readonly<{
+      status: "error";
+      currentVersion: string;
+      error: string;
+    }>;
+
+export type FileAssociationStatus = Readonly<{
+  supported: boolean;
+  registered: boolean;
+  detail: string;
+}>;
+
 export type MarkoraDesktopBridge = Readonly<{
   platform: string;
   isMac: boolean;
+  appVersion: string;
+  isPackaged: boolean;
   getStartupPath: () => string | null;
   getWindowInit: () => WindowInitData;
   notifyWindowReady: () => void;
@@ -322,6 +395,16 @@ export type MarkoraDesktopBridge = Readonly<{
   exportHtml: (suggestedName: string, content: string) => Promise<boolean>;
   exportPdf: (suggestedName: string) => Promise<boolean>;
   exportImage: (documentPath: string | null, storedUrl: string) => Promise<string>;
+  detectPandoc: (customPath?: string) => Promise<PandocDetectResult>;
+  exportPandoc: (request: PandocExportRequest) => Promise<PandocExportResult>;
+  listUserThemes: () => Promise<UserThemesSnapshot>;
+  openThemesFolder: () => Promise<string>;
+  reloadUserThemes: () => Promise<UserThemesSnapshot>;
+  onUserThemesChanged: (listener: (snapshot: UserThemesSnapshot) => void) => () => void;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
+  getFileAssociationStatus: () => Promise<FileAssociationStatus>;
+  registerFileAssociations: () => Promise<FileAssociationStatus>;
+  unregisterFileAssociations: () => Promise<FileAssociationStatus>;
   readRecovery: () => Promise<RecoveryRecord | null>;
   writeRecovery: (snapshot: RecoveryRecord) => Promise<void>;
   openFolder: () => Promise<WorkspaceTree | null>;

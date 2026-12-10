@@ -18,6 +18,9 @@ export type AppPreferences = Readonly<{
   autoSave: boolean;
   imageMode: ImageInsertMode;
   imageUploaderCommand: string;
+  pandocPath: string;
+  pandocExtraArgs: string;
+  checkUpdatesOnStartup: boolean;
 }>;
 
 export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
@@ -31,6 +34,9 @@ export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
   autoSave: false,
   imageMode: "path",
   imageUploaderCommand: "",
+  pandocPath: "",
+  pandocExtraArgs: "",
+  checkUpdatesOnStartup: true,
 });
 
 export const DEFAULT_AUTO_PAIRS: readonly MarkdownEditorAutoPair[] = Object.freeze([
@@ -71,6 +77,12 @@ export function readStoredPreferences(storage: Pick<Storage, "getItem"> = localS
         ? (parsed.imageMode as ImageInsertMode) : DEFAULT_PREFERENCES.imageMode,
       imageUploaderCommand: typeof parsed.imageUploaderCommand === "string"
         ? parsed.imageUploaderCommand : DEFAULT_PREFERENCES.imageUploaderCommand,
+      pandocPath: typeof parsed.pandocPath === "string"
+        ? parsed.pandocPath : DEFAULT_PREFERENCES.pandocPath,
+      pandocExtraArgs: typeof parsed.pandocExtraArgs === "string"
+        ? parsed.pandocExtraArgs : DEFAULT_PREFERENCES.pandocExtraArgs,
+      checkUpdatesOnStartup: typeof parsed.checkUpdatesOnStartup === "boolean"
+        ? parsed.checkUpdatesOnStartup : DEFAULT_PREFERENCES.checkUpdatesOnStartup,
     });
   } catch {
     return DEFAULT_PREFERENCES;

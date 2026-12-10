@@ -67,10 +67,21 @@ function buildMenus(
           items: [
             { type: "action", id: "export.pdf", label: "PDF…", enabled: actions.canExport, run: actions.exportPdf },
             { type: "action", id: "export.html", label: "HTML…", enabled: actions.canExport, run: actions.exportHtml },
+            ...(actions.exportDocx && actions.exportEpub && actions.exportLatex
+              ? [
+                  { type: "separator" as const },
+                  { type: "action" as const, id: "export.docx", label: "Word (.docx)…", enabled: actions.canExport, run: actions.exportDocx },
+                  { type: "action" as const, id: "export.epub", label: "EPUB (.epub)…", enabled: actions.canExport, run: actions.exportEpub },
+                  { type: "action" as const, id: "export.latex", label: "LaTeX (.tex)…", enabled: actions.canExport, run: actions.exportLatex },
+                ]
+              : []),
           ],
         },
         { type: "separator" },
         { type: "action", id: "file.preferences", label: "Preferences…", shortcut: "Ctrl+,", run: actions.showPreferences },
+        ...(actions.checkForUpdates
+          ? [{ type: "action" as const, id: "file.checkUpdates", label: "Check for Updates…", run: actions.checkForUpdates }]
+          : []),
         { type: "separator" },
         { type: "action", id: "file.exit", label: "Exit", shortcut: "Alt+F4", run: onRequestClose },
       ],
@@ -174,14 +185,27 @@ function buildMenus(
     {
       id: "themes",
       label: "Themes",
-      items: actions.themes.map((theme): MenuActionEntry => ({
-        type: "action",
-        id: `theme.${theme.id}`,
-        label: theme.label,
-        checked: actions.theme === theme.id,
-        radio: true,
-        run: () => actions.setTheme(theme.id),
-      })),
+      items: [
+        ...actions.themes.map((theme): MenuActionEntry => ({
+          type: "action",
+          id: `theme.${theme.id}`,
+          label: theme.label,
+          checked: actions.theme === theme.id,
+          radio: true,
+          run: () => actions.setTheme(theme.id),
+        })),
+        ...(actions.openThemesFolder || actions.reloadUserThemes
+          ? [
+              { type: "separator" as const },
+              ...(actions.openThemesFolder
+                ? [{ type: "action" as const, id: "themes.openFolder", label: "Open Themes Folder…", run: actions.openThemesFolder }]
+                : []),
+              ...(actions.reloadUserThemes
+                ? [{ type: "action" as const, id: "themes.reload", label: "Reload Custom Themes", run: actions.reloadUserThemes }]
+                : []),
+            ]
+          : []),
+      ],
     },
   ];
 }

@@ -33,7 +33,7 @@ import { Icon } from "./Icon";
 import type { LinkRequest } from "./LinkDialog";
 import type { SourceEdit } from "./SourceDialog";
 import type { SourceEditorHandle } from "./SourceEditor";
-import { desktop, type TransferredTab, type WorkspaceDragVisualState } from "./desktop";
+import { desktop, type PandocExportFormat, type TransferredTab, type WorkspaceDragVisualState } from "./desktop";
 import { countDocumentWords, documentNameFromPath, type DocumentOutlineItem } from "./document";
 import { createDocumentBridge } from "./documentBridge";
 import { createDetachedSnapshot, type DocumentSnapshot } from "./documentSession";
@@ -103,6 +103,7 @@ export interface EditorPaneHandle {
   extractActiveTab(untitled: number): TransferredTab;
   saveDocument(saveAs?: boolean, acceptTableLoss?: boolean): Promise<boolean>;
   exportDocument(kind: "html" | "pdf"): void;
+  exportPandoc(format: PandocExportFormat): void;
   navigateHistory(direction: "undo" | "redo"): void;
   toggleSourceMode(acceptConversion?: boolean): void;
   dismissSourceWarning(): void;
@@ -146,6 +147,7 @@ export interface EditorPaneProps {
   outlinePanelOpen: boolean;
   preferences: AppPreferences;
   themeController: MarkdownThemeController;
+  getCustomThemeCss?: () => string;
   renderersRef: RefObject<MarkoraRenderers | null>;
   parkedTabsRef: MutableRefObject<Map<string, ParkedTab>>;
   isTabAlive: (tabId: string) => boolean;
@@ -171,6 +173,7 @@ export interface EditorPaneProps {
   onShowError: (cause: unknown, fallback: string) => void;
   onFlashNotice: (message: string) => void;
   onOpenImagePreferences: () => void;
+  onOpenExportPreferences: () => void;
   onRunMathAction: () => void;
 }
 
@@ -188,6 +191,7 @@ export const EditorPane = memo(function EditorPane({
   outlinePanelOpen,
   preferences,
   themeController,
+  getCustomThemeCss,
   renderersRef,
   parkedTabsRef,
   isTabAlive,
@@ -213,6 +217,7 @@ export const EditorPane = memo(function EditorPane({
   onShowError,
   onFlashNotice,
   onOpenImagePreferences,
+  onOpenExportPreferences,
   onRunMathAction,
 }: EditorPaneProps) {
   const initialSeedRef = useRef<ParkedTab | null | undefined>(undefined);
@@ -880,9 +885,75 @@ export const EditorPane = memo(function EditorPane({
     documentBridge,
     documentName,
     themeController,
+    getCustomThemeCss,
     finishRichInput,
     showError: onShowError,
   });
+
+  const exportPandoc = useCallback(
+    async (format: PandocExportFormat) => {
+      if (
+        controller.getSnapshot().exporting
+        || document.querySelector("dialog[open]")
+        || editorRef.current?.view.composing
+        || sourceEditorRef.current?.isComposing()
+      ) {
+        return;
+      }
+      if (!finishRichInput()) return;
+      if (!sourceModeRef.current) editorRef.current?.flushChange();
+      const markdown = sourceModeRef.current
+        ? (sourceEditorRef.current?.getMarkdown() ?? controller.markdown)
+        : controller.markdown;
+      const ext = format === "latex" ? "tex" : format;
+      const stem = documentName.replace(/\.[^.]+$/u, "") || "Untitled";
+      onError(null);
+      try {
+        await controller.export(async () => {
+          onNativeDialogChange(true);
+          let result;
+          try {
+            result = await desktop.exportPandoc({
+              format,
+              suggestedName: `${stem}.${ext}`,
+              title: stem,
+              markdown,
+              documentPath: controller.snapshot.path,
+              pandocPath: preferences.pandocPath || undefined,
+              extraArgs: preferences.pandocExtraArgs || undefined,
+            });
+          } finally {
+            onNativeDialogChange(false);
+          }
+          if (result.status === "exported") {
+            const exportedName = result.path.split(/[\\/]/u).pop() || result.path;
+            onFlashNotice(`Exported ${exportedName}`);
+          } else if (result.status === "error") {
+            if (result.missingPandoc) {
+              onError(result.error, { label: "Export settings…", run: onOpenExportPreferences });
+            } else {
+              onError(`Pandoc export failed: ${result.error}`);
+            }
+          }
+        });
+      } catch (cause) {
+        onShowError(cause, "The document could not be exported with Pandoc.");
+      }
+    },
+    [
+      controller,
+      documentName,
+      finishRichInput,
+      onError,
+      onFlashNotice,
+      onNativeDialogChange,
+      onOpenExportPreferences,
+      onShowError,
+      preferences.pandocExtraArgs,
+      preferences.pandocPath,
+      sourceModeRef,
+    ],
+  );
 
   const navigateHistory = useCallback(
     (direction: "undo" | "redo") => {
@@ -1094,6 +1165,7 @@ export const EditorPane = memo(function EditorPane({
     },
     saveDocument,
     exportDocument,
+    exportPandoc,
     navigateHistory,
     toggleSourceMode,
     dismissSourceWarning: () => sourceSession.dismissWarning(),

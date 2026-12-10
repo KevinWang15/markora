@@ -70,6 +70,7 @@ export function buildApplicationMenuTemplate(
       label: "Markora",
       submenu: [
         { role: "about" },
+        item("app.checkUpdates", "Check for Updates…", { kind: "checkForUpdates" }),
         { type: "separator" },
         item("app.preferences", "Settings…", { kind: "showPreferences" }, { accelerator: "CmdOrCtrl+," }),
         { type: "separator" },
@@ -102,6 +103,10 @@ export function buildApplicationMenuTemplate(
         submenu: [
           item("export.pdf", "PDF…", { kind: "exportPdf" }, { enabled: state.canExport }),
           item("export.html", "HTML…", { kind: "exportHtml" }, { enabled: state.canExport }),
+          { type: "separator" },
+          item("export.docx", "Word (.docx)…", { kind: "exportDocx" }, { enabled: state.canExport }),
+          item("export.epub", "EPUB (.epub)…", { kind: "exportEpub" }, { enabled: state.canExport }),
+          item("export.latex", "LaTeX (.tex)…", { kind: "exportLatex" }, { enabled: state.canExport }),
         ],
       },
       ...(isMac
@@ -262,13 +267,18 @@ export function buildApplicationMenuTemplate(
 
   template.push({
     label: "Themes",
-    submenu: state.themes.map((theme) => ({
-      id: `theme.${theme.id}`,
-      label: theme.label,
-      type: "radio" as const,
-      checked: state.theme === theme.id,
-      click: () => send({ kind: "setTheme", themeId: theme.id }),
-    })),
+    submenu: [
+      ...state.themes.map((theme) => ({
+        id: `theme.${theme.id}`,
+        label: theme.label,
+        type: "radio" as const,
+        checked: state.theme === theme.id,
+        click: () => send({ kind: "setTheme", themeId: theme.id }),
+      })),
+      { type: "separator" },
+      item("themes.openFolder", "Open Themes Folder…", { kind: "openThemesFolder" }),
+      item("themes.reload", "Reload Custom Themes", { kind: "reloadUserThemes" }),
+    ],
   });
 
   return template;

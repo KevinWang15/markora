@@ -6,6 +6,7 @@ import type {
   DragStartRequest,
   DragThemeColors,
   ExtractTransferRequest,
+  FileAssociationStatus,
   LocalDropEvent,
   MarkoraDesktopBridge,
   MoveToWindowRequest,
@@ -21,10 +22,17 @@ import type {
   NativeTitleBarOverlay,
   NativeTrashResult,
   NativeWindowState,
+  PandocDetectResult,
+  PandocExportFormat,
+  PandocExportRequest,
+  PandocExportResult,
   PaneBarRect,
   PaneBodyRect,
   TransferredPayload,
   TransferredTab,
+  UpdateCheckResult,
+  UserThemeDefinition,
+  UserThemesSnapshot,
   WindowDragGeometry,
   WindowInitData,
   WindowSummary,
@@ -41,6 +49,7 @@ export type {
   DragStartRequest,
   DragThemeColors,
   ExtractTransferRequest,
+  FileAssociationStatus,
   LocalDropEvent,
   MoveToWindowRequest,
   NativeContextMenuItem,
@@ -52,10 +61,17 @@ export type {
   NativeThemeSource,
   NativeTitleBarOverlay,
   NativeWindowState,
+  PandocDetectResult,
+  PandocExportFormat,
+  PandocExportRequest,
+  PandocExportResult,
   PaneBarRect,
   PaneBodyRect,
   TransferredPayload,
   TransferredTab,
+  UpdateCheckResult,
+  UserThemeDefinition,
+  UserThemesSnapshot,
   WindowDragGeometry,
   WindowInitData,
   WindowSummary,
@@ -91,6 +107,9 @@ export type DesktopMenuActions = Readonly<{
   findInFolder: () => void;
   exportPdf: () => void;
   exportHtml: () => void;
+  exportDocx?: () => void;
+  exportEpub?: () => void;
+  exportLatex?: () => void;
   canExport: boolean;
   undo: () => void;
   canUndo: boolean;
@@ -137,6 +156,9 @@ export type DesktopMenuActions = Readonly<{
   themes: readonly Readonly<{ id: string; label: string }>[];
   theme: string;
   setTheme: (id: string) => void;
+  openThemesFolder?: () => void;
+  reloadUserThemes?: () => void;
+  checkForUpdates?: () => void;
 }>;
 
 function getBridge(): MarkoraDesktopBridge | undefined {
@@ -239,6 +261,9 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "findInFolder": actions.findInFolder(); break;
     case "exportPdf": actions.exportPdf(); break;
     case "exportHtml": actions.exportHtml(); break;
+    case "exportDocx": actions.exportDocx?.(); break;
+    case "exportEpub": actions.exportEpub?.(); break;
+    case "exportLatex": actions.exportLatex?.(); break;
     case "undo": actions.undo(); break;
     case "redo": actions.redo(); break;
     case "find": actions.find(); break;
@@ -276,6 +301,9 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "zoomOut": actions.zoomOut(); break;
     case "zoomReset": actions.zoomReset(); break;
     case "setTheme": actions.setTheme(command.themeId); break;
+    case "openThemesFolder": actions.openThemesFolder?.(); break;
+    case "reloadUserThemes": actions.reloadUserThemes?.(); break;
+    case "checkForUpdates": actions.checkForUpdates?.(); break;
   }
 }
 
@@ -290,6 +318,14 @@ export const desktop = {
 
   get isWindows(): boolean {
     return getBridge()?.platform === "win32";
+  },
+
+  get appVersion(): string {
+    return getBridge()?.appVersion ?? "0.0.0";
+  },
+
+  get isPackaged(): boolean {
+    return Boolean(getBridge()?.isPackaged);
   },
 
   getPathForFile(file: File): string | null {
@@ -682,6 +718,78 @@ export const desktop = {
     const bridge = getBridge();
     if (!bridge) return () => undefined;
     return bridge.onOpenPath(listener);
+  },
+
+  async detectPandoc(customPath?: string): Promise<PandocDetectResult> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { available: false, error: "Pandoc export is available in the desktop app." };
+    }
+    return await bridge.detectPandoc(customPath);
+  },
+
+  async exportPandoc(request: PandocExportRequest): Promise<PandocExportResult> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { status: "error", error: "Pandoc export is available in the desktop app." };
+    }
+    return await bridge.exportPandoc(request);
+  },
+
+  async listUserThemes(): Promise<UserThemesSnapshot> {
+    const bridge = getBridge();
+    if (!bridge) return { directory: "", themes: [] };
+    return await bridge.listUserThemes();
+  },
+
+  async openThemesFolder(): Promise<string | null> {
+    const bridge = getBridge();
+    if (!bridge) return null;
+    return await bridge.openThemesFolder();
+  },
+
+  async reloadUserThemes(): Promise<UserThemesSnapshot> {
+    const bridge = getBridge();
+    if (!bridge) return { directory: "", themes: [] };
+    return await bridge.reloadUserThemes();
+  },
+
+  onUserThemesChanged(listener: (snapshot: UserThemesSnapshot) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onUserThemesChanged(listener);
+  },
+
+  async checkForUpdates(): Promise<UpdateCheckResult> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { status: "error", currentVersion: "0.0.0", error: "Update checks are available in the desktop app." };
+    }
+    return await bridge.checkForUpdates();
+  },
+
+  async getFileAssociationStatus(): Promise<FileAssociationStatus> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { supported: false, registered: false, detail: "File associations are managed by the desktop app." };
+    }
+    return await bridge.getFileAssociationStatus();
+  },
+
+  async registerFileAssociations(): Promise<FileAssociationStatus> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { supported: false, registered: false, detail: "File associations are managed by the desktop app." };
+    }
+    return await bridge.registerFileAssociations();
+  },
+
+  async unregisterFileAssociations(): Promise<FileAssociationStatus> {
+    const bridge = getBridge();
+    if (!bridge) {
+      return { supported: false, registered: false, detail: "File associations are managed by the desktop app." };
+    }
+    return await bridge.unregisterFileAssociations();
   },
 
   setThemeSource(source: NativeThemeSource) {

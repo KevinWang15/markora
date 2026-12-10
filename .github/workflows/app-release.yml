@@ -83,12 +83,28 @@ jobs:
         run: |
           mkdir -p artifacts
           tar --transform='s|^linux-x64|Markora-linux-x64|' -czf artifacts/Markora-linux-x64.tar.gz -C packages/app/release linux-x64
-      - name: Archive Windows application
+      - name: Archive Windows application and build installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
           Compress-Archive -Path packages/app/release/win-x64/* -DestinationPath artifacts/Markora-windows-x64.zip
+          $version = (Get-Content packages/app/package.json -Raw | ConvertFrom-Json).version
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = $candidate }
+          }
+          if ($iscc) {
+            & $iscc `
+              "/DAppVersion=$version" `
+              "/DSourceDir=$((Resolve-Path 'packages/app/release/win-x64').Path)" `
+              "/DOutputDir=$((Resolve-Path 'artifacts').Path)" `
+              "/DIconFile=$((Resolve-Path 'packages/app/public/icon.ico').Path)" `
+              packages/app/packaging/windows/installer.iss
+          } else {
+            Write-Warning "Inno Setup (ISCC.exe) not found; skipping Windows installer build."
+          }
       - name: Archive macOS application with permissions and symlinks
         if: runner.os == 'macOS'
         run: |
@@ -97,7 +113,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: markora-${{ matrix.target }}
-          path: artifacts/Markora-${{ matrix.target }}.*
+          path: artifacts/Markora-${{ matrix.target }}*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -215,6 +231,9 @@ jobs:
             cp release-in/macos-x64/Markora-macos-x64.dmg "release-assets/Markora-${VERSION}-macos-x64.dmg"
             cp release-in/macos-x64/Markora-macos-x64.zip "release-assets/Markora-${VERSION}-macos-x64.zip"
           fi
+          if [ -f release-in/windows-x64/Markora-windows-x64-setup.exe ]; then
+            cp release-in/windows-x64/Markora-windows-x64-setup.exe "release-assets/Markora-${VERSION}-windows-x64-setup.exe"
+          fi
           cp release-in/windows-x64/Markora-windows-x64.zip "release-assets/Markora-${VERSION}-windows-x64.zip"
           cp release-in/linux-x64/Markora-linux-x64.tar.gz "release-assets/Markora-${VERSION}-linux-x64.tar.gz"
 
@@ -223,6 +242,10 @@ jobs:
           MACOS_X64_LINE=""
           if [ -f "release-assets/Markora-${VERSION}-macos-x64.dmg" ]; then
             MACOS_X64_LINE="- **macOS (Intel, Developer ID signed & Apple notarized):** \`Markora-${VERSION}-macos-x64.dmg\` (or \`Markora-${VERSION}-macos-x64.zip\`)"
+          fi
+          WINDOWS_SETUP_LINE=""
+          if [ -f "release-assets/Markora-${VERSION}-windows-x64-setup.exe" ]; then
+            WINDOWS_SETUP_LINE="- **Windows (x64, installer with \`.md\` file associations):** \`Markora-${VERSION}-windows-x64-setup.exe\`"
           fi
 
           cat > release-notes.md <<EOF
@@ -235,10 +258,11 @@ jobs:
           - **macOS (Apple Silicon, Developer ID signed & Apple notarized):** \`Markora-${VERSION}-macos-arm64.dmg\` (or \`Markora-${VERSION}-macos-arm64.zip\`)
             - Open the DMG and drag **Markora.app** to **Applications**.
           ${MACOS_X64_LINE}
+          ${WINDOWS_SETUP_LINE}
           - **Windows (x64, portable):** \`Markora-${VERSION}-windows-x64.zip\`
             - Extract the full folder and run \`Markora.exe\`.
           - **Linux (x64):** \`Markora-${VERSION}-linux-x64.tar.gz\`
-            - Extract and run \`./install.sh\` to install for the current user, or launch \`./Markora\` in place.
+            - Extract and run \`./install.sh\` (or \`./install.sh --set-default\` for \`.md\` file associations), or launch \`./Markora\` in place.
           - **Checksums:** \`SHA256SUMS.txt\`
           EOF
 

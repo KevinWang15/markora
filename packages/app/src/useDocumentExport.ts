@@ -17,7 +17,7 @@ function captureAtActualSize<T>(element: HTMLElement, capture: () => T): T {
 }
 
 export function useDocumentExport({ controller, editorRef, sourceEditorRef, sourceModeRef,
-  documentBridge, documentName, themeController, finishRichInput, showError }: {
+  documentBridge, documentName, themeController, getCustomThemeCss, finishRichInput, showError }: {
   controller: DocumentController;
   editorRef: RefObject<MarkdownEditor | null>;
   sourceEditorRef: RefObject<SourceEditorHandle | null>;
@@ -25,6 +25,7 @@ export function useDocumentExport({ controller, editorRef, sourceEditorRef, sour
   documentBridge: ReturnType<typeof createDocumentBridge>;
   documentName: string;
   themeController: MarkdownThemeController;
+  getCustomThemeCss?: () => string;
   finishRichInput(): boolean;
   showError(cause: unknown, fallback: string): void;
 }) {
@@ -39,11 +40,12 @@ export function useDocumentExport({ controller, editorRef, sourceEditorRef, sour
         const doc = sourceModeRef.current ? current.extensions.get(documentBridge).state.parse(sourceEditorRef.current?.getMarkdown() ?? controller.markdown) : current.view.state.doc;
         if (!doc) throw new Error("This source could not be parsed for export.");
         const exportTheme = format === "pdf" ? captureAtActualSize(current.view.dom, () => captureExportTheme(current.view.dom, themeController.getSnapshot().id)) : undefined;
+        const extraCss = getCustomThemeCss?.() || undefined;
         const { buildExport, printExport } = await import("./exportDocument");
-        const output = await buildExport(doc, documentName, { resolveImage: url => desktop.exportImage(path, url), theme: exportTheme });
+        const output = await buildExport(doc, documentName, { resolveImage: url => desktop.exportImage(path, url), theme: exportTheme, extraCss });
         if (format === "html") await desktop.exportHtml(documentName.replace(/\.[^.]+$/u, "") + ".html", output.html);
         else await printExport(output, () => desktop.exportPdf(documentName.replace(/\.[^.]+$/u, "") + ".pdf"), desktop.isNative);
       });
     } catch (cause) { showError(cause, "The document could not be exported."); }
-  }, [controller, documentName, showError, themeController, documentBridge, editorRef, sourceEditorRef, sourceModeRef, finishRichInput]);
+  }, [controller, documentName, showError, themeController, getCustomThemeCss, documentBridge, editorRef, sourceEditorRef, sourceModeRef, finishRichInput]);
 }

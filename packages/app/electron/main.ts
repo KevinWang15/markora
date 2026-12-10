@@ -14,6 +14,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   protocol,
   screen,
   shell,
@@ -37,10 +38,22 @@ import { searchFiles } from "../src/folderSearch";
 import { isSameOrInside, remapMovedPath, topLevelPaths, validateEntryName } from "../src/pathOperations";
 import { runCustomImageUploader } from "./imageUploader";
 import {
+  getFileAssociationStatus,
+  registerWindowsFileAssociations,
+  unregisterWindowsFileAssociations,
+} from "./fileAssociations";
+import {
   buildApplicationMenuTemplate,
   buildContextMenuTemplate,
   FORMAT_MENU_ITEM_IDS,
 } from "./menuModel";
+import { detectPandoc, PANDOC_FORMAT_META, runPandocExport } from "./pandocExport";
+import { checkForAppUpdate } from "./updateChecker";
+import {
+  ensureUserThemesDirectory,
+  loadUserThemesFromDirectory,
+  watchUserThemesDirectory,
+} from "./userThemes";
 import { WorkspaceDragController, type DragTargetWindow } from "./workspaceDrag";
 import type {
   DragItemIdentity,
@@ -62,9 +75,15 @@ import type {
   NativeTitleBarOverlay,
   NativeTrashResult,
   NativeWindowState,
+  PandocDetectResult,
+  PandocExportRequest,
+  PandocExportResult,
   FolderSearchOptions,
   FolderSearchResult,
   TransferredPayload,
+  UpdateCheckResult,
+  UserThemesSnapshot,
+  FileAssociationStatus,
   WindowDragGeometry,
   WindowInitData,
   WindowSummary,
@@ -430,7 +449,7 @@ function syncApplicationMenu(state: NativeMenuState) {
  * boxes and popup menus are answered from its `responses` queue (and logged to `log`)
  * instead of blocking on OS UI that automation cannot click. Unset in normal runs. */
 const E2E_NATIVE_QUEUE = process.env.MARKORA_E2E_NATIVE_QUEUE || null;
-async function takeE2eNativeResponse(kind: "dialog" | "menu", detail: unknown) {
+async function takeE2eNativeResponse(kind: "dialog" | "menu" | "saveDialog", detail: unknown) {
   if (!E2E_NATIVE_QUEUE) return { handled: false as const };
   let state: { responses: unknown[]; log: unknown[] } = { responses: [], log: [] };
   try { state = JSON.parse(await fs.readFile(E2E_NATIVE_QUEUE, "utf8")); } catch { /* start empty */ }
@@ -1009,6 +1028,40 @@ function createMainWindow(initData: WindowInitData = { kind: "primary", startupP
 }
 
 function registerIpcHandlers() {
+  let userThemesWatcherDispose: (() => void) | null = null;
+  const getUserThemesDir = () => path.join(app.getPath("userData"), "themes");
+
+  const readUserThemesSnapshot = async (): Promise<UserThemesSnapshot> => {
+    const directory = getUserThemesDir();
+    const themes = await loadUserThemesFromDirectory(directory);
+    return { directory, themes };
+  };
+
+  const broadcastUserThemes = async () => {
+    const snapshot = await readUserThemesSnapshot();
+    for (const win of managedWindows.values()) {
+      win.send("markora:userThemesChanged", snapshot);
+    }
+    return snapshot;
+  };
+
+  const ensureThemesWatcher = () => {
+    const dir = getUserThemesDir();
+    if (userThemesWatcherDispose || !fsSync.existsSync(dir)) return;
+    userThemesWatcherDispose = watchUserThemesDirectory(dir, () => {
+      void broadcastUserThemes();
+    });
+  };
+
+  app.on("before-quit", () => {
+    userThemesWatcherDispose?.();
+    userThemesWatcherDispose = null;
+  });
+
+  ipcMain.on("markora:getAppInfo", (event) => {
+    event.returnValue = { version: app.getVersion(), isPackaged: app.isPackaged };
+  });
+
   ipcMain.on("markora:getStartupPath", (event) => {
     const managed = managedForWebContents(event.sender);
     event.returnValue = managed?.initData.kind === "primary" ? managed.initData.startupPath : null;
@@ -1312,6 +1365,115 @@ function registerIpcHandlers() {
       return `data:${mime};base64,${(await fs.readFile(filePath)).toString("base64")}`;
     },
   );
+
+  ipcMain.handle(
+    "markora:detectPandoc",
+    async (_event, payload?: { customPath?: string }): Promise<PandocDetectResult> => {
+      return detectPandoc(payload?.customPath);
+    },
+  );
+
+  ipcMain.handle(
+    "markora:exportPandoc",
+    async (event, request: PandocExportRequest): Promise<PandocExportResult> => {
+      const detected = await detectPandoc(request.pandocPath);
+      if (!detected.available) {
+        return { status: "error", error: detected.error, missingPandoc: true };
+      }
+
+      const meta = PANDOC_FORMAT_META[request.format];
+      const defaultPath = request.documentPath
+        ? path.join(path.dirname(request.documentPath), request.suggestedName)
+        : request.suggestedName;
+
+      let destination: string | null = null;
+      const e2e = await takeE2eNativeResponse("saveDialog", { format: request.format, defaultPath });
+      if (e2e.handled) {
+        destination = typeof e2e.value === "string" && e2e.value ? e2e.value : null;
+      } else {
+        const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
+        const options: Electron.SaveDialogOptions = {
+          title: `Export ${meta.label}`,
+          defaultPath,
+          filters: [{ name: meta.filterName, extensions: [meta.extension] }],
+        };
+        const result = win
+          ? await dialog.showSaveDialog(win, options)
+          : await dialog.showSaveDialog(options);
+        if (!result.canceled && result.filePath) {
+          destination = result.filePath;
+        }
+      }
+
+      if (!destination) return { status: "cancelled" };
+      if (!destination.toLowerCase().endsWith(`.${meta.extension}`)) {
+        destination = `${destination}.${meta.extension}`;
+      }
+
+      try {
+        await runPandocExport({
+          format: request.format,
+          markdown: request.markdown,
+          outputPath: destination,
+          title: request.title,
+          documentPath: request.documentPath,
+          customPath: request.pandocPath,
+          extraArgs: request.extraArgs,
+        });
+        return { status: "exported", path: destination };
+      } catch (cause) {
+        return {
+          status: "error",
+          error: cause instanceof Error ? cause.message : String(cause),
+        };
+      }
+    },
+  );
+
+  ipcMain.handle("markora:listUserThemes", async (): Promise<UserThemesSnapshot> => {
+    ensureThemesWatcher();
+    return readUserThemesSnapshot();
+  });
+
+  ipcMain.handle("markora:reloadUserThemes", async (): Promise<UserThemesSnapshot> => {
+    ensureThemesWatcher();
+    return broadcastUserThemes();
+  });
+
+  ipcMain.handle("markora:openThemesFolder", async (): Promise<string> => {
+    const dir = await ensureUserThemesDirectory(getUserThemesDir());
+    ensureThemesWatcher();
+    if (!E2E_NATIVE_QUEUE) {
+      await shell.openPath(dir);
+    }
+    return dir;
+  });
+
+  ipcMain.handle("markora:checkForUpdates", async (): Promise<UpdateCheckResult> => {
+    const apiUrl = process.env.MARKORA_E2E_UPDATE_URL || undefined;
+    if (E2E_NATIVE_QUEUE && !apiUrl) {
+      return { status: "up-to-date", currentVersion: app.getVersion(), latestVersion: app.getVersion() };
+    }
+    return checkForAppUpdate({
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      apiUrl,
+      fetchImpl: (input, init) => net.fetch(input, init),
+    });
+  });
+
+  ipcMain.handle("markora:getFileAssociationStatus", async (): Promise<FileAssociationStatus> => {
+    return getFileAssociationStatus();
+  });
+
+  ipcMain.handle("markora:registerFileAssociations", async (): Promise<FileAssociationStatus> => {
+    return registerWindowsFileAssociations(process.execPath);
+  });
+
+  ipcMain.handle("markora:unregisterFileAssociations", async (): Promise<FileAssociationStatus> => {
+    return unregisterWindowsFileAssociations();
+  });
 
   ipcMain.handle("markora:readRecovery", async (): Promise<RecoveryRecord | null> => {
     const recoveryPath = path.join(app.getPath("userData"), "recovery.json");
