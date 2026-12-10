@@ -4,7 +4,7 @@
 
 A hackable, Typora-style Markdown editor — use it on the desktop or embed it anywhere on the web.
 
-[Try the live demo](https://KevinWang15.github.io/markora/)
+[Try the live demo](https://KevinWang15.github.io/markora/) · [Desktop App Guide & Demos (`APP_README.md`)](./APP_README.md) · [Download Desktop App](https://github.com/KevinWang15/markora/releases)
 
 `markora` is an embedded Markdown editor toolkit built with ProseMirror and CodeMirror. The library keeps a clear host boundary: the host owns mounting, persistence, product chrome, network access, and security policy, while Markora owns the editor model, interactions, and predictable Markdown conversion. This repository also contains `markora-app`, an Electron desktop host for people who want a complete local writing application.
 
@@ -12,7 +12,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 
 - `packages/core` — the npm package published as `markora`, including the `minimal` and `extension-api` entries
 - `packages/ui` — the optional workspace UI (the npm name `markora-ui` belongs to an unrelated project)
-- `packages/app` — the installable Electron desktop application published as a self-contained distribution
+- [`packages/app`](./APP_README.md) — the installable Electron desktop application published as a self-contained distribution (see [`APP_README.md`](./APP_README.md) for showcase GIFs, downloads, and features)
 - `packages/extension-alerts` — GitHub-style alerts
 - [`packages/extension-components`](./packages/extension-components/README.md) — typed, editable custom components such as metrics charts
 - `packages/extension-diagrams` — Mermaid, PlantUML, GeoJSON, TopoJSON, and STL fences

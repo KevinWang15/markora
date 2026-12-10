@@ -12,3 +12,5 @@ artifacts/npm
 packages/app/release
 packages/app/release.tgz
 ci-results
+scripts/app-demo/out
+scripts/app-demo/__pycache__
