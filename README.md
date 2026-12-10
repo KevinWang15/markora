@@ -2,7 +2,7 @@
 
 ![Markora logo](./banner.png)
 
-Write Markdown at the speed of thought, inside your product.
+A hackable, Typora-style Markdown editor — use it on the desktop or embed it anywhere on the web.
 
 [Try the live demo](https://KevinWang15.github.io/markora/)
 

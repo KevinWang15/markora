@@ -65,7 +65,7 @@ const app = platform === "win"
     : {
         name: "Markora",
         genericName: "Markdown Editor",
-        comment: "A calm, local-first Markdown writing application",
+        comment: "A hackable, Typora-style Markdown editor — local-first on desktop, embeddable on the web",
         icon: path.join(outDir, "package.nw", "icon.svg"),
         categories: ["Office", "TextEditor"],
         keywords: ["Markdown", "Editor", "Writing"],

@@ -1,6 +1,6 @@
 # markora
 
-Write Markdown at the speed of thought, inside your product.
+A hackable, Typora-style Markdown editor — built to embed anywhere on the web.
 
 `markora` is a headless, embedded Markdown editor toolkit built with ProseMirror and CodeMirror. It provides Typora-style editing while the host application owns mounting, persistence, product chrome, network access, and security policy. Markora parses a documented Markdown dialect into an editable ProseMirror document and serializes supported content to a predictable canonical form.
 

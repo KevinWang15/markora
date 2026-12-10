@@ -826,7 +826,7 @@ test("@required route chunk failures preserve the shell and offer recovery", asy
   await page.getByRole("link", { name: "Getting started" }).first().click();
   await expect(page.getByRole("heading", {
     level: 1,
-    name: "Production-minded Markdown editing, inside your product.",
+    name: "A hackable, Typora-style Markdown editor — built to embed anywhere on the web.",
   })).toBeVisible();
 });
 

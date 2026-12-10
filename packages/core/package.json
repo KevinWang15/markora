@@ -1,7 +1,7 @@
 {
   "name": "markora",
   "version": "0.1.10",
-  "description": "A headless, embeddable Markdown editor toolkit built with ProseMirror and CodeMirror.",
+  "description": "A hackable, Typora-style Markdown editor toolkit built to embed anywhere on the web.",
   "type": "module",
   "license": "MIT",
   "author": "Kevin Wang",

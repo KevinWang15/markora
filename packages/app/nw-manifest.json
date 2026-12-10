@@ -1,7 +1,7 @@
 {
   "name": "markora-app",
   "version": "0.1.0",
-  "description": "A calm, local-first Markdown writing application.",
+  "description": "A hackable, Typora-style Markdown editor — local-first on desktop, embeddable on the web.",
   "author": "Kevin Wang",
   "license": "MIT",
   "main": "index.html",

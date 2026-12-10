@@ -1,6 +1,6 @@
 export const defaultDocumentMetadata = {
-  title: "Markora — Embedded Markdown Editor",
-  description: "Markora is a production-minded embedded Markdown editor with predictable fidelity, accessible interactions, host-owned lifecycle, and opt-in syntax packages.",
+  title: "Markora — Hackable, Typora-Style Markdown Editor for the Web",
+  description: "A hackable, Typora-style Markdown editor you can run on the desktop or embed anywhere on the web — with predictable fidelity, custom components, and opt-in syntax packages.",
 };
 
 export const publicRouteMetadata: Record<string, typeof defaultDocumentMetadata> = {

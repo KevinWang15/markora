@@ -353,12 +353,12 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
       {showHeroBanner ? (
         <section className="hero-banner panel" aria-labelledby="site-hero-title" id="site-hero" tabIndex={-1}>
           <div>
-            <span className="eyebrow">Embedded editor toolkit</span>
-            <h1 id="site-hero-title">Production-minded Markdown editing, inside your product.</h1>
+            <span className="eyebrow">Hackable Markdown editor</span>
+            <h1 id="site-hero-title">A hackable, Typora-style Markdown editor — built to embed anywhere on the web.</h1>
             <p>
-              Markora combines predictable Markdown fidelity, accessible Typora-style interactions,
-              host-owned lifecycle and resources, and eight opt-in syntax packages without taking
-              over your application shell.
+              Use it as a fast local desktop app or embed it into any web product. Markora pairs
+              predictable Markdown fidelity and accessible Typora-style editing with host-owned
+              lifecycle, custom components, and eight opt-in syntax packages.
             </p>
             <div className="hero-actions">
               <NavLink
