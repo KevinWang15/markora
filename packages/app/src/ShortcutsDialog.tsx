@@ -11,6 +11,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
   return [
     ["File", [
       ["New document", join(mod, "N")],
+      ["New window", join(mod, shift, "N")],
       ["Open file…", join(mod, "O")],
       ["Open folder…", join(mod, shift, "O")],
       ["Quick open…", join(mod, "P")],
@@ -48,10 +49,13 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
     ]],
     ["View", [
       ["Markdown source", join(mod, "/")],
+      ["Split right / down", `${join(mod, "\\")}  ${join(mod, isMac ? "⌥" : "Alt", "\\")}`],
+      ["Maximize / restore pane", join(mod, shift, isMac ? "↵" : "Enter")],
+      ["Focus next / previous pane", `${join(mod, isMac ? "⌥" : "Alt", "→")}  ${join(mod, isMac ? "⌥" : "Alt", "←")}`],
       ["Toggle sidebar", join(mod, shift, "\\")],
       ["Focus mode", join(mod, shift, "F")],
-      ["Zoom in / out", `${join(mod, "=")}  ${join(mod, "−")}`],
-      ["Reset zoom", join(mod, shift, "0")],
+      ["Zoom / font size", `${join(mod, "=")}  ${join(mod, "−")}  ${join(mod, "Wheel")}`],
+      ["Reset font size", join(mod, shift, "0")],
       ["Keyboard shortcuts", join(mod, shift, "/")],
     ]],
   ];

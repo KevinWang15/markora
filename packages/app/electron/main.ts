@@ -15,10 +15,14 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  screen,
   shell,
   type MenuItemConstructorOptions,
+  type Point,
+  type WebContents,
 } from "electron";
-import { parseRecoveryRecord, type RecoveryRecord } from "../src/documentSession";
+import { parseRecoveryRecord, type RecoveredTab, type RecoveryRecord } from "../src/documentSession";
+import type { PanePlacement } from "../src/paneLayout";
 import { extractOpenPath } from "../src/markdownPath";
 import {
   atomicWrite,
@@ -37,7 +41,11 @@ import {
   buildContextMenuTemplate,
   FORMAT_MENU_ITEM_IDS,
 } from "./menuModel";
+import { WorkspaceDragController, type DragTargetWindow } from "./workspaceDrag";
 import type {
+  DragItemIdentity,
+  DragStartRequest,
+  MoveToWindowRequest,
   NativeClipboardContent,
   NativeContextMenuItem,
   NativeEditRole,
@@ -56,6 +64,11 @@ import type {
   NativeWindowState,
   FolderSearchOptions,
   FolderSearchResult,
+  TransferredPayload,
+  WindowDragGeometry,
+  WindowInitData,
+  WindowSummary,
+  WorkspaceDragVisualState,
 } from "./protocol";
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
@@ -203,9 +216,6 @@ let pendingStartupPath: string | null = resolveCliDocumentPath(
   process.argv.slice(app.isPackaged ? 1 : 2),
   process.cwd(),
 );
-let mainWindow: BrowserWindow | null = null;
-let rendererLoaded = false;
-let forceClosing = false;
 
 const diskBaselines = new Map<string, string | null>();
 const inFlightSaves = new Set<string>();
@@ -218,29 +228,146 @@ type ActiveWatcher = {
   schedule: () => void;
   dispose: () => void;
 };
-const activeWatchers = new Map<number, ActiveWatcher>();
+
+class ManagedWindow implements DragTargetWindow {
+  readonly id: number;
+  readonly browserWindow: BrowserWindow;
+  readonly initData: WindowInitData;
+  readonly watchers = new Map<number, ActiveWatcher>();
+  readonly openChildWindows = new Set<BrowserWindow>();
+  rendererLoaded = false;
+  windowReady = false;
+  forceClosing = false;
+  geometry: WindowDragGeometry | null = null;
+  lastMenuState: NativeMenuState | null = null;
+  recovery: RecoveryRecord | null = null;
+  private readyResolvers: (() => void)[] = [];
+
+  constructor(browserWindow: BrowserWindow, initData: WindowInitData) {
+    this.id = browserWindow.id;
+    this.browserWindow = browserWindow;
+    this.initData = initData;
+  }
+
+  send(channel: string, ...args: unknown[]) {
+    if (this.browserWindow.isDestroyed()) return;
+    this.browserWindow.webContents.send(channel, ...args);
+  }
+
+  sendDragState(state: WorkspaceDragVisualState | null) {
+    this.send("markora:dragState", state);
+  }
+
+  requestGeometry() {
+    this.send("markora:requestGeometry");
+  }
+
+  markReady() {
+    this.windowReady = true;
+    const list = this.readyResolvers;
+    this.readyResolvers = [];
+    for (const resolve of list) resolve();
+  }
+
+  waitUntilReady(timeoutMs = 5000): Promise<boolean> {
+    if (this.windowReady) return Promise.resolve(true);
+    if (this.browserWindow.isDestroyed()) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.readyResolvers = this.readyResolvers.filter((fn) => fn !== onReady);
+        resolve(false);
+      }, timeoutMs);
+      const onReady = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      this.readyResolvers.push(onReady);
+    });
+  }
+
+  disposeWatchers() {
+    for (const entry of this.watchers.values()) entry.dispose();
+    this.watchers.clear();
+  }
+}
+
+const MAX_WINDOWS = 16;
+const managedWindows = new Map<number, ManagedWindow>();
+let recentWindowIds: number[] = [];
+
+const pendingExtracts = new Map<string, (payload: TransferredPayload | null) => void>();
+const pendingAccepts = new Map<string, (ok: boolean) => void>();
+let transferSeq = 1;
+
+function managedForWebContents(contents: WebContents | null | undefined): ManagedWindow | null {
+  if (!contents) return null;
+  const bw = BrowserWindow.fromWebContents(contents);
+  return bw ? managedWindows.get(bw.id) ?? null : null;
+}
+
+function getCurrentWindow(): ManagedWindow | null {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused) {
+    const match = managedWindows.get(focused.id);
+    if (match && !match.browserWindow.isDestroyed()) return match;
+  }
+  for (const id of recentWindowIds) {
+    const match = managedWindows.get(id);
+    if (match && !match.browserWindow.isDestroyed()) return match;
+  }
+  for (const match of managedWindows.values()) {
+    if (!match.browserWindow.isDestroyed()) return match;
+  }
+  return null;
+}
+
+function orderedWindows(): ManagedWindow[] {
+  const result: ManagedWindow[] = [];
+  const seen = new Set<number>();
+  for (const id of recentWindowIds) {
+    const win = managedWindows.get(id);
+    if (win && !win.browserWindow.isDestroyed()) {
+      result.push(win);
+      seen.add(id);
+    }
+  }
+  for (const win of managedWindows.values()) {
+    if (!seen.has(win.id) && !win.browserWindow.isDestroyed()) result.push(win);
+  }
+  return result;
+}
 
 let installedMenu: Menu | null = null;
 let installedMenuThemesKey = "";
 let lastMenuState: NativeMenuState | null = null;
 
-function sendToRenderer(channel: string, ...args: unknown[]) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send(channel, ...args);
-}
-
 function sendMenuCommand(command: NativeMenuCommand) {
-  sendToRenderer("markora:menuCommand", command);
+  const target = getCurrentWindow();
+  if (!target) {
+    if (command.kind === "newWindow" || command.kind === "newDocument") {
+      createMainWindow({ kind: "blank" });
+    }
+    return;
+  }
+  if (command.kind === "newWindow") {
+    createNewBlankWindow(target.browserWindow);
+    return;
+  }
+  target.send("markora:menuCommand", command);
 }
 
 function deliverOpenPath(filePath: string) {
-  if (!mainWindow || mainWindow.isDestroyed() || !rendererLoaded) {
+  const target = getCurrentWindow();
+  if (!target || !target.rendererLoaded) {
     pendingStartupPath = filePath;
+    if (!target && app.isReady()) {
+      createMainWindow({ kind: "primary", startupPath: filePath });
+    }
     return;
   }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.focus();
-  sendToRenderer("markora:openPath", filePath);
+  if (target.browserWindow.isMinimized()) target.browserWindow.restore();
+  target.browserWindow.focus();
+  target.send("markora:openPath", filePath);
 }
 
 function openSafeExternal(rawUrl: string) {
@@ -299,11 +426,6 @@ function syncApplicationMenu(state: NativeMenuState) {
   Menu.setApplicationMenu(installedMenu);
 }
 
-function disposeAllWatchers() {
-  for (const entry of activeWatchers.values()) entry.dispose();
-  activeWatchers.clear();
-}
-
 /** End-to-end test hook: when MARKORA_E2E_NATIVE_QUEUE names a JSON file, native message
  * boxes and popup menus are answered from its `responses` queue (and logged to `log`)
  * instead of blocking on OS UI that automation cannot click. Unset in normal runs. */
@@ -318,6 +440,177 @@ async function takeE2eNativeResponse(kind: "dialog" | "menu", detail: unknown) {
   const value = state.responses.shift();
   await fs.writeFile(E2E_NATIVE_QUEUE, JSON.stringify(state));
   return { handled: true as const, value };
+}
+
+function positionWindowAtPoint(target: BrowserWindow, source: BrowserWindow | null, point?: Point) {
+  const previous = source && !source.isDestroyed() ? source.getBounds() : { x: 100, y: 100, width: 1180, height: 820 };
+  const anchor = point ?? { x: previous.x + 36, y: previous.y + 36 };
+  const area = screen.getDisplayNearestPoint(anchor).workArea;
+  const width = Math.min(previous.width, area.width);
+  const height = Math.min(previous.height, area.height);
+  if (target.isMaximized()) target.unmaximize();
+  target.setBounds({
+    width,
+    height,
+    x: Math.round(Math.max(area.x, Math.min(area.x + area.width - width, anchor.x - (point ? 120 : 0)))),
+    y: Math.round(Math.max(area.y, Math.min(area.y + area.height - height, anchor.y - (point ? 24 : 0)))),
+  });
+}
+
+function createNewBlankWindow(source: BrowserWindow | null): ManagedWindow | null {
+  if (managedWindows.size >= MAX_WINDOWS) return null;
+  const created = createMainWindow({ kind: "blank" });
+  if (source && !source.isDestroyed()) {
+    positionWindowAtPoint(created.browserWindow, source);
+  }
+  return created;
+}
+
+function requestExtractFromWindow(source: ManagedWindow, item: DragItemIdentity): Promise<TransferredPayload | null> {
+  if (source.browserWindow.isDestroyed()) return Promise.resolve(null);
+  const requestId = `extract-${transferSeq++}`;
+  return new Promise<TransferredPayload | null>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingExtracts.delete(requestId);
+      resolve(null);
+    }, 3000);
+    pendingExtracts.set(requestId, (payload) => {
+      clearTimeout(timer);
+      pendingExtracts.delete(requestId);
+      resolve(payload);
+    });
+    source.send("markora:extractTransfer", { requestId, item });
+  });
+}
+
+function requestAcceptInWindow(
+  target: ManagedWindow,
+  payload: TransferredPayload,
+  placement: PanePlacement,
+): Promise<boolean> {
+  if (target.browserWindow.isDestroyed()) return Promise.resolve(false);
+  const transferId = `transfer-${transferSeq++}`;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingAccepts.delete(transferId);
+      resolve(false);
+    }, 3000);
+    pendingAccepts.set(transferId, (ok) => {
+      clearTimeout(timer);
+      pendingAccepts.delete(transferId);
+      resolve(ok);
+    });
+    target.send("markora:acceptTransfer", { transferId, payload, placement });
+  });
+}
+
+async function openDetachedWindowWithPayload(
+  source: BrowserWindow | null,
+  payload: TransferredPayload,
+  point?: Point,
+): Promise<boolean> {
+  if (managedWindows.size >= MAX_WINDOWS) return false;
+  const created = createMainWindow({ kind: "transfer", payload });
+  positionWindowAtPoint(created.browserWindow, source, point);
+  const ready = await created.waitUntilReady(6000);
+  if (!ready) {
+    if (!created.browserWindow.isDestroyed()) {
+      created.forceClosing = true;
+      created.browserWindow.close();
+    }
+    return false;
+  }
+  if (!created.browserWindow.isDestroyed()) {
+    created.browserWindow.show();
+    created.browserWindow.focus();
+  }
+  return true;
+}
+
+const workspaceDrag = new WorkspaceDragController({
+  windows: () => orderedWindows(),
+  useSyntheticCursor: () => Boolean(E2E_NATIVE_QUEUE),
+  commitLocalDrop: (window, item, placement) => {
+    (window as ManagedWindow).send("markora:commitLocalDrop", { item, placement });
+  },
+  commitCrossWindowDrop: async (source, item, target, placement, point) => {
+    const src = source as ManagedWindow;
+    if (!target) {
+      // Moving the sole contents of a non-fullscreen window repositions it in place (Outpost pattern).
+      const total = src.geometry?.totalTabCount ?? 0;
+      const itemCount =
+        item.kind === "tab"
+          ? 1
+          : (src.geometry?.panes.find((p) => p.paneId === item.paneId)?.tabCount ?? 0);
+      if (total > 0 && itemCount >= total && !src.browserWindow.isDestroyed() && !src.browserWindow.isFullScreen()) {
+        positionWindowAtPoint(src.browserWindow, src.browserWindow, point);
+        src.browserWindow.show();
+        src.browserWindow.focus();
+        return;
+      }
+      const payload = await requestExtractFromWindow(src, item);
+      if (!payload || !payload.tabs.length) return;
+      const opened = await openDetachedWindowWithPayload(src.browserWindow, payload, point);
+      if (opened) src.send("markora:completeTransferSource", item);
+      return;
+    }
+
+    const dst = target as ManagedWindow;
+    const payload = await requestExtractFromWindow(src, item);
+    if (!payload || !payload.tabs.length) return;
+    const accepted = await requestAcceptInWindow(dst, payload, placement);
+    if (!accepted) return;
+    src.send("markora:completeTransferSource", item);
+    if (!dst.browserWindow.isDestroyed()) {
+      if (dst.browserWindow.isMinimized()) dst.browserWindow.restore();
+      dst.browserWindow.show();
+      dst.browserWindow.focus();
+    }
+  },
+});
+
+async function writeCombinedRecovery(fallbackSnapshot?: RecoveryRecord) {
+  const dirtyDocs: RecoveredTab[] = [];
+  let primary: RecoveryRecord | null = null;
+
+  for (const win of orderedWindows()) {
+    const rec = win.recovery;
+    if (!rec) continue;
+    if (rec.markdown !== rec.savedMarkdown) {
+      if (!primary) primary = rec;
+      else dirtyDocs.push({ path: rec.path, markdown: rec.markdown, savedMarkdown: rec.savedMarkdown });
+    }
+    for (const tab of rec.tabs ?? []) {
+      if (tab.markdown !== tab.savedMarkdown) dirtyDocs.push(tab);
+    }
+  }
+
+  const dataPath = app.getPath("userData");
+  await fs.mkdir(dataPath, { recursive: true });
+  const destination = path.join(dataPath, "recovery.json");
+
+  if (primary) {
+    await atomicWrite(fs, path, destination, JSON.stringify({ ...primary, tabs: dirtyDocs }));
+    return;
+  }
+  if (dirtyDocs.length > 0) {
+    const [first, ...rest] = dirtyDocs;
+    await atomicWrite(
+      fs,
+      path,
+      destination,
+      JSON.stringify({ id: 0, revision: 0, ...first, tabs: rest }),
+    );
+    return;
+  }
+  if (fallbackSnapshot) {
+    await atomicWrite(
+      fs,
+      path,
+      destination,
+      JSON.stringify({ ...fallbackSnapshot, savedMarkdown: fallbackSnapshot.markdown, tabs: [] }),
+    );
+  }
 }
 
 async function pathExists(target: string) {
@@ -340,10 +633,12 @@ function relocateTrackedPaths(from: string, to: string) {
       diskBaselines.set(mapped, value);
     }
   }
-  for (const [watchId, entry] of [...activeWatchers]) {
-    if (isSameOrInside(from, entry.filePath)) {
-      entry.dispose();
-      activeWatchers.delete(watchId);
+  for (const managed of managedWindows.values()) {
+    for (const [watchId, entry] of [...managed.watchers]) {
+      if (isSameOrInside(from, entry.filePath)) {
+        entry.dispose();
+        managed.watchers.delete(watchId);
+      }
     }
   }
 }
@@ -368,8 +663,8 @@ function describeFsError(cause: unknown, name: string) {
   return cause instanceof Error ? cause.message : `Could not change “${name}”.`;
 }
 
-function startDocumentWatcher(watchId: number, filePath: string) {
-  activeWatchers.get(watchId)?.dispose();
+function startDocumentWatcher(managed: ManagedWindow, watchId: number, filePath: string) {
+  managed.watchers.get(watchId)?.dispose();
   const directory = path.dirname(filePath);
   const targetName = path.basename(filePath);
   let disposed = false;
@@ -384,9 +679,9 @@ function startDocumentWatcher(watchId: number, filePath: string) {
       const current = await readIfPresent(fs, filePath);
       if (disposed || inFlightSaves.has(filePath)) return;
       if (current === null) {
-        if (baseline !== null) sendToRenderer("markora:externalChange", { watchId, kind: "deleted" });
+        if (baseline !== null) managed.send("markora:externalChange", { watchId, kind: "deleted" });
       } else if (current !== baseline) {
-        sendToRenderer("markora:externalChange", { watchId, kind: "modified" });
+        managed.send("markora:externalChange", { watchId, kind: "modified" });
       }
     } catch {
       // Ignore transient read errors while another process replaces the file.
@@ -410,7 +705,7 @@ function startDocumentWatcher(watchId: number, filePath: string) {
     // Fall back to window focus checks if OS file watching is unavailable.
   }
 
-  activeWatchers.set(watchId, {
+  managed.watchers.set(watchId, {
     filePath,
     watcher,
     timer,
@@ -488,12 +783,10 @@ function registerProtocols() {
   });
 }
 
-function createMainWindow() {
+function createMainWindow(initData: WindowInitData = { kind: "primary", startupPath: pendingStartupPath }): ManagedWindow {
   const iconPath = path.join(__dirname, "..", "icon.png");
   const icon = fsSync.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
-
-  rendererLoaded = false;
-  forceClosing = false;
+  if (initData.kind === "primary") pendingStartupPath = null;
 
   const isMac = process.platform === "darwin";
   const isWin = process.platform === "win32";
@@ -539,34 +832,72 @@ function createMainWindow() {
     Menu.setApplicationMenu(null);
   }
 
-  mainWindow = win;
+  const managed = new ManagedWindow(win, initData);
+  managedWindows.set(managed.id, managed);
+  recentWindowIds = [managed.id, ...recentWindowIds.filter((id) => id !== managed.id)];
 
   win.once("ready-to-show", () => {
     if (!win.isDestroyed()) win.show();
   });
 
   win.on("focus", () => {
-    for (const entry of activeWatchers.values()) entry.schedule();
+    recentWindowIds = [managed.id, ...recentWindowIds.filter((id) => id !== managed.id)];
+    for (const entry of managed.watchers.values()) entry.schedule();
+    if (managed.lastMenuState) syncApplicationMenu(managed.lastMenuState);
+  });
+
+  win.on("blur", () => {
+    workspaceDrag.cancelForWindow(managed);
+  });
+
+  win.on("hide", () => {
+    workspaceDrag.cancelForWindow(managed);
+  });
+
+  win.on("minimize", () => {
+    workspaceDrag.cancelForWindow(managed);
   });
 
   win.on("close", (event) => {
-    if (forceClosing || !rendererLoaded) return;
+    workspaceDrag.cancelForWindow(managed);
+    if (managed.forceClosing || !managed.rendererLoaded) return;
     event.preventDefault();
-    sendToRenderer("markora:closeRequest");
+    managed.send("markora:closeRequest");
   });
 
   win.on("closed", () => {
-    disposeAllWatchers();
-    if (mainWindow === win) mainWindow = null;
+    workspaceDrag.cancelForWindow(managed);
+    managed.disposeWatchers();
+    for (const child of [...managed.openChildWindows]) {
+      if (!child.isDestroyed()) child.close();
+    }
+    managed.openChildWindows.clear();
+    managedWindows.delete(managed.id);
+    recentWindowIds = recentWindowIds.filter((id) => id !== managed.id);
+    if (managed.recovery && managedWindows.size > 0) {
+      managed.recovery = null;
+      void writeCombinedRecovery().catch(() => undefined);
+    }
   });
 
   win.webContents.on("did-finish-load", () => {
-    rendererLoaded = true;
+    managed.rendererLoaded = true;
+    void win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined);
+  });
+
+  // Cancel any active workspace drag on Escape before it reaches editor/DOM.
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.key === "Escape" && !input.control && !input.alt && !input.meta) {
+      if (workspaceDrag.cancel()) event.preventDefault();
+    }
   });
 
   // Clean up watchers if the renderer reloads (e.g. during recovery testing).
   win.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
-    if (isMainFrame && !isInPlace) disposeAllWatchers();
+    if (isMainFrame && !isInPlace) {
+      workspaceDrag.cancelForWindow(managed);
+      managed.disposeWatchers();
+    }
   });
 
   const CHILD_WINDOW_SPECS: Readonly<Record<string, {
@@ -603,15 +934,6 @@ function createMainWindow() {
     },
   };
 
-  const openChildWindows = new Set<BrowserWindow>();
-
-  win.on("closed", () => {
-    for (const child of [...openChildWindows]) {
-      if (!child.isDestroyed()) child.close();
-    }
-    openChildWindows.clear();
-  });
-
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
     const spec = (url === "" || url === "about:blank") ? CHILD_WINDOW_SPECS[frameName] : undefined;
     if (spec) {
@@ -645,10 +967,10 @@ function createMainWindow() {
   });
 
   win.webContents.on("did-create-window", (childWin) => {
-    openChildWindows.add(childWin);
+    managed.openChildWindows.add(childWin);
     childWin.setMenu(null);
     childWin.on("closed", () => {
-      openChildWindows.delete(childWin);
+      managed.openChildWindows.delete(childWin);
     });
     childWin.webContents.setWindowOpenHandler(({ url }) => {
       openSafeExternal(url);
@@ -683,17 +1005,90 @@ function createMainWindow() {
   });
 
   void win.loadURL(APP_INDEX_URL);
+  return managed;
 }
 
 function registerIpcHandlers() {
   ipcMain.on("markora:getStartupPath", (event) => {
-    event.returnValue = pendingStartupPath;
+    const managed = managedForWebContents(event.sender);
+    event.returnValue = managed?.initData.kind === "primary" ? managed.initData.startupPath : null;
   });
 
-  ipcMain.handle("markora:showMessageBox", async (_event, options: NativeMessageBoxOptions) => {
+  ipcMain.on("markora:getWindowInit", (event) => {
+    const managed = managedForWebContents(event.sender);
+    event.returnValue = managed?.initData ?? { kind: "primary", startupPath: null };
+  });
+
+  ipcMain.on("markora:windowReady", (event) => {
+    managedForWebContents(event.sender)?.markReady();
+  });
+
+  ipcMain.on("markora:newWindow", (event) => {
+    const managed = managedForWebContents(event.sender);
+    createNewBlankWindow(managed?.browserWindow ?? null);
+  });
+
+  ipcMain.handle("markora:listOtherWindows", (event): readonly WindowSummary[] => {
+    const sender = managedForWebContents(event.sender);
+    return orderedWindows()
+      .filter((win) => win !== sender && !win.browserWindow.isDestroyed())
+      .map((win) => ({
+        id: win.id,
+        title: win.browserWindow.getTitle() || "Markora",
+      }));
+  });
+
+  ipcMain.on("markora:reportDragGeometry", (event, geometry: WindowDragGeometry) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) managed.geometry = geometry;
+  });
+
+  ipcMain.handle("markora:startTabDrag", (event, request: DragStartRequest) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) workspaceDrag.start(managed, request);
+  });
+
+  ipcMain.on("markora:updateTabDragPointer", (event, payload: { clientX: number; clientY: number }) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) workspaceDrag.updateSyntheticPointer(managed, payload.clientX, payload.clientY);
+  });
+
+  ipcMain.handle("markora:endTabDrag", async (event, payload: { cancel: boolean }) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) await workspaceDrag.end(managed, Boolean(payload?.cancel));
+  });
+
+  ipcMain.on("markora:replyExtractTransfer", (_event, payload: { requestId: string; payload: TransferredPayload | null }) => {
+    pendingExtracts.get(payload.requestId)?.(payload.payload);
+  });
+
+  ipcMain.on("markora:replyAcceptTransfer", (_event, payload: { transferId: string; ok: boolean }) => {
+    pendingAccepts.get(payload.transferId)?.(Boolean(payload.ok));
+  });
+
+  ipcMain.handle("markora:moveToWindow", async (event, request: MoveToWindowRequest): Promise<boolean> => {
+    const sender = managedForWebContents(event.sender);
+    if (!sender || !request.payload.tabs.length) return false;
+    workspaceDrag.cancel();
+    if (request.targetWindowId === null) {
+      return await openDetachedWindowWithPayload(sender.browserWindow, request.payload);
+    }
+    const target = managedWindows.get(request.targetWindowId);
+    if (!target || target === sender || target.browserWindow.isDestroyed()) return false;
+    const placement: PanePlacement = request.placement ?? { kind: "tab", paneId: "__active__", beforeTabId: null };
+    const accepted = await requestAcceptInWindow(target, request.payload, placement);
+    if (accepted && !target.browserWindow.isDestroyed()) {
+      if (target.browserWindow.isMinimized()) target.browserWindow.restore();
+      target.browserWindow.show();
+      target.browserWindow.focus();
+    }
+    return accepted;
+  });
+
+  ipcMain.handle("markora:showMessageBox", async (event, options: NativeMessageBoxOptions) => {
     const scripted = await takeE2eNativeResponse("dialog", options);
     if (scripted.handled) return typeof scripted.value === "number" ? scripted.value : (options.cancelId ?? options.buttons.length - 1);
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
     const boxOptions: Electron.MessageBoxOptions = {
       type: options.type ?? "question",
       title: options.title,
@@ -712,11 +1107,11 @@ function registerIpcHandlers() {
 
   ipcMain.handle(
     "markora:showContextMenu",
-    async (_event, payload: { items: readonly NativeContextMenuItem[]; x?: number; y?: number }) => {
+    async (event, payload: { items: readonly NativeContextMenuItem[]; x?: number; y?: number }) => {
       const scripted = await takeE2eNativeResponse("menu", payload.items);
       if (scripted.handled) return typeof scripted.value === "string" ? scripted.value : null;
-      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-      if (!win || !payload.items.length) return null;
+      const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow ?? null;
+      if (!win || win.isDestroyed() || !payload.items.length) return null;
       return await new Promise<string | null>((resolve) => {
         let settled = false;
         const finish = (id: string | null) => {
@@ -763,8 +1158,8 @@ function registerIpcHandlers() {
     await clipboard.write([new ElectronClipboardItem(data)]);
   });
 
-  ipcMain.handle("markora:openDocument", async () => {
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  ipcMain.handle("markora:openDocument", async (event) => {
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
     const options: Electron.OpenDialogOptions = {
       title: "Open Markdown Document",
       properties: ["openFile"],
@@ -794,7 +1189,7 @@ function registerIpcHandlers() {
   ipcMain.handle(
     "markora:saveDocument",
     async (
-      _event,
+      event,
       request: {
         path: string | null;
         suggestedName: string;
@@ -804,7 +1199,7 @@ function registerIpcHandlers() {
     ): Promise<NativeSaveDocumentResult> => {
       let destination = request.path;
       if (!destination) {
-        const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+        const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
         const defaultPath = request.assets?.sourcePath
           ? path.join(path.dirname(request.assets.sourcePath), request.suggestedName)
           : request.suggestedName;
@@ -850,8 +1245,8 @@ function registerIpcHandlers() {
     diskBaselines.set(payload.filePath, payload.content);
   });
 
-  ipcMain.handle("markora:exportHtml", async (_event, payload: { suggestedName: string; content: string }) => {
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  ipcMain.handle("markora:exportHtml", async (event, payload: { suggestedName: string; content: string }) => {
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
     const options: Electron.SaveDialogOptions = {
       title: "Export HTML",
       defaultPath: payload.suggestedName,
@@ -866,9 +1261,9 @@ function registerIpcHandlers() {
     return true;
   });
 
-  ipcMain.handle("markora:exportPdf", async (_event, payload: { suggestedName: string }) => {
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-    if (!win) throw new Error("PDF export requires an active window.");
+  ipcMain.handle("markora:exportPdf", async (event, payload: { suggestedName: string }) => {
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow ?? null;
+    if (!win || win.isDestroyed()) throw new Error("PDF export requires an active window.");
     const options: Electron.SaveDialogOptions = {
       title: "Export PDF",
       defaultPath: payload.suggestedName,
@@ -925,15 +1320,23 @@ function registerIpcHandlers() {
     return parseRecoveryRecord(JSON.parse(source));
   });
 
-  ipcMain.handle("markora:writeRecovery", async (_event, snapshot: RecoveryRecord) => {
+  ipcMain.handle("markora:writeRecovery", async (event, snapshot: RecoveryRecord) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) {
+      const dirty = snapshot.markdown !== snapshot.savedMarkdown
+        || Boolean(snapshot.tabs?.some((tab) => tab.markdown !== tab.savedMarkdown));
+      managed.recovery = dirty ? snapshot : null;
+      await writeCombinedRecovery(snapshot);
+      return;
+    }
     const dataPath = app.getPath("userData");
     await fs.mkdir(dataPath, { recursive: true });
     const destination = path.join(dataPath, "recovery.json");
     await atomicWrite(fs, path, destination, JSON.stringify(snapshot));
   });
 
-  ipcMain.handle("markora:openFolder", async () => {
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  ipcMain.handle("markora:openFolder", async (event) => {
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
     const options: Electron.OpenDialogOptions = {
       title: "Open Folder",
       properties: ["openDirectory"],
@@ -1063,17 +1466,20 @@ function registerIpcHandlers() {
     },
   );
 
-  ipcMain.on("markora:watchStart", (_event, payload: { watchId: number; filePath: string }) => {
-    startDocumentWatcher(payload.watchId, payload.filePath);
+  ipcMain.on("markora:watchStart", (event, payload: { watchId: number; filePath: string }) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) startDocumentWatcher(managed, payload.watchId, payload.filePath);
   });
 
-  ipcMain.on("markora:watchStop", (_event, payload: { watchId: number }) => {
-    activeWatchers.get(payload.watchId)?.dispose();
-    activeWatchers.delete(payload.watchId);
+  ipcMain.on("markora:watchStop", (event, payload: { watchId: number }) => {
+    const managed = managedForWebContents(event.sender);
+    if (!managed) return;
+    managed.watchers.get(payload.watchId)?.dispose();
+    managed.watchers.delete(payload.watchId);
   });
 
-  ipcMain.handle("markora:chooseImage", async () => {
-    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  ipcMain.handle("markora:chooseImage", async (event) => {
+    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
     const options: Electron.OpenDialogOptions = {
       title: "Insert Image",
       properties: ["openFile"],
@@ -1097,9 +1503,10 @@ function registerIpcHandlers() {
   ipcMain.handle(
     "markora:uploadImage",
     async (
-      _event,
+      event,
       request: NativeImageUploadRequest,
     ): Promise<{ ok: true; result: NativeImageUploadResult } | { ok: false; aborted?: boolean; error: string }> => {
+      const senderWindow = managedForWebContents(event.sender);
       try {
         const extension = extensionForImage(request.fileName, request.mimeType, request.sourcePath);
 
@@ -1127,7 +1534,7 @@ function registerIpcHandlers() {
               documentPath: request.documentPath,
               signal: abortController.signal,
               onProgress: (progress) => {
-                sendToRenderer("markora:imageUploadProgress", { uploadId: request.uploadId, progress });
+                senderWindow?.send("markora:imageUploadProgress", { uploadId: request.uploadId, progress });
               },
             });
             const normalizedUrl = /^[A-Za-z]:[\\/]/u.test(uploaded.url) || uploaded.url.startsWith("\\\\")
@@ -1210,10 +1617,11 @@ function registerIpcHandlers() {
     nativeTheme.themeSource = source;
   });
 
-  ipcMain.on("markora:setTitleBarOverlay", (_event, overlay: NativeTitleBarOverlay) => {
-    if (!mainWindow || mainWindow.isDestroyed() || process.platform === "darwin") return;
+  ipcMain.on("markora:setTitleBarOverlay", (event, overlay: NativeTitleBarOverlay) => {
+    const win = managedForWebContents(event.sender)?.browserWindow;
+    if (!win || win.isDestroyed() || process.platform === "darwin") return;
     try {
-      mainWindow.setTitleBarOverlay({
+      win.setTitleBarOverlay({
         color: overlay.color,
         symbolColor: overlay.symbolColor,
         ...(typeof overlay.height === "number" ? { height: overlay.height } : {}),
@@ -1223,38 +1631,46 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on("markora:editCommand", (_event, role: NativeEditRole) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+  ipcMain.on("markora:editCommand", (event, role: NativeEditRole) => {
+    const win = managedForWebContents(event.sender)?.browserWindow;
+    if (!win || win.isDestroyed()) return;
     switch (role) {
-      case "cut": mainWindow.webContents.cut(); break;
-      case "copy": mainWindow.webContents.copy(); break;
-      case "paste": mainWindow.webContents.paste(); break;
-      case "selectAll": mainWindow.webContents.selectAll(); break;
+      case "cut": win.webContents.cut(); break;
+      case "copy": win.webContents.copy(); break;
+      case "paste": win.webContents.paste(); break;
+      case "selectAll": win.webContents.selectAll(); break;
     }
   });
 
-  ipcMain.on("markora:requestClose", () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.close();
+  ipcMain.on("markora:requestClose", (event) => {
+    const win = managedForWebContents(event.sender)?.browserWindow;
+    if (!win || win.isDestroyed()) return;
+    win.close();
   });
 
-  ipcMain.on("markora:setWindowState", (_event, state: NativeWindowState) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.setTitle(state.title);
+  ipcMain.on("markora:setWindowState", (event, state: NativeWindowState) => {
+    const win = managedForWebContents(event.sender)?.browserWindow;
+    if (!win || win.isDestroyed()) return;
+    win.setTitle(state.title);
     if (process.platform === "darwin") {
-      mainWindow.setDocumentEdited(state.dirty);
-      mainWindow.setRepresentedFilename(state.filePath ?? "");
+      win.setDocumentEdited(state.dirty);
+      win.setRepresentedFilename(state.filePath ?? "");
     }
   });
 
-  ipcMain.on("markora:syncMenu", (_event, state: NativeMenuState) => {
-    syncApplicationMenu(state);
+  ipcMain.on("markora:syncMenu", (event, state: NativeMenuState) => {
+    const managed = managedForWebContents(event.sender);
+    if (managed) managed.lastMenuState = state;
+    if (!managed || managed === getCurrentWindow()) {
+      syncApplicationMenu(state);
+    }
   });
 
-  ipcMain.on("markora:forceClose", () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    forceClosing = true;
-    mainWindow.close();
+  ipcMain.on("markora:forceClose", (event) => {
+    const managed = managedForWebContents(event.sender);
+    if (!managed || managed.browserWindow.isDestroyed()) return;
+    managed.forceClosing = true;
+    managed.browserWindow.close();
   });
 }
 
@@ -1274,9 +1690,10 @@ if (!gotLock) {
       deliverOpenPath(filePath);
       return;
     }
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+    const target = getCurrentWindow();
+    if (target && !target.browserWindow.isDestroyed()) {
+      if (target.browserWindow.isMinimized()) target.browserWindow.restore();
+      target.browserWindow.focus();
     }
   });
 
@@ -1286,7 +1703,7 @@ if (!gotLock) {
     createMainWindow();
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+      if (managedWindows.size === 0) createMainWindow({ kind: "blank" });
     });
   });
 

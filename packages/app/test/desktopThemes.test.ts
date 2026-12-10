@@ -5,7 +5,7 @@ import { desktop, type DesktopMenuActions } from "../src/desktop";
 
 function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuActions {
   return {
-    newDocument: vi.fn(), openDocument: vi.fn(), openFolder: vi.fn(), quickOpen: vi.fn(),
+    newDocument: vi.fn(), newWindow: vi.fn(), openDocument: vi.fn(), openFolder: vi.fn(), quickOpen: vi.fn(),
     saveDocument: vi.fn(), saveDocumentAs: vi.fn(), closeTab: vi.fn(), findInFolder: vi.fn(),
     exportPdf: vi.fn(), exportHtml: vi.fn(), canExport: true,
     undo: vi.fn(), canUndo: true, redo: vi.fn(), canRedo: false,
@@ -17,6 +17,8 @@ function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuAc
     insertMath: vi.fn(), canInsertMath: true, insertLink: vi.fn(), canInsertLink: true,
     toggleSidebar: vi.fn(), toggleSourceMode: vi.fn(), toggleFocusMode: vi.fn(),
     typewriterMode: false, toggleTypewriterMode: vi.fn(),
+    splitRight: vi.fn(), splitDown: vi.fn(), toggleZoomPane: vi.fn(),
+    focusNextPane: vi.fn(), focusPreviousPane: vi.fn(),
     showPreferences: vi.fn(), showShortcuts: vi.fn(),
     zoomIn: vi.fn(), zoomOut: vi.fn(), zoomReset: vi.fn(),
     themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],

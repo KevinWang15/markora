@@ -2,6 +2,7 @@ import type { ContextMenuItem } from "markora-ui";
 
 export type ApplicationActionId =
   | "new"
+  | "newWindow"
   | "open"
   | "openFolder"
   | "quickOpen"
@@ -17,6 +18,11 @@ export type ApplicationActionId =
   | "sidebar"
   | "focus"
   | "typewriter"
+  | "splitRight"
+  | "splitDown"
+  | "toggleZoomPane"
+  | "focusNextPane"
+  | "focusPreviousPane"
   | "link"
   | "table"
   | "horizontalRule"
@@ -115,9 +121,16 @@ export function matchApplicationShortcut(
   >,
   ownsHistory: boolean,
 ): ApplicationActionId | null {
-  if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey))
+  if (event.isComposing || !(event.ctrlKey || event.metaKey))
     return null;
   const key = event.key.toLowerCase();
+  if (event.altKey) {
+    if (event.shiftKey) return null;
+    if (key === "\\" || event.code === "Backslash") return "splitDown";
+    if (event.key === "ArrowRight") return "focusNextPane";
+    if (event.key === "ArrowLeft") return "focusPreviousPane";
+    return null;
+  }
   if (event.key === "Tab" && event.ctrlKey) return event.shiftKey ? "previousTab" : "nextTab";
   if (event.key === "PageDown" && !event.shiftKey) return "nextTab";
   if (event.key === "PageUp" && !event.shiftKey) return "previousTab";
@@ -125,15 +138,18 @@ export function matchApplicationShortcut(
     return key === "y" || event.shiftKey ? "redo" : "undo";
   }
   if (event.shiftKey) {
+    if (key === "n") return "newWindow";
+    if (event.key === "Enter") return "toggleZoomPane";
     if (key === "s") return "saveAs";
     if (key === "o") return "openFolder";
     if (key === "m") return "math";
     if (key === "f") return "focus";
     if (key === "h") return "findInFolder";
-    if (key === "\\" || key === "|" || event.code === "Backslash") return "sidebar";
+    if (key === "\\" || key === "|" || event.code === "Backslash" || key === "b") return "sidebar";
     if (key === "?" || event.code === "Slash") return "shortcuts";
-    if (key === "+") return "zoomIn";
-    if (key === "0" || key === ")" || event.code === "Digit0") return "zoomReset";
+    if (key === "+" || event.code === "Equal" || event.code === "NumpadAdd") return "zoomIn";
+    if (key === "_" || event.code === "Minus" || event.code === "NumpadSubtract") return "zoomOut";
+    if (key === "0" || key === ")" || event.code === "Digit0" || event.code === "Numpad0") return "zoomReset";
     if (ownsHistory) {
       if (key === "q") return "blockquote";
       if (key === "k") return "codeBlock";
@@ -145,12 +161,19 @@ export function matchApplicationShortcut(
     return null;
   }
   if (event.code === "Slash" || key === "/") return "source";
+  if (event.code === "Backslash" || key === "\\") return "splitRight";
+  if (event.code === "Equal" || event.code === "NumpadAdd") return "zoomIn";
+  if (event.code === "Minus" || event.code === "NumpadSubtract") return "zoomOut";
+  if (event.code === "Numpad0") return "zoomReset";
   switch (key) {
     case "=":
     case "+":
       return "zoomIn";
     case "-":
       return "zoomOut";
+    case "0":
+      if (!ownsHistory) return "zoomReset";
+      break;
     case "k":
       return "link";
     case "p":

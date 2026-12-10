@@ -1,9 +1,118 @@
 import type { AlertKind } from "markora-extension-alerts";
 import type { RecoveryRecord } from "../src/documentSession";
 import type { FolderSearchOptions, FolderSearchResult } from "../src/folderSearch";
+import type { PaneBounds, PanePlacement } from "../src/paneLayout";
 import type { WorkspaceTree } from "../src/workspace";
 
-export type { FolderSearchOptions, FolderSearchResult };
+export type { FolderSearchOptions, FolderSearchResult, PaneBounds, PanePlacement };
+
+export type TransferredTab = Readonly<{
+  path: string | null;
+  markdown: string;
+  savedMarkdown: string;
+  untitled: number;
+  scrollTop: number;
+  sourceMode: boolean;
+}>;
+
+export type TransferredPayload = Readonly<{
+  tabs: readonly TransferredTab[];
+  activeIndex: number;
+}>;
+
+export type WindowInitData =
+  | Readonly<{ kind: "primary"; startupPath: string | null }>
+  | Readonly<{ kind: "blank" }>
+  | Readonly<{ kind: "transfer"; payload: TransferredPayload }>;
+
+export type DragThemeColors = Readonly<{
+  surface: string;
+  text: string;
+  accent: string;
+  border: string;
+}>;
+
+export type DragItemIdentity =
+  | Readonly<{ kind: "tab"; paneId: string; tabId: string }>
+  | Readonly<{ kind: "pane"; paneId: string }>;
+
+export type DragStartRequest = DragItemIdentity & Readonly<{
+  title: string;
+  subtitle?: string;
+  tabCount: number;
+  theme: DragThemeColors;
+}>;
+
+export type TabSlotRect = Readonly<{
+  id: string;
+  left: number;
+  right: number;
+}>;
+
+export type PaneBarRect = Readonly<{
+  paneId: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  viewportRight: number;
+  tabs: readonly TabSlotRect[];
+  tabCount: number;
+}>;
+
+export type PaneBodyRect = Readonly<{
+  paneId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tabCount: number;
+}>;
+
+export type WindowDragGeometry = Readonly<{
+  panes: readonly PaneBodyRect[];
+  tabBars: readonly PaneBarRect[];
+  totalTabCount: number;
+}>;
+
+export type WorkspaceDragVisualState = Readonly<{
+  active: boolean;
+  isSource: boolean;
+  sourcePaneId: string;
+  sourceTabId: string | null;
+  targetPaneId: string | null;
+  beforeTabId: string | null;
+  tabBarDrop: boolean;
+  scroll: -1 | 0 | 1;
+  highlight: PaneBounds | null;
+}>;
+
+export type WindowSummary = Readonly<{
+  id: number;
+  title: string;
+}>;
+
+export type LocalDropEvent = Readonly<{
+  item: DragItemIdentity;
+  placement: PanePlacement;
+}>;
+
+export type ExtractTransferRequest = Readonly<{
+  requestId: string;
+  item: DragItemIdentity;
+}>;
+
+export type AcceptTransferRequest = Readonly<{
+  transferId: string;
+  payload: TransferredPayload;
+  placement: PanePlacement;
+}>;
+
+export type MoveToWindowRequest = Readonly<{
+  targetWindowId: number | null;
+  payload: TransferredPayload;
+  placement?: PanePlacement;
+}>;
 
 export type NativePathMove = Readonly<{ from: string; to: string }>;
 
@@ -41,6 +150,7 @@ export type NativeMenuState = Readonly<{
 
 export type NativeMenuCommand =
   | Readonly<{ kind: "newDocument" }>
+  | Readonly<{ kind: "newWindow" }>
   | Readonly<{ kind: "openDocument" }>
   | Readonly<{ kind: "openFolder" }>
   | Readonly<{ kind: "quickOpen" }>
@@ -76,6 +186,11 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "toggleSourceMode" }>
   | Readonly<{ kind: "toggleFocusMode" }>
   | Readonly<{ kind: "toggleTypewriterMode" }>
+  | Readonly<{ kind: "splitRight" }>
+  | Readonly<{ kind: "splitDown" }>
+  | Readonly<{ kind: "toggleZoomPane" }>
+  | Readonly<{ kind: "focusNextPane" }>
+  | Readonly<{ kind: "focusPreviousPane" }>
   | Readonly<{ kind: "showPreferences" }>
   | Readonly<{ kind: "showShortcuts" }>
   | Readonly<{ kind: "zoomIn" }>
@@ -172,6 +287,23 @@ export type MarkoraDesktopBridge = Readonly<{
   platform: string;
   isMac: boolean;
   getStartupPath: () => string | null;
+  getWindowInit: () => WindowInitData;
+  notifyWindowReady: () => void;
+  newWindow: () => void;
+  listOtherWindows: () => Promise<readonly WindowSummary[]>;
+  reportDragGeometry: (geometry: WindowDragGeometry) => void;
+  startTabDrag: (request: DragStartRequest) => Promise<void>;
+  updateTabDragPointer: (clientX: number, clientY: number) => void;
+  endTabDrag: (cancel: boolean) => Promise<void>;
+  moveToWindow: (request: MoveToWindowRequest) => Promise<boolean>;
+  onDragState: (listener: (state: WorkspaceDragVisualState | null) => void) => () => void;
+  onRequestGeometry: (listener: () => void) => () => void;
+  onCommitLocalDrop: (listener: (event: LocalDropEvent) => void) => () => void;
+  onExtractTransfer: (listener: (request: ExtractTransferRequest) => void) => () => void;
+  replyExtractTransfer: (requestId: string, payload: TransferredPayload | null) => void;
+  onCompleteTransferSource: (listener: (item: DragItemIdentity) => void) => () => void;
+  onAcceptTransfer: (listener: (request: AcceptTransferRequest) => void) => () => void;
+  replyAcceptTransfer: (transferId: string, ok: boolean) => void;
   getPathForFile: (file: File) => string | null;
   resolveResource: (documentPath: string | null, storedUrl: string) => string;
   showMessageBox: (options: NativeMessageBoxOptions) => Promise<number>;

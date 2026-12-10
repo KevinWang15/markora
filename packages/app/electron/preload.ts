@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
+  AcceptTransferRequest,
+  DragItemIdentity,
+  DragStartRequest,
+  ExtractTransferRequest,
+  LocalDropEvent,
   MarkoraDesktopBridge,
+  MoveToWindowRequest,
   NativeClipboardContent,
   NativeContextMenuItem,
   NativeEditRole,
@@ -10,6 +16,10 @@ import type {
   NativeThemeSource,
   NativeTitleBarOverlay,
   NativeWindowState,
+  TransferredPayload,
+  WindowDragGeometry,
+  WindowInitData,
+  WorkspaceDragVisualState,
 } from "./protocol";
 
 function filePathToUrl(filePath: string): string {
@@ -59,6 +69,80 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
   isMac: process.platform === "darwin",
 
   getStartupPath: () => ipcRenderer.sendSync("markora:getStartupPath") as string | null,
+
+  getWindowInit: () => ipcRenderer.sendSync("markora:getWindowInit") as WindowInitData,
+
+  notifyWindowReady: () => {
+    ipcRenderer.send("markora:windowReady");
+  },
+
+  newWindow: () => {
+    ipcRenderer.send("markora:newWindow");
+  },
+
+  listOtherWindows: () =>
+    ipcRenderer.invoke("markora:listOtherWindows"),
+
+  reportDragGeometry: (geometry: WindowDragGeometry) => {
+    ipcRenderer.send("markora:reportDragGeometry", geometry);
+  },
+
+  startTabDrag: (request: DragStartRequest) =>
+    ipcRenderer.invoke("markora:startTabDrag", request),
+
+  updateTabDragPointer: (clientX: number, clientY: number) => {
+    ipcRenderer.send("markora:updateTabDragPointer", { clientX, clientY });
+  },
+
+  endTabDrag: (cancel: boolean) =>
+    ipcRenderer.invoke("markora:endTabDrag", { cancel }),
+
+  moveToWindow: (request: MoveToWindowRequest) =>
+    ipcRenderer.invoke("markora:moveToWindow", request),
+
+  onDragState: (listener: (state: WorkspaceDragVisualState | null) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: WorkspaceDragVisualState | null) => listener(state);
+    ipcRenderer.on("markora:dragState", handler);
+    return () => { ipcRenderer.removeListener("markora:dragState", handler); };
+  },
+
+  onRequestGeometry: (listener: () => void) => {
+    const handler = () => listener();
+    ipcRenderer.on("markora:requestGeometry", handler);
+    return () => { ipcRenderer.removeListener("markora:requestGeometry", handler); };
+  },
+
+  onCommitLocalDrop: (listener: (event: LocalDropEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: LocalDropEvent) => listener(payload);
+    ipcRenderer.on("markora:commitLocalDrop", handler);
+    return () => { ipcRenderer.removeListener("markora:commitLocalDrop", handler); };
+  },
+
+  onExtractTransfer: (listener: (request: ExtractTransferRequest) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: ExtractTransferRequest) => listener(request);
+    ipcRenderer.on("markora:extractTransfer", handler);
+    return () => { ipcRenderer.removeListener("markora:extractTransfer", handler); };
+  },
+
+  replyExtractTransfer: (requestId: string, payload: TransferredPayload | null) => {
+    ipcRenderer.send("markora:replyExtractTransfer", { requestId, payload });
+  },
+
+  onCompleteTransferSource: (listener: (item: DragItemIdentity) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, item: DragItemIdentity) => listener(item);
+    ipcRenderer.on("markora:completeTransferSource", handler);
+    return () => { ipcRenderer.removeListener("markora:completeTransferSource", handler); };
+  },
+
+  onAcceptTransfer: (listener: (request: AcceptTransferRequest) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: AcceptTransferRequest) => listener(request);
+    ipcRenderer.on("markora:acceptTransfer", handler);
+    return () => { ipcRenderer.removeListener("markora:acceptTransfer", handler); };
+  },
+
+  replyAcceptTransfer: (transferId: string, ok: boolean) => {
+    ipcRenderer.send("markora:replyAcceptTransfer", { transferId, ok });
+  },
 
   getPathForFile: (file: File) => {
     try {

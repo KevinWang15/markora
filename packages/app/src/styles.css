@@ -61,8 +61,9 @@ button {
   --app-control-md: 32px;
   --app-control-lg: 36px;
   --app-titlebar-height: 45px;
-  --app-subheader-height: 38px;
-  --app-toolbar-height: 42px;
+  --app-subheader-height: 40px;
+  --app-toolbar-height: 40px;
+  --app-tabbar-height: 36px;
   --app-footer-height: 34px;
   --app-focus-ring: 0 0 0 3px color-mix(in srgb, var(--app-accent) 18%, transparent);
   --app-focus-outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
@@ -708,7 +709,7 @@ button {
 
 .app-sidebar {
   background: var(--app-surface-soft);
-  border-right: 1px solid var(--app-border);
+  border-right: 0 solid var(--app-border);
   display: flex;
   flex: 0 0 0;
   flex-direction: column;
@@ -722,7 +723,11 @@ button {
 }
 
 .markora-app[data-sidebar-resizing] .app-sidebar {
-  transition: none;
+  transition: opacity 120ms ease;
+}
+
+.markora-app[data-sidebar-collapsing="true"] .app-sidebar[data-open="true"] {
+  opacity: 0.42;
 }
 
 .markora-app[data-sidebar-resizing],
@@ -763,6 +768,7 @@ button {
 }
 
 .app-sidebar[data-open="true"] {
+  border-right-width: 1px;
   flex-basis: var(--app-sidebar-current);
   opacity: 1;
   transform: none;
@@ -1049,6 +1055,16 @@ button {
   color: var(--app-text);
 }
 
+.app-sidebar-footer .app-sidebar-collapse {
+  color: var(--app-text-faint);
+  flex: 0 0 28px;
+  padding: 0;
+}
+
+.app-sidebar-footer .app-sidebar-collapse:hover {
+  color: var(--app-text);
+}
+
 .app-main {
   background: var(--app-surface);
   display: flex;
@@ -1067,7 +1083,7 @@ button {
   gap: 4px;
   justify-content: safe center;
   overflow-x: auto;
-  padding: 5px 12px;
+  padding: 4px 12px;
   position: relative;
   scrollbar-width: none;
   z-index: 24;
@@ -1125,6 +1141,11 @@ button {
   --mdw-editor-min-block-size: calc(100vh - 190px);
   --mdw-editor-padding: 62px 32px 160px;
   --mdw-image-radius: var(--app-radius-md);
+  --mdw-heading-3-font-size: 1.25em;
+  --mdw-heading-4-font-size: 1.125em;
+  --mdw-heading-5-font-size: 1em;
+  --mdw-heading-6-font-size: 0.875em;
+  --mdw-code-font-size: 0.875em;
   margin: 0 auto;
   max-width: min(100%, calc(var(--app-editor-width, 800px) * var(--app-zoom, 1)));
   min-height: 100%;
@@ -1132,6 +1153,11 @@ button {
   font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
   font-size: 17px;
   line-height: 1.72;
+}
+
+.markora-app:not([data-theme="newsprint"]):not([data-theme="sepia"]) .app-editor {
+  --mdw-heading-1-font-size: 2em;
+  --mdw-heading-2-font-size: 1.5em;
 }
 
 .markora-app[data-typewriter="true"] .app-editor {
@@ -1687,7 +1713,7 @@ button {
   padding: 8px;
   position: absolute;
   right: 16px;
-  top: calc(var(--app-subheader-height) + var(--app-toolbar-height) + 8px);
+  top: 8px;
   width: min(470px, calc(100% - 24px));
   z-index: 26;
 }
@@ -2354,6 +2380,50 @@ button {
   color: var(--mdw-color-text);
   font-weight: 600;
 }
+.app-pref-stepper {
+  align-items: center;
+  background: var(--mdw-color-surface-subtle);
+  border: 1px solid var(--mdw-color-border);
+  border-radius: var(--app-radius-md);
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+}
+.app-pref-step-button,
+.app-pref-step-value {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  color: var(--mdw-color-muted);
+  display: inline-flex;
+  font-size: 12px;
+  height: var(--app-control-sm);
+  justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.app-pref-step-button {
+  padding: 0;
+  width: 28px;
+}
+.app-pref-step-value {
+  color: var(--mdw-color-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 54px;
+  padding: 0 8px;
+}
+.app-pref-step-button:not(:disabled):hover,
+.app-pref-step-value:not(:disabled):hover {
+  background: var(--mdw-color-surface);
+  color: var(--mdw-color-text);
+}
+.app-pref-step-button:disabled {
+  opacity: 0.38;
+}
+.app-pref-step-value:disabled {
+  cursor: default;
+}
 .app-pref-toggle {
   align-items: center;
   border-top: 1px solid color-mix(in srgb, var(--mdw-color-border) 60%, transparent);
@@ -2660,16 +2730,142 @@ button {
   html, body { margin: 0 !important; height: auto !important; overflow: visible !important; background: white !important; }
 }
 
-/* ── Editor tabs ──────────────────────────────────────────────────────────────── */
+/* ── Split pane stage, dividers & editor tabs ─────────────────────────────────── */
+.app-workspace-dragging,
+.app-workspace-dragging * {
+  cursor: grabbing !important;
+}
+
+.app-pane-stage {
+  background: var(--app-surface);
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.app-pane {
+  background: var(--app-surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: absolute;
+}
+
+.app-pane[data-hidden="true"] {
+  pointer-events: none;
+  visibility: hidden;
+  z-index: -1;
+}
+
+.app-pane-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+.app-pane-divider {
+  background: transparent;
+  cursor: col-resize;
+  position: absolute;
+  touch-action: none;
+  z-index: 26;
+}
+.app-pane-divider[data-direction="rows"] {
+  cursor: row-resize;
+}
+.app-pane-divider::after {
+  background: var(--app-border);
+  bottom: 0;
+  content: "";
+  left: calc(50% - 0.5px);
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  transition: background-color 120ms ease, width 120ms ease, height 120ms ease;
+  width: 1px;
+}
+.app-pane-divider[data-direction="rows"]::after {
+  bottom: auto;
+  height: 1px;
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.5px);
+  width: auto;
+}
+.app-pane-divider:hover::after,
+.app-pane-divider:focus-visible::after,
+.app-pane-divider[data-dragging="true"]::after {
+  background: var(--app-accent);
+  left: calc(50% - 1px);
+  width: 2px;
+}
+.app-pane-divider[data-direction="rows"]:hover::after,
+.app-pane-divider[data-direction="rows"]:focus-visible::after,
+.app-pane-divider[data-direction="rows"][data-dragging="true"]::after {
+  height: 2px;
+  left: 0;
+  top: calc(50% - 1px);
+  width: auto;
+}
+.app-pane-divider:focus-visible {
+  outline: none;
+}
+
+.app-drop-highlight {
+  background: color-mix(in srgb, var(--app-accent) 16%, transparent);
+  border: 2px solid color-mix(in srgb, var(--app-accent) 82%, transparent);
+  border-radius: 5px;
+  box-sizing: border-box;
+  pointer-events: none;
+  position: fixed;
+  transition: left 65ms ease-out, top 65ms ease-out, width 65ms ease-out, height 65ms ease-out;
+  z-index: 80;
+}
+
 .app-tabs {
   align-items: stretch;
   background: var(--app-surface-soft);
   border-bottom: 1px solid var(--app-border);
   display: flex;
-  flex: 0 0 var(--app-subheader-height);
+  flex: 0 0 var(--app-tabbar-height);
   min-width: 0;
   position: relative;
+  touch-action: none;
   z-index: 25;
+}
+.app-tabs[data-drop-bar="true"] {
+  background: color-mix(in srgb, var(--app-accent) 8%, var(--app-surface-soft));
+}
+.app-tabs[data-dragging-pane="true"] {
+  opacity: 0.55;
+}
+.app-pane-drag-handle {
+  align-items: center;
+  border-right: 1px solid color-mix(in srgb, var(--app-border) 60%, transparent);
+  color: var(--app-text-faint);
+  cursor: grab;
+  display: flex;
+  flex: 0 0 22px;
+  justify-content: center;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+.app-pane-drag-handle:hover {
+  background: color-mix(in srgb, var(--app-surface-hover) 70%, transparent);
+  color: var(--app-text);
+}
+.app-tabs-viewport {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
 }
 .app-tabs-list {
   align-items: stretch;
@@ -2678,9 +2874,27 @@ button {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  position: relative;
 }
 .app-tabs-list::-webkit-scrollbar {
   display: none;
+}
+.app-tabs-scrollbar {
+  bottom: 0;
+  height: 5px;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  z-index: 2;
+}
+.app-tabs-scroll-thumb {
+  background: color-mix(in srgb, var(--app-text-faint) 45%, transparent);
+  border-radius: 3px;
+  bottom: 1px;
+  height: 3px;
+  left: 0;
+  position: absolute;
 }
 .app-tab {
   align-items: center;
@@ -2692,11 +2906,12 @@ button {
   font-size: 12.5px;
   gap: 6px;
   margin-bottom: -1px;
-  max-width: 240px;
+  max-width: min(240px, 100%);
   min-width: 0;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 11px;
   position: relative;
-  transition: background-color 100ms ease, color 100ms ease;
+  touch-action: none;
+  transition: background-color 100ms ease, color 100ms ease, opacity 100ms ease;
 }
 .app-tab > .markora-icon {
   color: var(--app-text-faint);
@@ -2721,6 +2936,19 @@ button {
 }
 .app-tab[data-active] > .markora-icon {
   color: var(--app-accent);
+}
+/* Soften inactive split panes so the focused pane stands out cleanly. */
+.app-pane[data-split="true"]:not([data-active-pane="true"]) .app-tab[data-active]::before {
+  background: color-mix(in srgb, var(--app-border-strong) 85%, transparent);
+}
+.app-pane[data-split="true"]:not([data-active-pane="true"]) .app-tab[data-active] > .markora-icon {
+  color: var(--app-text-faint);
+}
+.app-pane[data-split="true"]:not([data-active-pane="true"]) .app-tab[data-active] {
+  color: var(--app-text-soft);
+}
+.app-tab[data-dragging="true"] {
+  opacity: 0.4;
 }
 .app-tab:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--app-accent) 65%, transparent);
@@ -2789,20 +3017,30 @@ button {
 .app-tab[data-dirty] .app-tab-close:hover > .markora-icon {
   display: inline-flex;
 }
-.app-tabs-new {
+.app-tabs-actions {
+  align-items: stretch;
+  border-left: 1px solid color-mix(in srgb, var(--app-border) 60%, transparent);
+  display: flex;
+  flex: 0 0 auto;
+}
+.app-tabs-action {
   align-items: center;
   background: transparent;
   border: 0;
   color: var(--app-text-faint);
   display: flex;
-  flex: 0 0 34px;
+  flex: 0 0 32px;
   justify-content: center;
+  transition: background-color 100ms ease, color 100ms ease;
 }
-.app-tabs-new:hover {
+.app-tabs-action:hover {
   background: color-mix(in srgb, var(--app-surface-hover) 65%, transparent);
   color: var(--app-text);
 }
-.app-tabs-new:focus-visible {
+.app-tabs-action[data-active="true"] {
+  color: var(--app-accent);
+}
+.app-tabs-action:focus-visible {
   outline: var(--app-focus-outline);
   outline-offset: -2px;
 }

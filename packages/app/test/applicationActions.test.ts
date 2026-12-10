@@ -4,9 +4,10 @@ import { createApplicationActions, matchApplicationShortcut, type ApplicationAct
 function bindings(undo: ApplicationActionBindings["undo"]): ApplicationActionBindings {
   const disabled = { enabled: () => false, run() {} };
   return {
-    undo, redo: disabled, new: disabled, open: disabled, openFolder: disabled, quickOpen: disabled,
+    undo, redo: disabled, new: disabled, newWindow: disabled, open: disabled, openFolder: disabled, quickOpen: disabled,
     save: disabled, saveAs: disabled, exportHtml: disabled, exportPdf: disabled, math: disabled,
     search: disabled, source: disabled, sidebar: disabled, focus: disabled, typewriter: disabled,
+    splitRight: disabled, splitDown: disabled, toggleZoomPane: disabled, focusNextPane: disabled, focusPreviousPane: disabled,
     link: disabled, table: disabled, horizontalRule: disabled, paragraph: disabled,
     heading1: disabled, heading2: disabled, heading3: disabled, heading4: disabled, heading5: disabled, heading6: disabled,
     blockquote: disabled, codeBlock: disabled, bulletList: disabled, orderedList: disabled, taskList: disabled,
@@ -51,7 +52,8 @@ describe("application command routing", () => {
     expect(matchApplicationShortcut({ ...event, isComposing: true }, true)).toBeNull();
     expect(matchApplicationShortcut({ ...event, altKey: true }, true)).toBeNull();
     expect(matchApplicationShortcut({ ...event, key: "s", shiftKey: true }, true)).toBe("saveAs");
-    expect(matchApplicationShortcut({ ...event, key: "n", shiftKey: true }, true)).toBeNull();
+    expect(matchApplicationShortcut({ ...event, key: "n", shiftKey: true }, true)).toBe("newWindow");
+    expect(matchApplicationShortcut({ ...event, key: "x", altKey: true }, true)).toBeNull();
   });
 
   it("routes view, link and zoom shortcuts across keyboard layouts", () => {
@@ -61,11 +63,17 @@ describe("application command routing", () => {
     expect(matchApplicationShortcut({ ...event, key: "?", code: "Slash" }, true)).toBe("shortcuts");
     expect(matchApplicationShortcut({ ...event, key: "/", code: "Slash", shiftKey: false }, true)).toBe("source");
     expect(matchApplicationShortcut({ ...event, key: "|", code: "Backslash" }, true)).toBe("sidebar");
+    expect(matchApplicationShortcut({ ...event, key: "B", code: "KeyB", shiftKey: true }, true)).toBe("sidebar");
     expect(matchApplicationShortcut({ ...event, key: "k", code: "KeyK", shiftKey: false }, true)).toBe("link");
     expect(matchApplicationShortcut({ ...event, key: "=", code: "Equal", shiftKey: false }, true)).toBe("zoomIn");
     expect(matchApplicationShortcut({ ...event, key: "+", code: "Equal" }, true)).toBe("zoomIn");
+    expect(matchApplicationShortcut({ ...event, key: "+", code: "NumpadAdd", shiftKey: false }, true)).toBe("zoomIn");
     expect(matchApplicationShortcut({ ...event, key: "-", code: "Minus", shiftKey: false }, true)).toBe("zoomOut");
+    expect(matchApplicationShortcut({ ...event, key: "_", code: "Minus", shiftKey: true }, true)).toBe("zoomOut");
+    expect(matchApplicationShortcut({ ...event, key: "-", code: "NumpadSubtract", shiftKey: false }, true)).toBe("zoomOut");
     expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: true }, true)).toBe("zoomReset");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, false)).toBe("zoomReset");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Numpad0", shiftKey: false }, true)).toBe("zoomReset");
     expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, true)).toBe("paragraph");
     expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, true)).toBe("heading2");
     expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, false)).toBeNull();
@@ -92,5 +100,10 @@ describe("tab shortcuts", () => {
     expect(matchApplicationShortcut({ ...base, key: "PageDown", code: "PageDown" }, false)).toBe("nextTab");
     expect(matchApplicationShortcut({ ...base, key: "PageUp", code: "PageUp" }, false)).toBe("previousTab");
     expect(matchApplicationShortcut({ ...base, key: "H", code: "KeyH", shiftKey: true }, false)).toBe("findInFolder");
+    expect(matchApplicationShortcut({ ...base, key: "\\", code: "Backslash" }, false)).toBe("splitRight");
+    expect(matchApplicationShortcut({ ...base, key: "\\", code: "Backslash", altKey: true }, false)).toBe("splitDown");
+    expect(matchApplicationShortcut({ ...base, key: "Enter", code: "Enter", shiftKey: true }, false)).toBe("toggleZoomPane");
+    expect(matchApplicationShortcut({ ...base, key: "ArrowRight", code: "ArrowRight", altKey: true }, false)).toBe("focusNextPane");
+    expect(matchApplicationShortcut({ ...base, key: "ArrowLeft", code: "ArrowLeft", altKey: true }, false)).toBe("focusPreviousPane");
   });
 });

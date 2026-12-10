@@ -76,6 +76,15 @@ export function useSourceMode({ controller, editorRef, sourceEditorRef, viewport
       richScroll.current = 0;
     },
     setRichBaseline(markdown: string) { baseline.current = markdown; },
+    setMode(enabled: boolean, markdown: string) {
+      baseline.current = markdown;
+      savedView.current = undefined;
+      richScroll.current = 0;
+      if (sourceModeRef.current !== enabled) {
+        sourceModeRef.current = enabled;
+        setSourceMode(enabled);
+      }
+    },
     restoreSource(markdown: string, savedMarkdown: string) {
       sourceModeRef.current = true;
       onSourceEntry(markdown);

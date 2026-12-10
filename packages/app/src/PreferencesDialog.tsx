@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import Check from "@lucide/icons/icons/check";
 import CircleAlert from "@lucide/icons/icons/circle-alert";
 import ImagePlus from "@lucide/icons/icons/image-plus";
+import Minus from "@lucide/icons/icons/minus";
+import Plus from "@lucide/icons/icons/plus";
 import Settings from "@lucide/icons/icons/settings";
 import SlidersHorizontal from "@lucide/icons/icons/sliders-horizontal";
 import type { NativeTestUploaderResult } from "./desktop";
@@ -101,6 +103,11 @@ function SegmentedRow<T extends string>({
 
 export function PreferencesDialog({
   preferences,
+  zoom = 1,
+  minZoom = 0.6,
+  maxZoom = 2,
+  onZoomStep,
+  onZoomReset,
   isNative,
   themeId,
   initialTab = "editor",
@@ -110,6 +117,11 @@ export function PreferencesDialog({
   onClose,
 }: Readonly<{
   preferences: AppPreferences;
+  zoom?: number;
+  minZoom?: number;
+  maxZoom?: number;
+  onZoomStep?: (direction: 1 | -1) => void;
+  onZoomReset?: () => void;
   isNative: boolean;
   themeId: string;
   initialTab?: PreferencesTab;
@@ -137,7 +149,7 @@ export function PreferencesDialog({
     if (key === "imageMode" || key === "imageUploaderCommand") setUploaderTest(null);
     onChange({ ...preferences, [key]: value });
   };
-  const hasChanges = (Object.keys(DEFAULT_PREFERENCES) as (keyof AppPreferences)[])
+  const hasChanges = zoom !== 1 || (Object.keys(DEFAULT_PREFERENCES) as (keyof AppPreferences)[])
     .some(key => preferences[key] !== DEFAULT_PREFERENCES[key]);
 
   const handleTestUploader = async () => {
@@ -206,6 +218,43 @@ export function PreferencesDialog({
                 onChange={value => update("font", value)}
                 options={[["theme", "Theme"], ["serif", "Serif"], ["sans", "Sans"], ["mono", "Mono"]]}
               />
+              {onZoomStep && (
+                <div className="app-pref-group">
+                  <span className="app-pref-label">Font size</span>
+                  <div className="app-pref-stepper" role="group" aria-label="Font size">
+                    <button
+                      aria-label="Decrease font size"
+                      className="app-pref-step-button"
+                      disabled={zoom <= minZoom + 0.001}
+                      onClick={() => onZoomStep(-1)}
+                      title="Decrease font size"
+                      type="button"
+                    >
+                      <Icon icon={Minus} size={13} />
+                    </button>
+                    <button
+                      aria-label="Reset font size"
+                      className="app-pref-step-value"
+                      disabled={Math.abs(zoom - 1) < 0.001}
+                      onClick={() => onZoomReset?.()}
+                      title="Click to reset to 100%"
+                      type="button"
+                    >
+                      {Math.round(zoom * 100)}%
+                    </button>
+                    <button
+                      aria-label="Increase font size"
+                      className="app-pref-step-button"
+                      disabled={zoom >= maxZoom - 0.001}
+                      onClick={() => onZoomStep(1)}
+                      title="Increase font size"
+                      type="button"
+                    >
+                      <Icon icon={Plus} size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
               <SegmentedRow<EditorWidthPreference>
                 label="Page width"
                 value={preferences.width}
@@ -379,6 +428,7 @@ export function PreferencesDialog({
         onClick={() => {
           setUploaderTest(null);
           onChange(DEFAULT_PREFERENCES);
+          onZoomReset?.();
         }}
       >
         Reset defaults

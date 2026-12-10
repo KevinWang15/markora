@@ -1,7 +1,14 @@
 import type { ContextMenuClipboard, ContextMenuItem } from "markora-ui";
 import type { AlertKind } from "markora-extension-alerts";
 import type {
+  AcceptTransferRequest,
+  DragItemIdentity,
+  DragStartRequest,
+  DragThemeColors,
+  ExtractTransferRequest,
+  LocalDropEvent,
   MarkoraDesktopBridge,
+  MoveToWindowRequest,
   NativeContextMenuItem,
   NativeEditRole,
   NativeImageInsertMode,
@@ -14,6 +21,14 @@ import type {
   NativeTitleBarOverlay,
   NativeTrashResult,
   NativeWindowState,
+  PaneBarRect,
+  PaneBodyRect,
+  TransferredPayload,
+  TransferredTab,
+  WindowDragGeometry,
+  WindowInitData,
+  WindowSummary,
+  WorkspaceDragVisualState,
 } from "../electron/protocol";
 import { searchFiles, type FolderSearchOptions, type FolderSearchResult, type SearchableFile } from "./folderSearch";
 import { DocumentConflictError } from "./persistence";
@@ -21,6 +36,13 @@ import { parseRecoveryRecord, type RecoveryRecord } from "./documentSession";
 import { buildBrowserWorkspaceTree, type WorkspaceTree } from "./workspace";
 
 export type {
+  AcceptTransferRequest,
+  DragItemIdentity,
+  DragStartRequest,
+  DragThemeColors,
+  ExtractTransferRequest,
+  LocalDropEvent,
+  MoveToWindowRequest,
   NativeContextMenuItem,
   NativeEditRole,
   NativeImageInsertMode,
@@ -30,6 +52,14 @@ export type {
   NativeThemeSource,
   NativeTitleBarOverlay,
   NativeWindowState,
+  PaneBarRect,
+  PaneBodyRect,
+  TransferredPayload,
+  TransferredTab,
+  WindowDragGeometry,
+  WindowInitData,
+  WindowSummary,
+  WorkspaceDragVisualState,
 };
 
 export type OpenedDocument = Readonly<{
@@ -51,6 +81,7 @@ export type OpenedFolder = Readonly<{
 
 export type DesktopMenuActions = Readonly<{
   newDocument: () => void;
+  newWindow: () => void;
   openDocument: () => void;
   openFolder: () => void;
   quickOpen: () => void;
@@ -93,6 +124,11 @@ export type DesktopMenuActions = Readonly<{
   toggleFocusMode: () => void;
   typewriterMode: boolean;
   toggleTypewriterMode: () => void;
+  splitRight: () => void;
+  splitDown: () => void;
+  toggleZoomPane: () => void;
+  focusNextPane: () => void;
+  focusPreviousPane: () => void;
   showPreferences: () => void;
   showShortcuts: () => void;
   zoomIn: () => void;
@@ -193,6 +229,7 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
   if (!actions) return;
   switch (command.kind) {
     case "newDocument": actions.newDocument(); break;
+    case "newWindow": actions.newWindow(); break;
     case "openDocument": actions.openDocument(); break;
     case "openFolder": actions.openFolder(); break;
     case "quickOpen": actions.quickOpen(); break;
@@ -228,6 +265,11 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "toggleSourceMode": actions.toggleSourceMode(); break;
     case "toggleFocusMode": actions.toggleFocusMode(); break;
     case "toggleTypewriterMode": actions.toggleTypewriterMode(); break;
+    case "splitRight": actions.splitRight(); break;
+    case "splitDown": actions.splitDown(); break;
+    case "toggleZoomPane": actions.toggleZoomPane(); break;
+    case "focusNextPane": actions.focusNextPane(); break;
+    case "focusPreviousPane": actions.focusPreviousPane(); break;
     case "showPreferences": actions.showPreferences(); break;
     case "showShortcuts": actions.showShortcuts(); break;
     case "zoomIn": actions.zoomIn(); break;
@@ -550,6 +592,90 @@ export const desktop = {
 
   getStartupPath() {
     return getBridge()?.getStartupPath() ?? null;
+  },
+
+  getWindowInit(): WindowInitData {
+    return getBridge()?.getWindowInit() ?? { kind: "primary", startupPath: null };
+  },
+
+  notifyWindowReady() {
+    getBridge()?.notifyWindowReady();
+  },
+
+  newWindow() {
+    getBridge()?.newWindow();
+  },
+
+  async listOtherWindows(): Promise<readonly WindowSummary[]> {
+    const bridge = getBridge();
+    if (!bridge) return [];
+    return await bridge.listOtherWindows();
+  },
+
+  reportDragGeometry(geometry: WindowDragGeometry) {
+    getBridge()?.reportDragGeometry(geometry);
+  },
+
+  async startTabDrag(request: DragStartRequest) {
+    await getBridge()?.startTabDrag(request);
+  },
+
+  updateTabDragPointer(clientX: number, clientY: number) {
+    getBridge()?.updateTabDragPointer(clientX, clientY);
+  },
+
+  async endTabDrag(cancel: boolean) {
+    await getBridge()?.endTabDrag(cancel);
+  },
+
+  async moveToWindow(request: MoveToWindowRequest): Promise<boolean> {
+    const bridge = getBridge();
+    if (!bridge) return false;
+    return await bridge.moveToWindow(request);
+  },
+
+  onDragState(listener: (state: WorkspaceDragVisualState | null) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onDragState(listener);
+  },
+
+  onRequestGeometry(listener: () => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onRequestGeometry(listener);
+  },
+
+  onCommitLocalDrop(listener: (event: LocalDropEvent) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onCommitLocalDrop(listener);
+  },
+
+  onExtractTransfer(listener: (request: ExtractTransferRequest) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onExtractTransfer(listener);
+  },
+
+  replyExtractTransfer(requestId: string, payload: TransferredPayload | null) {
+    getBridge()?.replyExtractTransfer(requestId, payload);
+  },
+
+  onCompleteTransferSource(listener: (item: DragItemIdentity) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onCompleteTransferSource(listener);
+  },
+
+  onAcceptTransfer(listener: (request: AcceptTransferRequest) => void) {
+    const bridge = getBridge();
+    if (!bridge) return () => undefined;
+    return bridge.onAcceptTransfer(listener);
+  },
+
+  replyAcceptTransfer(transferId: string, ok: boolean) {
+    getBridge()?.replyAcceptTransfer(transferId, ok);
   },
 
   onOpenPath(listener: (path: string) => void) {

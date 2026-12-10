@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { formatFindCount } from "../src/FindBar";
 import { normalizeLinkUrl } from "../src/LinkDialog";
 import { shortcutGroups } from "../src/ShortcutsDialog";
-import { formatReadingTime, readStoredZoom, stepZoom, storeZoom, ZOOM_KEY } from "../src/zoom";
+import { formatReadingTime, readStoredZoom, stepZoom, storeZoom, ZOOM_KEY, ZOOM_LEVELS } from "../src/zoom";
 
 describe("editor zoom", () => {
   it("steps through presets and clamps at both ends", () => {
     expect(stepZoom(1, 1)).toBe(1.1);
     expect(stepZoom(1, -1)).toBe(0.9);
-    expect(stepZoom(1.6, 1)).toBe(1.6);
-    expect(stepZoom(0.8, -1)).toBe(0.8);
+    expect(stepZoom(ZOOM_LEVELS[ZOOM_LEVELS.length - 1], 1)).toBe(ZOOM_LEVELS[ZOOM_LEVELS.length - 1]);
+    expect(stepZoom(ZOOM_LEVELS[0], -1)).toBe(ZOOM_LEVELS[0]);
     expect(stepZoom(1.33, 1)).toBe(1.1);
   });
 
