@@ -47,6 +47,9 @@ async function sceneWritingSlash(fixtures) {
   const file = path.join(fixtures.workspaceDir, "field-notes.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -163,6 +166,9 @@ async function sceneMathDiagrams(fixtures) {
   const file = path.join(fixtures.workspaceDir, "architecture.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -249,6 +255,9 @@ async function sceneTabsPanes(fixtures) {
   const arch = path.join(fixtures.workspaceDir, "architecture.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -322,6 +331,9 @@ async function sceneWorkspaceSearch(fixtures) {
   const readme = path.join(fixtures.workspaceDir, "README.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -382,6 +394,9 @@ async function sceneThemesCustomCss(fixtures) {
   const essay = path.join(fixtures.workspaceDir, "notes/essay.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -436,6 +451,9 @@ async function sceneFocusTypewriter(fixtures) {
   const essay = path.join(fixtures.workspaceDir, "notes/essay.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "sepia",
       "markora-app.workspace-folder": fixtures.workspaceDir,
@@ -603,6 +621,9 @@ async function sceneLongDocExport(fixtures) {
   const handbook = path.join(fixtures.workspaceDir, "handbook-long.md");
   const session = await launchMarkora({
     profileDir,
+    env: {
+      PATH: `${fixtures.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    },
     seedStorage: {
       "markora-app.theme": "light",
       "markora-app.workspace-folder": fixtures.workspaceDir,

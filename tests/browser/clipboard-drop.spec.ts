@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import path from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { chromiumTest,
   dispatchTransfer,
@@ -396,6 +398,8 @@ chromiumTest("@required Chromium CDP trusted file drop uses the host uploader at
   await armNativeFileTransferCapture(labPage, id, "drop");
 
   const cdp = await context.newCDPSession(labPage);
+  const bannerFile = path.resolve(testInfo.config.rootDir, "..", "..", "banner.png");
+  const bannerSize = statSync(bannerFile).size;
   await dispatchExternalDrop(
     cdp,
     await textPoint(labPage, id, "omega"),
@@ -403,7 +407,7 @@ chromiumTest("@required Chromium CDP trusted file drop uses the host uploader at
       { data: "<strong>mixed rich text must not enter</strong>", mimeType: "text/html" },
       { data: "mixed plain text must not enter", mimeType: "text/plain" },
     ],
-    [`${testInfo.config.rootDir}/../../banner.png`],
+    [bannerFile],
   );
   await settleEditor(labPage, id);
 
@@ -411,7 +415,7 @@ chromiumTest("@required Chromium CDP trusted file drop uses the host uploader at
   expect(captured).toMatchObject({
     defaultPrevented: true,
     dropEffect: "copy",
-    files: [{ name: "banner.png", size: 8_550, type: "image/png" }],
+    files: [{ name: "banner.png", size: bannerSize, type: "image/png" }],
     isTrusted: true,
   });
   expect(new Set(captured?.types)).toEqual(new Set(["Files", "text/html", "text/plain"]));

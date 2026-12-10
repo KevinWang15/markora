@@ -319,8 +319,15 @@ main().catch((err) => {
   await writeFile(UPLOADER_SCRIPT_PATH, uploader, "utf8");
   await chmod(UPLOADER_SCRIPT_PATH, 0o755);
 
+  // Stand-in `pandoc` shim for the demo recording PATH so Preferences -> Export & App
+  // renders the detected-Pandoc state cleanly on headless machines without pandoc installed.
+  const pandocShimPath = path.join(BIN_DIR, "pandoc");
+  await writeFile(pandocShimPath, "#!/bin/sh\necho \"pandoc 3.6.4\"\n", "utf8");
+  await chmod(pandocShimPath, 0o755);
+
   return {
     workspaceDir: WORKSPACE_DIR,
+    binDir: BIN_DIR,
     cardPngPath: CARD_PNG_PATH,
     uploaderCommand: `${UPLOADER_SCRIPT_PATH} --file {file}`,
     cdnDir: path.join(DEMO_ROOT, "cdn"),

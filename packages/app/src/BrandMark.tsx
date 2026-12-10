@@ -8,7 +8,8 @@ export function BrandMark({ size = 22 }: Readonly<{ size?: number }>) {
       </linearGradient>
     </defs>
     <rect width="256" height="256" rx="58" fill="url(#app-brand-surface)" />
-    <path d="M56 190V66l72 68 72-68v124h-28v-61l-44 42-44-42v61H56Z" fill="#fff" />
-    <path d="m128 116 18 17-18 39-18-39 18-17Z" fill="#fff" />
+    <path d="M170 66h4v41.7h-4L143 145.2l-2.5 2.5-15-20.9 2.5-2.5L170 66Z" fill="#ffd9c8" />
+    <path d="M56 190V66h30l57 79.2L128 166l-42-58.3V190H56Z" fill="#ffffff" />
+    <path d="M170 66h30v124h-30V66Z" fill="#ffffff" />
   </svg>;
 }
