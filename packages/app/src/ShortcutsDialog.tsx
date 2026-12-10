@@ -15,6 +15,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
       ["Open file…", join(mod, "O")],
       ["Open folder…", join(mod, shift, "O")],
       ["Quick open…", join(mod, "P")],
+      ["Quick actions…", join(mod, shift, "P")],
       ["Save", join(mod, "S")],
       ["Save as…", join(mod, shift, "S")],
       ["Close tab", join(mod, "W")],
@@ -37,6 +38,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
       ["Insert link", join(mod, "K")],
       ["Insert table", join(mod, "T")],
       ["Insert math", join(mod, shift, "M")],
+      ["Insert block menu", "/"],
     ]],
     ["Paragraph", [
       ["Headings 1–6", `${join(mod, "1")}…6`],

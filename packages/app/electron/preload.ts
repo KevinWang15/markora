@@ -242,6 +242,9 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
   createFileInFolder: (directoryPath: string, rawName: string) =>
     ipcRenderer.invoke("markora:createFileInFolder", { directoryPath, rawName }),
 
+  createLinkedDocument: (filePath: string, initialContent: string) =>
+    ipcRenderer.invoke("markora:createLinkedDocument", { filePath, initialContent }),
+
   createFolder: (directoryPath: string, rawName: string) =>
     ipcRenderer.invoke("markora:createFolder", { directoryPath, rawName }),
 

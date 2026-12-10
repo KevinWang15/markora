@@ -249,6 +249,7 @@ export function buildApplicationMenuTemplate(
       item("view.zoomOut", "Zoom Out", { kind: "zoomOut" }, { accelerator: "CmdOrCtrl+-" }),
       item("view.zoomReset", "Actual Size", { kind: "zoomReset" }, { accelerator: "CmdOrCtrl+Shift+0" }),
       { type: "separator" },
+      item("view.commandPalette", "Quick Actions…", { kind: "commandPalette" }, { accelerator: "CmdOrCtrl+Shift+P" }),
       item("view.shortcuts", "Keyboard Shortcuts", { kind: "showShortcuts" }, { accelerator: "CmdOrCtrl+Shift+/" }),
     ],
   });

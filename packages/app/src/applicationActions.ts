@@ -6,6 +6,7 @@ export type ApplicationActionId =
   | "open"
   | "openFolder"
   | "quickOpen"
+  | "commandPalette"
   | "save"
   | "saveAs"
   | "undo"
@@ -139,6 +140,7 @@ export function matchApplicationShortcut(
   }
   if (event.shiftKey) {
     if (key === "n") return "newWindow";
+    if (key === "p") return "commandPalette";
     if (event.key === "Enter") return "toggleZoomPane";
     if (key === "s") return "saveAs";
     if (key === "o") return "openFolder";

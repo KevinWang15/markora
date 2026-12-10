@@ -18,6 +18,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -31,6 +32,7 @@ import { EditorTabs, type EditorTabView } from "./EditorTabs";
 import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
 import type { LinkRequest } from "./LinkDialog";
+import { SlashCommandMenu } from "./SlashCommandMenu";
 import type { SourceEdit } from "./SourceDialog";
 import type { SourceEditorHandle } from "./SourceEditor";
 import { desktop, type PandocExportFormat, type TransferredTab, type WorkspaceDragVisualState } from "./desktop";
@@ -38,11 +40,13 @@ import { countDocumentWords, documentNameFromPath, type DocumentOutlineItem } fr
 import { createDocumentBridge } from "./documentBridge";
 import { createDetachedSnapshot, type DocumentSnapshot } from "./documentSession";
 import { renderHtmlBlockPreview } from "./htmlPreview";
+import { findHeadingByFragment } from "./markdownLinks";
 import type { PaneBounds } from "./paneLayout";
 import { DocumentConflictError } from "./persistence";
 import { DEFAULT_AUTO_PAIRS, type AppPreferences } from "./preferences";
 import type { SearchOptions } from "./search";
 import { createSearchExtension } from "./searchExtension";
+import { detectSlashQuery, filterSlashCommands, type SlashCommandItem } from "./slashCommands";
 import { useDocumentAnalysis } from "./useDocumentAnalysis";
 import { useDocumentExport } from "./useDocumentExport";
 import { useDocumentSearch } from "./useDocumentSearch";
@@ -114,6 +118,7 @@ export interface EditorPaneHandle {
   insertLink(): void;
   applyLink(url: string, text: string, needsText: boolean): void;
   insertImage(): Promise<void>;
+  insertDiagram(kind: "mermaid" | "plantuml"): void;
   insertFrontmatter(): void;
   insertAlert(kind: AlertKind): void;
   copyAsMarkdown(): Promise<void>;
@@ -129,6 +134,7 @@ export interface EditorPaneHandle {
   createTable(): void;
   insertHorizontalRule(): void;
   scrollToHeading(item: DocumentOutlineItem, index: number): void;
+  scrollToHeadingFragment(fragment: string): boolean;
   didSaveSourceDialog(): void;
   getUiSnapshot(): ActivePaneSnapshot;
 }
@@ -167,6 +173,7 @@ export interface EditorPaneProps {
   onRememberPath: (path: string) => void;
   onSourceEdit: (edit: SourceEdit) => void;
   onLinkRequest: (paneId: string, request: LinkRequest) => void;
+  onOpenLink: (paneId: string, storedUrl: string, resolvedUrl: string) => void;
   onTableSaveWarning: (paneId: string, warning: { saveAs: boolean; message: string }) => void;
   onNativeDialogChange: (open: boolean) => void;
   onError: (message: string | null, action?: Readonly<{ label: string; run: () => void }>) => void;
@@ -211,6 +218,7 @@ export const EditorPane = memo(function EditorPane({
   onRememberPath,
   onSourceEdit,
   onLinkRequest,
+  onOpenLink,
   onTableSaveWarning,
   onNativeDialogChange,
   onError,
@@ -307,6 +315,29 @@ export const EditorPane = memo(function EditorPane({
   const [sourceEditorVersion, setSourceEditorVersion] = useState(0);
   const [documentRevision, setDocumentRevision] = useState(0);
   const [externalChange, setExternalChange] = useState<"modified" | "deleted" | null>(null);
+  const [slashMenu, setSlashMenu] = useState<Readonly<{
+    query: string;
+    from: number;
+    to: number;
+    position: Readonly<{ left: number; top: number; placeAbove: boolean }>;
+  }> | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const slashMenuRef = useRef(slashMenu);
+  slashMenuRef.current = slashMenu;
+  const slashIndexRef = useRef(slashIndex);
+  slashIndexRef.current = slashIndex;
+  const dismissedSlashPosRef = useRef<number | null>(null);
+  const onOpenLinkRef = useRef(onOpenLink);
+  onOpenLinkRef.current = onOpenLink;
+  const hasOpenDialogRef = useRef(hasOpenDialog);
+  hasOpenDialogRef.current = hasOpenDialog;
+  const slashItems = useMemo(
+    () => (slashMenu ? filterSlashCommands(slashMenu.query) : []),
+    [slashMenu],
+  );
+  const slashItemsRef = useRef(slashItems);
+  slashItemsRef.current = slashItems;
+  const runSlashCommandRef = useRef<(item: SlashCommandItem) => void>(() => {});
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
 
   const [documentBridge] = useState(() =>
@@ -543,9 +574,9 @@ export const EditorPane = memo(function EditorPane({
       ],
       resources: {
         images: { allowedProtocols: ["http:", "https:", "data:", "file:", "markora-file:"] },
-        links: { allowedProtocols: ["http:", "https:", "mailto:", "tel:", "file:"] },
+        links: { allowedProtocols: ["http:", "https:", "mailto:", "tel:", "file:", "markora-file:"] },
         resolveUrl: ({ url }) => desktop.resolveResource(resourcePathRef.current, url),
-        openUrl: ({ url }) => desktop.openExternal(url),
+        openUrl: ({ storedUrl, url }) => onOpenLinkRef.current(paneId, storedUrl, url),
         assets: {
           allowedMimeTypes: ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"],
           upload: async ({ file, reportProgress, signal }) => {
@@ -671,7 +702,99 @@ export const EditorPane = memo(function EditorPane({
         setEditorVersion((version) => version + 1);
       }
     });
+    const syncSlashMenu = () => {
+      if (
+        !preferencesRef.current.slashCommands
+        || sourceModeRef.current
+        || hasOpenDialogRef.current
+        || editor.view.composing
+        || !editor.view.hasFocus()
+      ) {
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      const { selection } = editor.view.state;
+      if (!selection.empty) {
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      const { $from } = selection;
+      if (
+        $from.parent.type.name !== "paragraph"
+        || $from.parentOffset !== $from.parent.content.size
+      ) {
+        dismissedSlashPosRef.current = null;
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\ufffc", "\ufffc");
+      const matched = detectSlashQuery(textBefore);
+      if (!matched) {
+        dismissedSlashPosRef.current = null;
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      const from = selection.from - matched.triggerLength;
+      if (dismissedSlashPosRef.current === from) {
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      const matches = filterSlashCommands(matched.query);
+      if (!matches.length) {
+        if (slashMenuRef.current) setSlashMenu(null);
+        return;
+      }
+      try {
+        const coords = editor.view.coordsAtPos(selection.from);
+        const menuWidth = 264;
+        const estimatedHeight = 290;
+        const left = Math.max(12, Math.min(window.innerWidth - menuWidth - 12, Math.round(coords.left)));
+        const placeAbove = coords.bottom + estimatedHeight > window.innerHeight - 16 && coords.top > estimatedHeight;
+        const top = Math.round(placeAbove ? coords.top - 6 : coords.bottom + 6);
+        const prev = slashMenuRef.current;
+        if (!prev || prev.query !== matched.query || prev.from !== from || prev.to !== selection.from) {
+          setSlashIndex(0);
+        }
+        setSlashMenu({ query: matched.query, from, to: selection.from, position: { left, top, placeAbove } });
+      } catch {
+        if (slashMenuRef.current) setSlashMenu(null);
+      }
+    };
+
+    const handleSlashKeyDown = (event: KeyboardEvent) => {
+      const active = slashMenuRef.current;
+      const items = slashItemsRef.current;
+      if (!active || !items.length || event.isComposing) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        event.stopPropagation();
+        setSlashIndex((i) => (i + 1) % items.length);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        setSlashIndex((i) => (i - 1 + items.length) % items.length);
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        const chosen = items[Math.min(slashIndexRef.current, items.length - 1)];
+        if (chosen) runSlashCommandRef.current(chosen);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        dismissedSlashPosRef.current = active.from;
+        setSlashMenu(null);
+      }
+    };
+
+    const handleEditorBlur = () => {
+      if (slashMenuRef.current) setSlashMenu(null);
+    };
+
+    editor.view.dom.addEventListener("keydown", handleSlashKeyDown, true);
+    editor.view.dom.addEventListener("blur", handleEditorBlur);
+
     const unsubscribe = editor.subscribe("state", () => {
+      syncSlashMenu();
       const nextSignature = readUiSignature();
       if (nextSignature !== lastUiSignatureRef.current) {
         lastUiSignatureRef.current = nextSignature;
@@ -682,10 +805,13 @@ export const EditorPane = memo(function EditorPane({
     return () => {
       unsubscribe();
       untrackHistory();
+      editor.view.dom.removeEventListener("keydown", handleSlashKeyDown, true);
+      editor.view.dom.removeEventListener("blur", handleEditorBlur);
       editor.view.dom.removeEventListener("focusin", breakInputHistory);
       editor.view.dom.removeEventListener("focusout", breakInputHistory);
       untrackAssets();
       untrackErrors();
+      setSlashMenu(null);
       editor.destroy();
       editorRef.current = null;
     };
@@ -1214,6 +1340,16 @@ export const EditorPane = memo(function EditorPane({
         onShowError(cause, "The image could not be inserted.");
       }
     },
+    insertDiagram: (kind) => {
+      const current = editorRef.current;
+      if (!current || sourceModeRef.current) return;
+      controller.history.breakGroup();
+      const source =
+        kind === "mermaid"
+          ? "flowchart LR\n  Start --> Finish"
+          : "@startuml\nAlice -> Bob: Hello\n@enduml";
+      current.extensions.get(diagramsExtension).commands.insert({ info: kind, source });
+    },
     insertFrontmatter: () => {
       const current = editorRef.current;
       if (!current || sourceModeRef.current) return;
@@ -1292,6 +1428,23 @@ export const EditorPane = memo(function EditorPane({
         });
       }
     },
+    scrollToHeadingFragment: (fragment) => {
+      const current = editorRef.current;
+      const headings =
+        !sourceModeRef.current && current
+          ? current.extensions.get(tocExtension).state.getSnapshot().headings.map((h, idx) => ({
+              id: `heading-${idx}`,
+              level: h.level,
+              text: h.label,
+              offset: 0,
+              position: h.position,
+            }))
+          : analysis.outline;
+      const found = findHeadingByFragment(headings, fragment);
+      if (!found) return false;
+      handleRef.current.scrollToHeading(found.item, found.index);
+      return true;
+    },
     didSaveSourceDialog: () => {
       editorRef.current?.flushChange();
       controller.history.breakGroup();
@@ -1319,6 +1472,48 @@ export const EditorPane = memo(function EditorPane({
           width: `${bounds.width}px`,
           height: `${bounds.height}px`,
         };
+
+  runSlashCommandRef.current = (item) => {
+    const current = editorRef.current;
+    const active = slashMenuRef.current;
+    if (!current || !active || sourceModeRef.current) {
+      setSlashMenu(null);
+      return;
+    }
+    const { state } = current.view;
+    if (active.from >= 0 && active.to <= state.doc.content.size && active.from <= active.to) {
+      current.view.dispatch(state.tr.delete(active.from, active.to));
+    }
+    dismissedSlashPosRef.current = null;
+    setSlashMenu(null);
+    switch (item.id) {
+      case "heading1": handleRef.current.setHeading(1); break;
+      case "heading2": handleRef.current.setHeading(2); break;
+      case "heading3": handleRef.current.setHeading(3); break;
+      case "taskList": handleRef.current.toggleTaskList(); break;
+      case "bulletList": handleRef.current.toggleBulletList(); break;
+      case "orderedList": handleRef.current.toggleOrderedList(); break;
+      case "blockquote": handleRef.current.toggleBlockquote(); break;
+      case "alertNote": handleRef.current.insertAlert("note"); break;
+      case "alertTip": handleRef.current.insertAlert("tip"); break;
+      case "alertWarning": handleRef.current.insertAlert("warning"); break;
+      case "table": handleRef.current.createTable(); break;
+      case "image": void handleRef.current.insertImage(); break;
+      case "codeBlock": handleRef.current.setCodeBlock(); break;
+      case "math": onRunMathAction(); break;
+      case "mermaid": handleRef.current.insertDiagram("mermaid"); break;
+      case "plantuml": handleRef.current.insertDiagram("plantuml"); break;
+      case "horizontalRule": handleRef.current.insertHorizontalRule(); break;
+      case "frontmatter": handleRef.current.insertFrontmatter(); break;
+    }
+    current.focus();
+  };
+
+  useEffect(() => {
+    if (sourceMode || hasOpenDialog || !preferences.slashCommands) {
+      setSlashMenu(null);
+    }
+  }, [sourceMode, hasOpenDialog, preferences.slashCommands]);
 
   return (
     <section
@@ -1428,6 +1623,15 @@ export const EditorPane = memo(function EditorPane({
             </div>
           )}
         </div>
+        {slashMenu && slashItems.length > 0 && (
+          <SlashCommandMenu
+            items={slashItems}
+            activeIndex={Math.min(slashIndex, slashItems.length - 1)}
+            position={slashMenu.position}
+            onHover={setSlashIndex}
+            onSelect={(item) => runSlashCommandRef.current(item)}
+          />
+        )}
       </div>
     </section>
   );

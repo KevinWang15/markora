@@ -1535,6 +1535,24 @@ function registerIpcHandlers() {
     return destination;
   });
 
+  ipcMain.handle(
+    "markora:createLinkedDocument",
+    async (_event, payload: { filePath: string; initialContent: string }) => {
+      const target = path.resolve(payload.filePath);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      const handle = await fs.open(target, "wx");
+      try {
+        await handle.writeFile(payload.initialContent, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      diskBaselines.set(target, payload.initialContent);
+      app.addRecentDocument(target);
+      return target;
+    },
+  );
+
   ipcMain.handle("markora:createFolder", async (_event, payload: { directoryPath: string; rawName: string }) => {
     const name = validateEntryName(payload.rawName);
     if (!name) throw new Error("Enter a folder name without slashes or reserved characters.");

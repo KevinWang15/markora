@@ -435,6 +435,12 @@ export function PreferencesDialog({
                 onChange={value => update("autoPairs", value)}
               />
               <ToggleRow
+                label="Slash commands (/)"
+                description="Type / at the start of a line to insert headings, checklists, callouts, tables, and diagrams."
+                checked={preferences.slashCommands}
+                onChange={value => update("slashCommands", value)}
+              />
+              <ToggleRow
                 label="Spell check"
                 description="Highlight misspelled words while editing rich Markdown."
                 checked={preferences.spellcheck}
@@ -465,6 +471,14 @@ export function PreferencesDialog({
                   : "Available in the desktop app once a document is saved on disk."}
                 checked={preferences.autoSave}
                 onChange={value => update("autoSave", value)}
+              />
+              <ToggleRow
+                label="Reopen last workspace on launch"
+                description={isNative
+                  ? "Automatically restore your open folder, tabs, and split panes next time you open Markora."
+                  : "Available in the desktop app."}
+                checked={preferences.restoreSession}
+                onChange={value => update("restoreSession", value)}
               />
             </div>
           </section>

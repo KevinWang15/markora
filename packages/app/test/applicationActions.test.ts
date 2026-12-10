@@ -4,7 +4,7 @@ import { createApplicationActions, matchApplicationShortcut, type ApplicationAct
 function bindings(undo: ApplicationActionBindings["undo"]): ApplicationActionBindings {
   const disabled = { enabled: () => false, run() {} };
   return {
-    undo, redo: disabled, new: disabled, newWindow: disabled, open: disabled, openFolder: disabled, quickOpen: disabled,
+    undo, redo: disabled, new: disabled, newWindow: disabled, open: disabled, openFolder: disabled, quickOpen: disabled, commandPalette: disabled,
     save: disabled, saveAs: disabled, exportHtml: disabled, exportPdf: disabled, math: disabled,
     search: disabled, source: disabled, sidebar: disabled, focus: disabled, typewriter: disabled,
     splitRight: disabled, splitDown: disabled, toggleZoomPane: disabled, focusNextPane: disabled, focusPreviousPane: disabled,

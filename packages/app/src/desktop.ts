@@ -101,6 +101,7 @@ export type DesktopMenuActions = Readonly<{
   openDocument: () => void;
   openFolder: () => void;
   quickOpen: () => void;
+  commandPalette?: () => void;
   saveDocument: () => void;
   saveDocumentAs: () => void;
   closeTab: () => void;
@@ -255,6 +256,7 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "openDocument": actions.openDocument(); break;
     case "openFolder": actions.openFolder(); break;
     case "quickOpen": actions.quickOpen(); break;
+    case "commandPalette": actions.commandPalette?.(); break;
     case "saveDocument": actions.saveDocument(); break;
     case "saveDocumentAs": actions.saveDocumentAs(); break;
     case "closeTab": actions.closeTab(); break;
@@ -487,6 +489,12 @@ export const desktop = {
     const bridge = getBridge();
     if (!bridge) throw new Error("Creating files on disk requires the desktop app.");
     return await bridge.createFileInFolder(directoryPath, rawName);
+  },
+
+  async createLinkedDocument(filePath: string, initialContent: string): Promise<string> {
+    const bridge = getBridge();
+    if (!bridge) throw new Error("Creating linked documents requires the desktop app.");
+    return await bridge.createLinkedDocument(filePath, initialContent);
   },
 
   async createFolder(directoryPath: string, rawName: string): Promise<string> {

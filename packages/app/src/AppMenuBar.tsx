@@ -179,6 +179,9 @@ function buildMenus(
         { type: "action", id: "view.zoomOut", label: "Zoom Out", shortcut: "Ctrl+-", run: actions.zoomOut },
         { type: "action", id: "view.zoomReset", label: "Actual Size", shortcut: "Ctrl+Shift+0", run: actions.zoomReset },
         { type: "separator" },
+        ...(actions.commandPalette
+          ? [{ type: "action" as const, id: "view.commandPalette", label: "Quick Actions…", shortcut: "Ctrl+Shift+P", run: actions.commandPalette }]
+          : []),
         { type: "action", id: "view.shortcuts", label: "Keyboard Shortcuts", shortcut: "Ctrl+Shift+/", run: actions.showShortcuts },
       ],
     },

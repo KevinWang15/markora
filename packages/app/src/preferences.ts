@@ -12,10 +12,12 @@ export type AppPreferences = Readonly<{
   width: EditorWidthPreference;
   lineHeight: EditorLineHeightPreference;
   autoPairs: boolean;
+  slashCommands: boolean;
   spellcheck: boolean;
   typewriterMode: boolean;
   focusDim: boolean;
   autoSave: boolean;
+  restoreSession: boolean;
   imageMode: ImageInsertMode;
   imageUploaderCommand: string;
   pandocPath: string;
@@ -28,10 +30,12 @@ export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
   width: "balanced",
   lineHeight: "comfortable",
   autoPairs: true,
+  slashCommands: true,
   spellcheck: true,
   typewriterMode: false,
   focusDim: true,
   autoSave: false,
+  restoreSession: true,
   imageMode: "path",
   imageUploaderCommand: "",
   pandocPath: "",
@@ -69,10 +73,12 @@ export function readStoredPreferences(storage: Pick<Storage, "getItem"> = localS
       lineHeight: VALID_LINE_HEIGHTS.has(parsed.lineHeight as EditorLineHeightPreference)
         ? (parsed.lineHeight as EditorLineHeightPreference) : DEFAULT_PREFERENCES.lineHeight,
       autoPairs: typeof parsed.autoPairs === "boolean" ? parsed.autoPairs : DEFAULT_PREFERENCES.autoPairs,
+      slashCommands: typeof parsed.slashCommands === "boolean" ? parsed.slashCommands : DEFAULT_PREFERENCES.slashCommands,
       spellcheck: typeof parsed.spellcheck === "boolean" ? parsed.spellcheck : DEFAULT_PREFERENCES.spellcheck,
       typewriterMode: typeof parsed.typewriterMode === "boolean" ? parsed.typewriterMode : DEFAULT_PREFERENCES.typewriterMode,
       focusDim: typeof parsed.focusDim === "boolean" ? parsed.focusDim : DEFAULT_PREFERENCES.focusDim,
       autoSave: typeof parsed.autoSave === "boolean" ? parsed.autoSave : DEFAULT_PREFERENCES.autoSave,
+      restoreSession: typeof parsed.restoreSession === "boolean" ? parsed.restoreSession : DEFAULT_PREFERENCES.restoreSession,
       imageMode: VALID_IMAGE_MODES.has(parsed.imageMode as ImageInsertMode)
         ? (parsed.imageMode as ImageInsertMode) : DEFAULT_PREFERENCES.imageMode,
       imageUploaderCommand: typeof parsed.imageUploaderCommand === "string"

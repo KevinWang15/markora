@@ -66,13 +66,15 @@ import type { EditorTabView } from "./EditorTabs";
 import { FolderSearchPanel, type FolderSearchScope } from "./FolderSearchPanel";
 import { Icon } from "./Icon";
 import { LinkDialog, type LinkRequest } from "./LinkDialog";
+import { OutlinePanel } from "./OutlinePanel";
 import { PaneDivider } from "./PaneDivider";
 import { PreferencesDialog, type PreferencesTab } from "./PreferencesDialog";
-import { QuickOpenDialog } from "./QuickOpenDialog";
+import { QuickOpenDialog, type QuickOpenMode } from "./QuickOpenDialog";
 import { RecoveryJournal } from "./RecoveryJournal";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { SourceDialog, type SourceEdit } from "./SourceDialog";
 import { WorkspaceTreeView } from "./WorkspaceTreeView";
+import type { PaletteCommand } from "./commandPalette";
 import {
   desktop,
   type DesktopMenuActions,
@@ -95,6 +97,14 @@ import {
 } from "./document";
 import { type DocumentSnapshot, type RecoveryRecord } from "./documentSession";
 import type { FolderSearchFile, FolderSearchLine, FolderSearchOptions } from "./folderSearch";
+import { classifyMarkdownLink, starterMarkdownForFile } from "./markdownLinks";
+import {
+  captureWorkspaceSession,
+  listSessionPaths,
+  readStoredWorkspaceSession,
+  rebuildPaneStateFromSession,
+  storeWorkspaceSession,
+} from "./workspaceSession";
 import {
   activatePane,
   activateTabInState,
@@ -427,6 +437,11 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     setShortcutsFocusToken((token) => token + 1);
   }, []);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [quickOpenMode, setQuickOpenMode] = useState<QuickOpenMode>("files");
+  const openQuickOpen = useCallback((mode: QuickOpenMode = "files") => {
+    setQuickOpenMode(mode);
+    setQuickOpenOpen(true);
+  }, []);
   const [linkRequest, setLinkRequest] = useState<Readonly<{ paneId: string; request: LinkRequest }> | null>(null);
   const [zoom, setZoom] = useState(readStoredZoom);
   const [preferences, setPreferences] = useState<AppPreferences>(readStoredPreferences);
@@ -1884,7 +1899,36 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
         } else {
           recoveryReadyRef.current = true;
           const startupPath = windowInit.startupPath ?? desktop.getStartupPath();
-          if (startupPath) void openPath(startupPath);
+          void (async () => {
+            if (desktop.isNative && preferences.restoreSession) {
+              const stored = readStoredWorkspaceSession();
+              if (stored) {
+                const loaded = new Map<string, string>();
+                await Promise.all(
+                  listSessionPaths(stored).map(async (filePath) => {
+                    try {
+                      loaded.set(filePath, await desktop.readDocument(filePath));
+                    } catch {
+                      // Skip files that were deleted or moved since last session.
+                    }
+                  }),
+                );
+                if (cancelled) return;
+                const rebuilt = rebuildPaneStateFromSession(stored, loaded, () => `tab-${++tabSequenceRef.current}`);
+                if (rebuilt) {
+                  parkedTabsRef.current.clear();
+                  for (const [tabId, file] of rebuilt.tabFiles) {
+                    parkedTabsRef.current.set(tabId, createParkedTab(file.path, file.content));
+                  }
+                  setPaneState(rebuilt.state);
+                  setDocMetaVersion((version) => version + 1);
+                }
+              }
+            }
+            if (!cancelled && startupPath) {
+              await openPath(startupPath);
+            }
+          })();
         }
       },
       (cause) => {
@@ -1901,12 +1945,23 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   }, [openPath, setNativeDialog, showError, windowInit]);
 
   useEffect(() => {
-    if (!desktop.isNative) return;
+    if (!desktop.isNative || !preferences.restoreSession) return;
     try {
       const savedFolder = localStorage.getItem(WORKSPACE_FOLDER_KEY);
       if (savedFolder) void openFolderPath(savedFolder, false);
     } catch { /* ignore */ }
   }, [openFolderPath]);
+
+  // Persist open disk-backed tabs and split layout so the workspace reopens seamlessly.
+  useEffect(() => {
+    if (!desktop.isNative || windowInit.kind !== "primary" || !startupReady) return;
+    if (!preferences.restoreSession) {
+      storeWorkspaceSession(null);
+      return;
+    }
+    const session = captureWorkspaceSession(paneState, (tabId) => getTabDocument(tabId)?.path ?? null);
+    storeWorkspaceSession(session);
+  }, [paneState, docMetaVersion, startupReady, preferences.restoreSession, windowInit.kind]);
 
   const activeDocSnapshot: DocumentSnapshot = activePaneSnapshot?.document ?? {
     id: 0,
@@ -2241,7 +2296,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     newWindow: { enabled: canInteract, run: () => { desktop.newWindow(); } },
     open: { enabled: canInteract, run: openDocument },
     openFolder: { enabled: canInteract, run: openFolder },
-    quickOpen: { enabled: canInteract, run: () => setQuickOpenOpen(true) },
+    quickOpen: { enabled: canInteract, run: () => openQuickOpen("files") },
+    commandPalette: { enabled: canInteract, run: () => openQuickOpen("commands") },
     save: { enabled: () => canInteract() && !getActiveHandle()?.isSaving(), run: async () => { await getActiveHandle()?.saveDocument(false); } },
     saveAs: { enabled: () => canInteract() && !getActiveHandle()?.isSaving(), run: async () => { await getActiveHandle()?.saveDocument(true); } },
     undo: { enabled: () => canEditHistory() && Boolean(getActiveHandle()?.getController().history.canUndo), run: () => getActiveHandle()?.navigateHistory("undo") },
@@ -2338,6 +2394,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       openDocument: () => { actions.run("open"); },
       openFolder: () => { actions.run("openFolder"); },
       quickOpen: () => { actions.run("quickOpen"); },
+      commandPalette: () => { actions.run("commandPalette"); },
       saveDocument: () => { actions.run("save"); },
       saveDocumentAs: () => { actions.run("saveAs"); },
       closeTab: () => { actions.run("closeTab"); },
@@ -2517,6 +2574,151 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const handleLinkRequest = useCallback((paneId: string, request: LinkRequest) => {
     setLinkRequest({ paneId, request });
   }, []);
+
+  const handleOpenLink = useCallback(
+    async (paneId: string, storedUrl: string, resolvedUrl: string) => {
+      const sourcePath = paneHandlesRef.current.get(paneId)?.getDocumentSnapshot().path ?? null;
+      const classified = classifyMarkdownLink(storedUrl, resolvedUrl, sourcePath, workspaceTree?.rootPath ?? null);
+
+      if (classified.kind === "heading") {
+        const jumped = paneHandlesRef.current.get(paneId)?.scrollToHeadingFragment(classified.fragment);
+        if (!jumped) flashNotice(`Heading “#${classified.fragment}” not found`);
+        return;
+      }
+
+      if (classified.kind === "localMarkdown" && desktop.isNative) {
+        const existing = findTabLocationByPath(classified.filePath);
+        if (existing) {
+          activateTab(existing.paneId, existing.tabId, true);
+          if (classified.fragment) {
+            window.requestAnimationFrame(() => {
+              paneHandlesRef.current.get(existing.paneId)?.scrollToHeadingFragment(classified.fragment!);
+            });
+          }
+          return;
+        }
+
+        try {
+          const content = await desktop.readDocument(classified.filePath);
+          openInTab(classified.filePath, content, paneId);
+          if (classified.fragment) {
+            window.requestAnimationFrame(() => {
+              window.requestAnimationFrame(() => {
+                paneHandlesRef.current.get(paneStateRef.current.activePaneId)?.scrollToHeadingFragment(classified.fragment!);
+              });
+            });
+          }
+          return;
+        } catch (cause) {
+          const code = (cause as NodeJS.ErrnoException | null)?.code;
+          const msg = cause instanceof Error ? cause.message : String(cause);
+          const missing = code === "ENOENT" || /ENOENT|no such file/iu.test(msg);
+          if (!missing) {
+            showError(cause, `Could not open ${classified.displayName}.`);
+            return;
+          }
+          const choice = await runNativeChoice({
+            type: "question",
+            title: "Create linked document?",
+            message: `“${classified.displayName}” doesn’t exist yet.`,
+            detail: `Create a new Markdown document at:\n${classified.filePath}`,
+            buttons: ["Create & Open", "Cancel"],
+            defaultId: 0,
+            cancelId: 1,
+          });
+          if (choice !== 0) return;
+          try {
+            const initial = starterMarkdownForFile(classified.filePath);
+            const createdPath = await desktop.createLinkedDocument(classified.filePath, initial);
+            openInTab(createdPath, initial, paneId);
+            await refreshWorkspaceFolder();
+            flashNotice(`Created ${classified.displayName}`);
+          } catch (createErr) {
+            showError(createErr, `Could not create ${classified.displayName}.`);
+          }
+          return;
+        }
+      }
+
+      desktop.openExternal(classified.kind === "external" ? classified.url : resolvedUrl);
+    },
+    [activateTab, flashNotice, openInTab, refreshWorkspaceFolder, showError, workspaceTree?.rootPath],
+  );
+
+  const paletteCommands = useMemo<readonly PaletteCommand[]>(() => {
+    const mod = desktop.isMac ? "⌘" : "Ctrl+";
+    const shift = desktop.isMac ? "⇧" : "Shift+";
+    const list: PaletteCommand[] = [
+      // Document
+      { id: "doc.new", category: "Document", title: "New document", shortcut: `${mod}N`, run: () => { actions.run("new"); } },
+      { id: "doc.newWindow", category: "Document", title: "New window", shortcut: `${mod}${shift}N`, enabled: desktop.isNative, run: () => { actions.run("newWindow"); } },
+      { id: "doc.open", category: "Document", title: "Open file…", shortcut: `${mod}O`, run: () => { actions.run("open"); } },
+      { id: "doc.openFolder", category: "Document", title: "Open folder…", shortcut: `${mod}${shift}O`, run: () => { actions.run("openFolder"); } },
+      { id: "doc.save", category: "Document", title: "Save document", shortcut: `${mod}S`, run: () => { actions.run("save"); } },
+      { id: "doc.saveAs", category: "Document", title: "Save as…", shortcut: `${mod}${shift}S`, run: () => { actions.run("saveAs"); } },
+      { id: "doc.closeTab", category: "Document", title: "Close current tab", shortcut: `${mod}W`, run: () => { actions.run("closeTab"); } },
+      { id: "doc.find", category: "Document", title: "Find and replace in document", shortcut: `${mod}F`, run: () => { actions.run("search"); } },
+      { id: "doc.findFolder", category: "Document", title: "Search across folder", shortcut: `${mod}${shift}H`, run: () => { actions.run("findInFolder"); } },
+      // Export
+      { id: "export.pdf", category: "Export", title: "Export as PDF…", enabled: canExport, run: () => { actions.run("exportPdf"); } },
+      { id: "export.html", category: "Export", title: "Export as HTML…", enabled: canExport, run: () => { actions.run("exportHtml"); } },
+      { id: "export.docx", category: "Export", title: "Export as Word (.docx)…", keywords: "pandoc microsoft doc", enabled: desktop.isNative && canExport, run: () => { getActiveHandle()?.exportPandoc("docx"); } },
+      { id: "export.epub", category: "Export", title: "Export as EPUB eBook (.epub)…", keywords: "pandoc book", enabled: desktop.isNative && canExport, run: () => { getActiveHandle()?.exportPandoc("epub"); } },
+      { id: "export.latex", category: "Export", title: "Export as LaTeX (.tex)…", keywords: "pandoc tex", enabled: desktop.isNative && canExport, run: () => { getActiveHandle()?.exportPandoc("latex"); } },
+      // View
+      { id: "view.sidebar", category: "View", title: sidebarOpen ? "Hide sidebar" : "Show sidebar", shortcut: `${mod}${shift}\\`, run: () => { actions.run("sidebar"); } },
+      { id: "view.source", category: "View", title: sourceMode ? "Switch to rich writing view" : "Switch to Markdown source mode", shortcut: `${mod}/`, run: () => { actions.run("source"); } },
+      { id: "view.focus", category: "View", title: focusMode ? "Exit Focus mode" : "Enter Focus mode", shortcut: `${mod}${shift}F`, run: () => { actions.run("focus"); } },
+      { id: "view.typewriter", category: "View", title: preferences.typewriterMode ? "Turn off Typewriter mode" : "Turn on Typewriter mode", run: () => { actions.run("typewriter"); } },
+      { id: "view.splitRight", category: "View", title: "Split pane side by side", keywords: "columns right", shortcut: `${mod}\\`, run: () => { actions.run("splitRight"); } },
+      { id: "view.splitDown", category: "View", title: "Split pane top and bottom", keywords: "rows down", shortcut: `${mod}${desktop.isMac ? "⌥" : "Alt+"}\\`, run: () => { actions.run("splitDown"); } },
+      { id: "view.zoomPane", category: "View", title: "Maximize or restore active pane", enabled: isSplitLayout(paneState.root), run: () => { actions.run("toggleZoomPane"); } },
+      { id: "view.zoomIn", category: "View", title: "Increase font size", keywords: "zoom bigger larger", shortcut: `${mod}=`, run: () => { actions.run("zoomIn"); } },
+      { id: "view.zoomOut", category: "View", title: "Decrease font size", keywords: "zoom smaller", shortcut: `${mod}-`, run: () => { actions.run("zoomOut"); } },
+      { id: "view.zoomReset", category: "View", title: "Reset font size to 100%", keywords: "actual size zoom", shortcut: `${mod}${shift}0`, run: () => { actions.run("zoomReset"); } },
+      // Insert
+      { id: "insert.table", category: "Insert", title: "Insert table", shortcut: `${mod}T`, enabled: canFormat, run: () => { actions.run("table"); } },
+      { id: "insert.image", category: "Insert", title: "Insert image…", keywords: "photo picture", enabled: canFormat, run: () => { void getActiveHandle()?.insertImage(); } },
+      { id: "insert.link", category: "Insert", title: "Insert link…", shortcut: `${mod}K`, enabled: canFormat, run: () => { actions.run("link"); } },
+      { id: "insert.math", category: "Insert", title: "Insert math equation", keywords: "katex latex formula", shortcut: `${mod}${shift}M`, enabled: canInsertMath, run: () => { actions.run("math"); } },
+      { id: "insert.mermaid", category: "Insert", title: "Insert Mermaid diagram", keywords: "flowchart chart graph", enabled: canFormat, run: () => { getActiveHandle()?.insertDiagram("mermaid"); } },
+      { id: "insert.plantuml", category: "Insert", title: "Insert PlantUML diagram", keywords: "uml sequence", enabled: canFormat, run: () => { getActiveHandle()?.insertDiagram("plantuml"); } },
+      { id: "insert.note", category: "Insert", title: "Insert Note callout", keywords: "alert box", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("note"); } },
+      { id: "insert.tip", category: "Insert", title: "Insert Tip callout", keywords: "alert box hint", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("tip"); } },
+      { id: "insert.warning", category: "Insert", title: "Insert Warning callout", keywords: "alert caution", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("warning"); } },
+      { id: "insert.frontmatter", category: "Insert", title: "Insert or edit document properties (YAML)", keywords: "frontmatter metadata", enabled: canFormat, run: () => { getActiveHandle()?.insertFrontmatter(); } },
+      // Themes
+      ...allMenuThemes.map((entry): PaletteCommand => ({
+        id: `theme.${entry.id}`,
+        category: "Theme",
+        title: `Switch theme to ${entry.label}`,
+        keywords: `appearance color style ${entry.label}`,
+        run: () => selectTheme(entry.id),
+      })),
+      { id: "theme.openFolder", category: "Theme", title: "Open Custom Themes folder…", enabled: desktop.isNative, run: handleOpenThemesFolder },
+      { id: "theme.reload", category: "Theme", title: "Reload custom CSS themes", enabled: desktop.isNative, run: handleReloadUserThemes },
+      // App
+      { id: "app.prefs", category: "App", title: "Open Preferences…", keywords: "settings options", shortcut: `${mod},`, run: () => { actions.run("preferences"); } },
+      { id: "app.shortcuts", category: "App", title: "Keyboard shortcuts", shortcut: `${mod}${shift}/`, run: () => { actions.run("shortcuts"); } },
+      { id: "app.updates", category: "App", title: "Check for updates…", enabled: desktop.isNative, run: () => { void runUpdateCheck(true); } },
+    ];
+    return list;
+  }, [
+    actions,
+    allMenuThemes,
+    canExport,
+    canFormat,
+    canInsertMath,
+    focusMode,
+    handleOpenThemesFolder,
+    handleReloadUserThemes,
+    paneState.root,
+    preferences.typewriterMode,
+    runUpdateCheck,
+    selectTheme,
+    sidebarOpen,
+    sourceMode,
+  ]);
   const handleTableSaveWarning = useCallback((paneId: string, warning: { saveAs: boolean; message: string }) => {
     setTableSaveWarning({ paneId, ...warning });
   }, []);
@@ -2698,31 +2900,13 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
               onOpenFolder={() => { void openFolder(); }}
             />
           ) : sidebarTab === "outline" ? (
-            <nav className="app-outline" aria-label="Document outline" aria-busy={activePaneSnapshot?.outlineStale}>
-              {outline.length ? (
-                outline.map((item, index) => (
-                  <button
-                    className="app-outline-item"
-                    data-active={item.id === activeHeadingId || undefined}
-                    data-level={item.level}
-                    disabled={activePaneSnapshot?.outlineStale}
-                    key={item.id}
-                    onClick={() => getActiveHandle()?.scrollToHeading(item, index)}
-                    style={{ "--outline-depth": Math.min(item.level - 1, 4) } as CSSProperties}
-                    title={item.text}
-                    type="button"
-                  >
-                    {item.text || <span className="app-outline-untitled">Untitled section</span>}
-                  </button>
-                ))
-              ) : (
-                <div className="app-sidebar-empty">
-                  <span className="app-sidebar-empty-icon"><Icon icon={ListTree} size={20} /></span>
-                  <strong>No headings yet</strong>
-                  <span>Start a line with <code>#</code> to add a section to the outline.</span>
-                </div>
-              )}
-            </nav>
+            <OutlinePanel
+              documentKey={`${paneState.activePaneId}:${paneState.panes[paneState.activePaneId]?.activeTabId ?? ""}:${activeDocSnapshot.id}`}
+              items={outline}
+              activeHeadingId={activeHeadingId}
+              stale={Boolean(activePaneSnapshot?.outlineStale)}
+              onSelectHeading={(item, index) => getActiveHandle()?.scrollToHeading(item, index)}
+            />
           ) : (
             <div className="app-recents">
               {recents.length ? (
@@ -2913,6 +3097,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                   onRememberPath={rememberPath}
                   onSourceEdit={setSourceEdit}
                   onLinkRequest={handleLinkRequest}
+                  onOpenLink={(pid, stored, resolved) => { void handleOpenLink(pid, stored, resolved); }}
                   onTableSaveWarning={handleTableSaveWarning}
                   onNativeDialogChange={setNativeDialog}
                   onError={setError}
@@ -3195,6 +3380,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       {quickOpenOpen && (
         <QuickOpenDialog
           items={quickOpenItems}
+          commands={paletteCommands}
+          initialMode={quickOpenMode}
           currentPath={activeDocSnapshot.path}
           hasFolder={Boolean(workspaceTree)}
           onSelect={(path) => { void openPath(path); }}

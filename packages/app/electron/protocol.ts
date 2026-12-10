@@ -155,6 +155,7 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "openDocument" }>
   | Readonly<{ kind: "openFolder" }>
   | Readonly<{ kind: "quickOpen" }>
+  | Readonly<{ kind: "commandPalette" }>
   | Readonly<{ kind: "saveDocument" }>
   | Readonly<{ kind: "saveDocumentAs" }>
   | Readonly<{ kind: "closeTab" }>
@@ -410,6 +411,7 @@ export type MarkoraDesktopBridge = Readonly<{
   openFolder: () => Promise<WorkspaceTree | null>;
   listFolder: (rootPath: string) => Promise<WorkspaceTree | null>;
   createFileInFolder: (directoryPath: string, rawName: string) => Promise<string>;
+  createLinkedDocument: (filePath: string, initialContent: string) => Promise<string>;
   createFolder: (directoryPath: string, rawName: string) => Promise<string>;
   renamePath: (fromPath: string, newName: string) => Promise<string>;
   movePaths: (paths: readonly string[], targetDirectory: string) => Promise<NativeMoveResult>;
