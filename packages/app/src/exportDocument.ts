@@ -2,6 +2,7 @@ import { DOMSerializer, type Node as MarkdownNode } from "prosemirror-model";
 import DOMPurify from "dompurify";
 import { createRenderers } from "markora-renderers";
 import rendererStyles from "markora-renderers/styles.css?inline";
+import alertStyles from "markora-extension-alerts/styles.css?inline";
 import type { ExportTheme } from "./exportTheme";
 
 export const exportStyles = `
@@ -34,6 +35,7 @@ th { background:var(--mdw-color-surface-muted,#f5f5f5); }
 img,svg { max-width:100%; height:auto; } math { font-size:1.15em; }
 a { color:var(--mdw-color-accent,#245c9c); } hr { border:0; border-top:1px solid var(--mdw-color-border,#ccc); }
 .export-diagram { background:var(--mdw-color-surface,white); color:var(--mdw-color-text,#222); margin:1em 0; }
+${alertStyles}
 ${rendererStyles}
 @media print { article { margin:0 auto; padding:0; } pre,blockquote,img,svg { break-inside:avoid; } }
 `;
@@ -54,6 +56,7 @@ export async function buildExport(doc: MarkdownNode, title: string, options: Exp
   const renderJobs: (() => Promise<void>)[] = [];
   const renderers = createRenderers();
   const nodes = DOMSerializer.nodesFromSchema(doc.type.schema);
+  if (nodes.frontmatter) nodes.frontmatter = () => ownerDocument.createDocumentFragment();
   for (const name of ["math_inline", "math_block", "diagram"]) if (nodes[name]) {
     nodes[name] = node => {
       const math = name !== "diagram";

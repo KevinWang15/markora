@@ -1,7 +1,13 @@
 import { useSourceMode } from "./useSourceMode";
-import { createApplicationActions, matchApplicationShortcut, type ApplicationActionBindings } from "./applicationActions";
+import {
+  createApplicationActions,
+  matchApplicationShortcut,
+  RICH_ONLY_ACTIONS,
+  type ApplicationActionBindings,
+} from "./applicationActions";
 import Bold from "@lucide/icons/icons/bold";
 import Check from "@lucide/icons/icons/check";
+import CircleAlert from "@lucide/icons/icons/circle-alert";
 import Clock3 from "@lucide/icons/icons/clock-3";
 import Code2 from "@lucide/icons/icons/code";
 import FileCode from "@lucide/icons/icons/file-code";
@@ -9,14 +15,20 @@ import FilePlus2 from "@lucide/icons/icons/file-plus";
 import FileText from "@lucide/icons/icons/file-text";
 import Folder from "@lucide/icons/icons/folder";
 import FolderOpen from "@lucide/icons/icons/folder-open";
+import FolderTree from "@lucide/icons/icons/folder-tree";
 import ImagePlus from "@lucide/icons/icons/image-plus";
 import Italic from "@lucide/icons/icons/italic";
+import Keyboard from "@lucide/icons/icons/keyboard";
 import Link2 from "@lucide/icons/icons/link-2";
 import ListTree from "@lucide/icons/icons/list-tree";
+import Maximize2 from "@lucide/icons/icons/maximize-2";
+import Minimize2 from "@lucide/icons/icons/minimize-2";
 import PanelLeftClose from "@lucide/icons/icons/panel-left-close";
 import PanelLeftOpen from "@lucide/icons/icons/panel-left-open";
 import Redo2 from "@lucide/icons/icons/redo-2";
+import RefreshCw from "@lucide/icons/icons/refresh-cw";
 import Search from "@lucide/icons/icons/search";
+import Settings from "@lucide/icons/icons/settings";
 import Download from "@lucide/icons/icons/download";
 import Printer from "@lucide/icons/icons/printer";
 import Save from "@lucide/icons/icons/save";
@@ -27,6 +39,9 @@ import Table2 from "@lucide/icons/icons/table-2";
 import Undo2 from "@lucide/icons/icons/undo-2";
 import X from "@lucide/icons/icons/x";
 import { createEditor, type MarkdownEditor, type MarkdownEditorHeadingLevel } from "markora";
+import { createAlertsExtension, type AlertKind } from "markora-extension-alerts";
+import { createFrontmatterExtension } from "markora-extension-frontmatter";
+import { createHtmlExtension } from "markora-extension-html";
 import { createTocExtension } from "markora-extension-toc";
 import { useDocumentAnalysis } from "./useDocumentAnalysis";
 import { createFootnotesExtension } from "markora-extension-footnotes";
@@ -37,20 +52,29 @@ import "markora-renderers/styles.css";
 import { SourceDialog, type SourceEdit } from "./SourceDialog";
 import { createDocumentBridge } from "./documentBridge";
 import { FindBar } from "./FindBar";
+import { renderHtmlBlockPreview } from "./htmlPreview";
 import { createSearchExtension } from "./searchExtension";
 import { useDocumentSearch } from "./useDocumentSearch";
 import { DocumentController } from "./DocumentController";
+import { DocumentConflictError } from "./persistence";
 import { createMathContextMenuProvider } from "@markora/react-ui/mathContextMenu";
 import { createDiagramContextMenuProvider } from "@markora/react-ui/diagramContextMenu";
 import { createDefaultUi } from "markora-ui";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { MarkdownThemeController } from "markora/themes";
 import { desktop } from "./desktop";
 import { useDocumentExport } from "./useDocumentExport";
 import { type DocumentSnapshot } from "./documentSession";
 import { Dialog } from "./Dialog";
+import { LinkDialog, type LinkRequest } from "./LinkDialog";
+import { PreferencesDialog } from "./PreferencesDialog";
+import { QuickOpenDialog } from "./QuickOpenDialog";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { BrandMark } from "./BrandMark";
 import { RecoveryJournal } from "./RecoveryJournal";
+import { WorkspaceTreeView } from "./WorkspaceTreeView";
 import {
+  countDocumentWords,
   documentNameFromPath,
   isMarkdownPath,
   type DocumentOutlineItem,
@@ -58,14 +82,25 @@ import {
   upsertRecentDocument,
 } from "./document";
 import { Icon } from "./Icon";
+import {
+  DEFAULT_AUTO_PAIRS,
+  EDITOR_FONT_VALUES,
+  EDITOR_LINE_HEIGHT_VALUES,
+  EDITOR_WIDTH_VALUES,
+  readStoredPreferences,
+  storePreferences,
+  type AppPreferences,
+} from "./preferences";
 import type { SourceEditorHandle } from "./SourceEditor";
 import { welcomeMarkdown } from "./welcome";
+import type { QuickOpenItem, WorkspaceTree } from "./workspace";
+import { formatReadingTime, readStoredZoom, stepZoom, storeZoom } from "./zoom";
 
 const SourceEditor = lazy(async () => ({
   default: (await import("./SourceEditor")).SourceEditor,
 }));
 
-type SidebarTab = "outline" | "recent";
+type SidebarTab = "files" | "outline" | "recent";
 type PendingAction = Readonly<{
   action: () => void | Promise<void>;
   message: string;
@@ -73,6 +108,18 @@ type PendingAction = Readonly<{
 }>;
 
 const RECENTS_KEY = "markora-app.recent-documents";
+const WORKSPACE_FOLDER_KEY = "markora-app.workspace-folder";
+function parentFolderName(path: string | null) {
+  if (!path) return null;
+  const segments = path.split(/[\\/]/u).filter(Boolean);
+  return segments.length > 1 ? segments[segments.length - 2] : null;
+}
+
+function parentDirectory(path: string) {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const directory = index > 0 ? path.slice(0, index) : path;
+  return directory.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/u, "~");
+}
 
 function readStoredRecents() {
   try {
@@ -146,13 +193,35 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const [mathExtension] = useState(() => createMathExtension({ renderer: request => renderersRef.current!.math(request) }));
   const [diagramsExtension] = useState(() => createDiagramsExtension({ renderers: { mermaid: request => renderersRef.current!.diagrams.mermaid(request), plantuml: request => renderersRef.current!.diagrams.plantuml(request) }, onEditSource: request =>
     setSourceEdit({ title: `Edit ${request.kind}`, source: request.source, update: source => request.update({ source }) }) }));
+  const [frontmatterExtension] = useState(() => createFrontmatterExtension({
+    onEditSource: request => setSourceEdit({ title: "Edit YAML front matter", source: request.source, update: source => request.update(source) }),
+  }));
+  const [alertsExtension] = useState(() => createAlertsExtension());
+  const [htmlExtension] = useState(() => createHtmlExtension({
+    renderer: renderHtmlBlockPreview,
+    onEditSource: request => setSourceEdit({ title: "Edit HTML", source: request.source, update: source => request.update(source) }),
+  }));
   const editorHostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MarkdownEditor | null>(null);
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [searchExtension] = useState(() => createSearchExtension());
   const [tocExtension] = useState(() => createTocExtension());
-  const [documentBridge] = useState(() => createDocumentBridge());
+  const typewriterRef = useRef(false);
+  const [documentBridge] = useState(() => createDocumentBridge(() => {
+    if (!typewriterRef.current || sourceModeRef.current) return;
+    const current = editorRef.current;
+    const viewport = viewportRef.current;
+    if (!current || current.isDestroyed || !current.view.hasFocus() || !viewport) return;
+    try {
+      const coords = current.view.coordsAtPos(current.view.state.selection.head);
+      const rect = viewport.getBoundingClientRect();
+      const delta = coords.top - (rect.top + rect.height * 0.45);
+      if (Math.abs(delta) > 14) viewport.scrollTop += delta;
+    } catch {
+      // Ignore transient coordinate lookups during layout changes.
+    }
+  }));
   const [controller] = useState(() => new DocumentController(welcomeMarkdown));
   const actionBindings = useRef<ApplicationActionBindings>(null!);
   const [actions] = useState(() => createApplicationActions(
@@ -178,6 +247,34 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tableSaveWarning, setTableSaveWarning] = useState<{ saveAs: boolean; message: string } | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [linkRequest, setLinkRequest] = useState<LinkRequest | null>(null);
+  const [zoom, setZoom] = useState(readStoredZoom);
+  const [preferences, setPreferences] = useState<AppPreferences>(readStoredPreferences);
+  const [workspaceTree, setWorkspaceTree] = useState<WorkspaceTree | null>(null);
+  const browserFileReaderRef = useRef<((path: string) => Promise<string>) | null>(null);
+  const [externalChange, setExternalChange] = useState<"modified" | "deleted" | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const statusNoticeTimerRef = useRef<number | undefined>(undefined);
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const spellcheckRef = useRef(preferences.spellcheck);
+  spellcheckRef.current = preferences.spellcheck;
+  typewriterRef.current = preferences.typewriterMode;
+  useEffect(() => { storeZoom(zoom); }, [zoom]);
+  useEffect(() => { storePreferences(preferences); }, [preferences]);
+
+  const flashNotice = useCallback((message: string) => {
+    setStatusNotice(message);
+    if (statusNoticeTimerRef.current !== undefined) window.clearTimeout(statusNoticeTimerRef.current);
+    statusNoticeTimerRef.current = window.setTimeout(() => {
+      statusNoticeTimerRef.current = undefined;
+      setStatusNotice(null);
+    }, 2000);
+  }, []);
+  useEffect(() => () => { if (statusNoticeTimerRef.current !== undefined) window.clearTimeout(statusNoticeTimerRef.current); }, []);
 
   const showError = useCallback((cause: unknown, fallback: string) => {
     setError(cause instanceof Error ? cause.message : fallback);
@@ -206,6 +303,68 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const { words: wordCount, characters: characterCount } = analysis;
   useEffect(() => { if (analysis.error) setError(analysis.error); }, [analysis.error]);
 
+  // Highlight the outline entry for the section currently at the top of the page.
+  const outlineKey = sourceMode ? "" : outline.map(item => item.id).join("|");
+  const outlineRef = useRef(outline);
+  outlineRef.current = outline;
+  // A heading chosen in the outline stays highlighted until the reader scrolls themselves.
+  const pinnedHeadingRef = useRef<string | null>(null);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !outlineKey) { setActiveHeadingId(null); return; }
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const current = editorRef.current;
+      if (!current || current.isDestroyed) return;
+      const viewportBox = viewport.getBoundingClientRect();
+      const pinned = pinnedHeadingRef.current && outlineRef.current.find(item => item.id === pinnedHeadingRef.current);
+      if (pinned && pinned.position !== undefined) {
+        const dom = current.view.nodeDOM(pinned.position);
+        const box = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+        if (box && box.bottom > viewportBox.top && box.top < viewportBox.bottom) { setActiveHeadingId(pinned.id); return; }
+      }
+      pinnedHeadingRef.current = null;
+      const threshold = viewportBox.top + Math.min(80, viewport.clientHeight / 4);
+      let active: string | null = null;
+      for (const item of outlineRef.current) {
+        if (item.position === undefined) continue;
+        const dom = current.view.nodeDOM(item.position);
+        if (!(dom instanceof HTMLElement)) continue;
+        if (dom.getBoundingClientRect().top <= threshold) active = item.id;
+        else break;
+      }
+      if (!active && viewport.scrollTop < 8) active = outlineRef.current[0]?.id ?? null;
+      setActiveHeadingId(active);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const release = () => { pinnedHeadingRef.current = null; schedule(); };
+    schedule();
+    viewport.addEventListener("scroll", schedule, { passive: true });
+    viewport.addEventListener("wheel", release, { passive: true });
+    viewport.addEventListener("touchmove", release, { passive: true });
+    viewport.addEventListener("keydown", release);
+    window.addEventListener("resize", schedule);
+    return () => {
+      viewport.removeEventListener("scroll", schedule);
+      viewport.removeEventListener("wheel", release);
+      viewport.removeEventListener("touchmove", release);
+      viewport.removeEventListener("keydown", release);
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [outlineKey]);
+
+  useEffect(() => {
+    if (!activeHeadingId) return;
+    const item = document.querySelector<HTMLElement>(`.app-outline-item[data-active="true"]`);
+    const nav = item?.closest<HTMLElement>(".app-outline");
+    if (!item || !nav) return;
+    const itemBox = item.getBoundingClientRect(), navBox = nav.getBoundingClientRect();
+    if (itemBox.top < navBox.top) nav.scrollTop -= navBox.top - itemBox.top + 8;
+    else if (itemBox.bottom > navBox.bottom) nav.scrollTop += itemBox.bottom - navBox.bottom + 8;
+  }, [activeHeadingId]);
+
   useEffect(() => {
     desktop.setWindowTitle(`${dirty ? "• " : ""}${documentName} — Markora`);
   }, [dirty, documentName, documentSnapshot.markdown, documentSnapshot.path]);
@@ -233,14 +392,25 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       markdown: controller.markdown,
       autofocus: true,
       placeholder: "Start writing…",
-      attributes: { "data-markora-app-editor": "true" },
+      attributes: { "data-markora-app-editor": "true", spellcheck: spellcheckRef.current ? "true" : "false" },
+      typing: preferences.autoPairs ? { autoPairs: DEFAULT_AUTO_PAIRS, wrapSelection: true } : undefined,
       ui: createDefaultUi({ contextMenu: {
         clipboard: desktop.getClipboard(),
         providers: [createMathContextMenuProvider(mathExtension, () => { actions.run("math"); }), createDiagramContextMenuProvider(diagramsExtension)],
         onError: cause => showError(cause, "This editor action could not be completed."),
         transform: items => actions.bindHistoryMenu(items),
       } }),
-      extensions: [createFootnotesExtension(), tocExtension, documentBridge, searchExtension, mathExtension, diagramsExtension],
+      extensions: [
+        frontmatterExtension,
+        createFootnotesExtension(),
+        tocExtension,
+        alertsExtension,
+        htmlExtension,
+        documentBridge,
+        searchExtension,
+        mathExtension,
+        diagramsExtension,
+      ],
       resources: {
         images: { allowedProtocols: ["http:", "https:", "data:", "file:"] },
         links: { allowedProtocols: ["http:", "https:", "mailto:", "tel:", "file:"] },
@@ -296,7 +466,13 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       renderersRef.current = null;
       editorRef.current = null;
     };
-  }, [updateLiveMarkdown]);
+  }, [updateLiveMarkdown, preferences.autoPairs]);
+
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      attributes: { "data-markora-app-editor": "true", spellcheck: preferences.spellcheck ? "true" : "false" },
+    });
+  }, [preferences.spellcheck]);
 
   const rememberPath = useCallback((path: string) => {
     setRecents((current) => upsertRecentDocument(current, path));
@@ -324,10 +500,11 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     }
     sourceSession.resetDocument(markdown);
     setSearchIndex(-1);
+    setExternalChange(null);
     if (viewportRef.current) viewportRef.current.scrollTop = 0;
     controller.replace(path, markdown);
     setDocumentRevision((revision) => revision + 1);
-    if (path) rememberPath(path);
+    if (path && desktop.isNative) rememberPath(path);
     window.requestAnimationFrame(() => {
       if (sourceModeRef.current) sourceEditorRef.current?.focus();
       else editorRef.current?.focus("start");
@@ -363,14 +540,16 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           return desktop.isNative && !path ? null : { path };
         },
         didSave: (snapshot, path) => {
+          setExternalChange(null);
           if (snapshot.id === controller.snapshot.id && resourcePathRef.current !== controller.path) {
             resourcePathRef.current = controller.path;
             editorRef.current?.refreshResources();
           }
-          if (path) rememberPath(path);
+          if (path && desktop.isNative) rememberPath(path);
         },
       });
     } catch (cause) {
+      if (cause instanceof DocumentConflictError) setExternalChange("modified");
       showError(cause, "The document could not be saved.");
       return false;
     }
@@ -397,12 +576,89 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   }, [guardUnsaved, replaceDocument]);
 
   const openPath = useCallback(async (path: string) => {
-    await controller.open(() => desktop.readDocument(path),
+    await controller.open(async () => {
+      if (!desktop.isNative && browserFileReaderRef.current) {
+        return await browserFileReaderRef.current(path);
+      }
+      return await desktop.readDocument(path);
+    },
       content => acceptOpenedDocument(path, content),
       cause => showError(cause, `Could not open ${documentNameFromPath(path)}.`));
   }, [controller, acceptOpenedDocument, showError]);
 
   const requestOpenPath = openPath;
+
+  const openFolderPath = useCallback(async (folderPath: string, switchTab = true) => {
+    try {
+      const tree = await desktop.listFolder(folderPath);
+      if (!tree) return;
+      browserFileReaderRef.current = null;
+      setWorkspaceTree(tree);
+      try { localStorage.setItem(WORKSPACE_FOLDER_KEY, tree.rootPath); } catch { /* ignore */ }
+      if (switchTab) {
+        setSidebarOpen(true);
+        setSidebarTab("files");
+      }
+    } catch (cause) {
+      showError(cause, "Could not open that folder.");
+    }
+  }, [showError]);
+
+  const openFolder = useCallback(async () => {
+    try {
+      const opened = await desktop.openFolder();
+      if (!opened) return;
+      browserFileReaderRef.current = opened.readBrowserFile ?? null;
+      setWorkspaceTree(opened.tree);
+      if (desktop.isNative) {
+        try { localStorage.setItem(WORKSPACE_FOLDER_KEY, opened.tree.rootPath); } catch { /* ignore */ }
+      }
+      setSidebarOpen(true);
+      setSidebarTab("files");
+    } catch (cause) {
+      showError(cause, "The folder could not be opened.");
+    }
+  }, [showError]);
+
+  const refreshWorkspaceFolder = useCallback(async () => {
+    if (!workspaceTree || !desktop.isNative) return;
+    const tree = await desktop.listFolder(workspaceTree.rootPath);
+    if (tree) setWorkspaceTree(tree);
+  }, [workspaceTree]);
+
+  const createWorkspaceFile = useCallback(async (rawName: string) => {
+    if (!workspaceTree || !desktop.isNative) return false;
+    try {
+      const createdPath = await desktop.createFileInFolder(workspaceTree.rootPath, rawName);
+      const refreshed = await desktop.listFolder(workspaceTree.rootPath);
+      if (refreshed) setWorkspaceTree(refreshed);
+      await openPath(createdPath);
+      return true;
+    } catch (cause) {
+      showError(cause, "Could not create that file.");
+      return false;
+    }
+  }, [workspaceTree, openPath, showError]);
+
+  const reloadFromDisk = useCallback(async () => {
+    const path = documentSnapshot.path;
+    if (!path || !desktop.isNative) return;
+    try {
+      const content = await desktop.readDocument(path);
+      replaceDocument(path, content);
+      flashNotice("Reloaded from disk");
+    } catch (cause) {
+      showError(cause, `Could not reload ${documentNameFromPath(path)}.`);
+    }
+  }, [documentSnapshot.path, replaceDocument, flashNotice, showError]);
+
+  const saveAfterExternalDelete = useCallback(async () => {
+    const path = documentSnapshot.path;
+    if (!path || !desktop.isNative) return;
+    desktop.restoreDiskBaseline(path, null);
+    setExternalChange(null);
+    await saveDocument(false);
+  }, [documentSnapshot.path, saveDocument]);
 
   const openDocument = useCallback(async () => {
     await controller.open(() => desktop.openDocument(),
@@ -463,6 +719,23 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     const unsubscribe = desktop.onOpenPath(requestOpenPath);
     return () => { cancelled = true; unsubscribe(); };
   }, [openPath, requestOpenPath, showError]);
+
+  // Restore last opened workspace folder on startup (native desktop only).
+  useEffect(() => {
+    if (!desktop.isNative) return;
+    try {
+      const savedFolder = localStorage.getItem(WORKSPACE_FOLDER_KEY);
+      if (savedFolder) void openFolderPath(savedFolder, false);
+    } catch { /* ignore */ }
+  }, [openFolderPath]);
+
+  // Watch the active document on disk for external edits or removal.
+  useEffect(() => {
+    const path = documentSnapshot.path;
+    setExternalChange(null);
+    if (!path || !desktop.isNative) return;
+    return desktop.watchDocument(path, kind => setExternalChange(kind));
+  }, [documentSnapshot.path]);
 
   const requestDroppedDocument = useCallback(async (file: File) => {
     await controller.open(() => desktop.openDroppedDocument(file),
@@ -572,14 +845,117 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   }, []);
   const exportDocument = useDocumentExport({ controller, editorRef, sourceEditorRef,
     sourceModeRef, documentBridge, documentName, themeController, finishRichInput, showError });
+
+  const copyAsMarkdown = useCallback(async () => {
+    const current = editorRef.current;
+    if (!current || sourceModeRef.current) return;
+    const captured = current.clipboard.captureSelection();
+    if (!captured) return;
+    const text = captured.content.markdown ?? captured.content.text;
+    if (!text) return;
+    try {
+      const nativeClipboard = desktop.getClipboard();
+      if (nativeClipboard?.write) await nativeClipboard.write({ text });
+      else await navigator.clipboard.writeText(text);
+      flashNotice("Copied Markdown");
+    } catch (cause) {
+      showError(cause, "Could not copy Markdown to the clipboard.");
+    }
+  }, [flashNotice, showError]);
+
+  const pasteAsPlainText = useCallback(async () => {
+    const current = editorRef.current;
+    if (!current || sourceModeRef.current) return;
+    try {
+      const nativeClipboard = desktop.getClipboard();
+      const text = nativeClipboard?.read ? (await nativeClipboard.read()).text : await navigator.clipboard.readText();
+      if (text) current.commands.pastePlainText(text);
+    } catch (cause) {
+      showError(cause, "Could not paste plain text from the clipboard.");
+    }
+  }, [showError]);
+
+  const insertFrontmatter = useCallback(() => {
+    const current = editorRef.current;
+    if (!current || sourceModeRef.current) return;
+    const handle = current.extensions.get(frontmatterExtension);
+    const snapshot = handle.state.getSnapshot();
+    if (snapshot) {
+      setSourceEdit({
+        title: "Edit YAML front matter",
+        source: snapshot.source,
+        update: source => handle.commands.update(source),
+      });
+      return;
+    }
+    const title = documentName.replace(/\.[^.]+$/u, "");
+    handle.commands.insert(`---\ntitle: ${title}\n---`);
+  }, [frontmatterExtension, documentName]);
+
+  const insertAlert = useCallback((kind: AlertKind) => {
+    const current = editorRef.current;
+    if (!current || sourceModeRef.current) return;
+    current.extensions.get(alertsExtension).commands.toggle(kind);
+  }, [alertsExtension]);
+
+  const hasOpenDialog = Boolean(pendingAction || recoveryCandidate || sourceEdit
+    || sourceConversionWarning || tableSaveWarning || shortcutsOpen || preferencesOpen || quickOpenOpen || linkRequest);
+
+  // Auto-save documents that already have a path on disk after typing pauses.
+  useEffect(() => {
+    if (!preferences.autoSave || !desktop.isNative || !documentSnapshot.path || !dirty
+      || saving || exporting || hasOpenDialog || externalChange) return;
+    const timer = window.setTimeout(() => {
+      if (editorRef.current?.view.composing || sourceEditorRef.current?.isComposing()) return;
+      if (!sourceModeRef.current && (editorRef.current?.state.tableIssues().length ?? 0) > 0) return;
+      void saveDocument(false);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [preferences.autoSave, documentSnapshot.path, documentSnapshot.markdown, dirty, saving, exporting, hasOpenDialog, externalChange, saveDocument, sourceModeRef]);
+
   useEffect(() => {
     desktop.installMenu({
       newDocument: () => { actions.run("new"); },
       openDocument: () => { actions.run("open"); },
+      openFolder: () => { actions.run("openFolder"); },
+      quickOpen: () => { actions.run("quickOpen"); },
       saveDocument: () => { actions.run("save"); },
       saveDocumentAs: () => { actions.run("saveAs"); },
+      undo: () => { actions.run("undo"); },
+      canUndo: actions.can("undo"),
+      redo: () => { actions.run("redo"); },
+      canRedo: actions.can("redo"),
+      find: () => { actions.run("search"); },
+      copyMarkdown: () => { actions.run("copyMarkdown"); },
+      pastePlainText: () => { void pasteAsPlainText(); },
+      canFormat: actions.can("paragraph"),
+      toggleBold: () => { editorRef.current?.commands.toggleMark("strong"); },
+      toggleItalic: () => { editorRef.current?.commands.toggleMark("em"); },
+      toggleStrike: () => { editorRef.current?.commands.toggleMark("strike"); },
+      toggleCode: () => { editorRef.current?.commands.toggleMark("code"); },
+      setParagraph: () => { actions.run("paragraph"); },
+      setHeading: level => { actions.run(`heading${level}` as const); },
+      toggleBlockquote: () => { actions.run("blockquote"); },
+      setCodeBlock: () => { actions.run("codeBlock"); },
+      toggleBulletList: () => { actions.run("bulletList"); },
+      toggleOrderedList: () => { actions.run("orderedList"); },
+      toggleTaskList: () => { actions.run("taskList"); },
+      insertAlert,
+      insertTable: () => { actions.run("table"); },
+      insertHorizontalRule: () => { actions.run("horizontalRule"); },
+      insertFrontmatter,
       toggleSidebar: () => { actions.run("sidebar"); },
       toggleSourceMode: () => { actions.run("source"); },
+      toggleFocusMode: () => { actions.run("focus"); },
+      typewriterMode: preferences.typewriterMode,
+      toggleTypewriterMode: () => { actions.run("typewriter"); },
+      showPreferences: () => { actions.run("preferences"); },
+      showShortcuts: () => { actions.run("shortcuts"); },
+      insertLink: () => { actions.run("link"); },
+      canInsertLink: actions.can("link"),
+      zoomIn: () => { actions.run("zoomIn"); },
+      zoomOut: () => { actions.run("zoomOut"); },
+      zoomReset: () => { actions.run("zoomReset"); },
       exportPdf: () => { actions.run("exportPdf"); },
       exportHtml: () => { actions.run("exportHtml"); },
       canExport: actions.can("exportPdf"),
@@ -589,7 +965,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       theme: theme.id,
       setTheme: themeController.setTheme,
     });
-  }, [actions, themeController, theme.id, exporting, startupReady, sourceMode, pendingAction, recoveryCandidate, sourceEdit, sourceConversionWarning, tableSaveWarning]);
+  }, [actions, themeController, theme.id, exporting, startupReady, sourceMode, hasOpenDialog, preferences.typewriterMode, editorVersion, sourceEditorVersion, insertAlert, insertFrontmatter, pasteAsPlainText]);
 
 
   useEffect(() => {
@@ -613,7 +989,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       if (document.querySelector("dialog[open]") || event.isComposing) return;
       const ownsHistory = event.target instanceof Element && !event.target.closest("textarea, input") && !!event.target.closest(".app-editor, .app-source-editor");
       const action = matchApplicationShortcut(event, ownsHistory);
-      if (!action) return;
+      if (!action || (RICH_ONLY_ACTIONS.has(action) && sourceModeRef.current)) return;
       event.preventDefault();
       event.stopPropagation();
       actions.run(action);
@@ -631,20 +1007,29 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   };
   const activeBlock = ([1, 2, 3, 4, 5, 6] as const)
     .find((level) => editor?.state.isActive.heading(level))?.toString() ?? "";
+  const selectionWords = (() => {
+    if (sourceMode || !editor) return 0;
+    const { from, to, empty } = editor.view.state.selection;
+    if (empty || to - from > 500_000) return 0;
+    return countDocumentWords(editor.view.state.doc.textBetween(from, to, " ", " "));
+  })();
+  const readingTime = formatReadingTime(wordCount);
+  const folderName = parentFolderName(documentSnapshot.path);
   void editorVersion;
   void sourceEditorVersion;
 
   const sourceShortcut = desktop.isMac ? "⌘/" : "Ctrl+/";
   // Presentation follows React state. Reading the previous committed DOM here
   // can leave toolbar actions disabled after a dialog unmounts.
-  const hasOpenDialog = Boolean(pendingAction || recoveryCandidate || sourceEdit
-    || sourceConversionWarning || tableSaveWarning);
   const canInteract = () => !hasOpenDialog
     && !editorRef.current?.view.composing && !sourceEditorRef.current?.isComposing();
   const canEditHistory = () => canInteract() && (sourceModeRef.current || !!editorRef.current?.view.editable);
+  const canRichEdit = () => canInteract() && startupReady && !sourceModeRef.current && !!editorRef.current?.view.editable;
   actionBindings.current = {
     new: { enabled: canInteract, run: newDocument },
     open: { enabled: canInteract, run: openDocument },
+    openFolder: { enabled: canInteract, run: openFolder },
+    quickOpen: { enabled: canInteract, run: () => setQuickOpenOpen(true) },
     save: { enabled: () => canInteract() && !controller.getSnapshot().saving, run: async () => { await saveDocument(false); } },
     saveAs: { enabled: () => canInteract() && !controller.getSnapshot().saving, run: async () => { await saveDocument(true); } },
     undo: { enabled: () => canEditHistory() && controller.history.canUndo, run: () => navigateHistory("undo") },
@@ -655,17 +1040,91 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     search: { enabled: canInteract, run: openSearch },
     source: { enabled: canInteract, run: toggleSourceMode },
     sidebar: { enabled: canInteract, run: () => setSidebarOpen(open => !open) },
+    focus: { enabled: canInteract, run: () => setFocusMode(on => !on) },
+    typewriter: { enabled: canInteract, run: () => setPreferences(current => ({ ...current, typewriterMode: !current.typewriterMode })) },
+    link: { enabled: canRichEdit, run: () => insertLink() },
+    table: { enabled: canRichEdit, run: () => { editorRef.current?.ui?.createTable(); } },
+    horizontalRule: { enabled: canRichEdit, run: () => { editorRef.current?.commands.insertHorizontalRule(); } },
+    paragraph: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setParagraph(); } },
+    heading1: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(1); } },
+    heading2: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(2); } },
+    heading3: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(3); } },
+    heading4: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(4); } },
+    heading5: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(5); } },
+    heading6: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setHeading(6); } },
+    blockquote: { enabled: canRichEdit, run: () => { editorRef.current?.commands.toggleBlockquote(); } },
+    codeBlock: { enabled: canRichEdit, run: () => { editorRef.current?.commands.setCodeBlock(); } },
+    bulletList: { enabled: canRichEdit, run: () => { editorRef.current?.commands.toggleBulletList(); } },
+    orderedList: { enabled: canRichEdit, run: () => { editorRef.current?.commands.toggleOrderedList(); } },
+    taskList: { enabled: canRichEdit, run: () => { editorRef.current?.commands.toggleTaskList(); } },
+    copyMarkdown: { enabled: canRichEdit, run: copyAsMarkdown },
+    preferences: { enabled: canInteract, run: () => setPreferencesOpen(true) },
+    shortcuts: { enabled: canInteract, run: () => setShortcutsOpen(true) },
+    zoomIn: { enabled: () => !hasOpenDialog, run: () => setZoom(current => stepZoom(current, 1)) },
+    zoomOut: { enabled: () => !hasOpenDialog, run: () => setZoom(current => stepZoom(current, -1)) },
+    zoomReset: { enabled: () => !hasOpenDialog, run: () => setZoom(1) },
   };
   const canUndo = actions.can("undo");
   const canRedo = actions.can("redo");
 
+  const quickOpenItems: readonly QuickOpenItem[] = useMemo(() => {
+    const seen = new Set<string>();
+    const list: QuickOpenItem[] = [];
+    if (workspaceTree) {
+      for (const file of workspaceTree.files) {
+        seen.add(file.path);
+        const dir = file.relativePath.includes("/") ? file.relativePath.slice(0, file.relativePath.lastIndexOf("/")) : workspaceTree.rootName;
+        list.push({ name: file.name, path: file.path, subtitle: dir, source: "workspace" });
+      }
+    }
+    for (const recent of recents) {
+      if (seen.has(recent.path)) continue;
+      seen.add(recent.path);
+      list.push({ name: recent.name, path: recent.path, subtitle: parentDirectory(recent.path), source: "recent" });
+    }
+    return list;
+  }, [workspaceTree, recents]);
+
+  const currentFolderHint = useMemo(() => {
+    if (!documentSnapshot.path || !desktop.isNative) return null;
+    const directory = desktop.parentDirectory(documentSnapshot.path);
+    if (!directory) return null;
+    return { name: parentFolderName(documentSnapshot.path) ?? directory, path: directory };
+  }, [documentSnapshot.path]);
+
+  const appStyle: CSSProperties = {
+    "--app-zoom": zoom,
+    "--app-editor-width": EDITOR_WIDTH_VALUES[preferences.width],
+    ...(preferences.font !== "theme" ? { "--app-pref-font-family": EDITOR_FONT_VALUES[preferences.font] } : {}),
+    ...(preferences.lineHeight !== "comfortable" ? { "--app-pref-line-height": EDITOR_LINE_HEIGHT_VALUES[preferences.lineHeight] } : {}),
+  } as CSSProperties;
+
   const insertLink = () => {
-    if (editor?.state.isActive.mark("link")) {
-      editor.ui?.editLink();
+    const current = editorRef.current;
+    if (!current || sourceModeRef.current) return;
+    if (current.state.isActive.mark("link")) {
+      current.ui?.editLink();
       return;
     }
-    const url = window.prompt("Link URL", "https://");
-    if (url?.trim()) editor?.commands.setLink(url.trim());
+    const { from, to, empty } = current.view.state.selection;
+    const text = empty ? "" : current.view.state.doc.textBetween(from, to, " ", " ");
+    controller.history.breakGroup();
+    setLinkRequest({ needsText: empty || !text.trim(), text });
+  };
+
+  const applyLink = (url: string, text: string) => {
+    const current = editorRef.current;
+    const request = linkRequest;
+    setLinkRequest(null);
+    if (!current || !request || sourceModeRef.current) return;
+    if (!request.needsText) {
+      current.commands.setLink(url);
+      return;
+    }
+    const { state } = current.view;
+    const mark = state.schema.marks.link?.create({ href: url });
+    current.view.dispatch(state.tr.replaceSelectionWith(state.schema.text(text, mark ? [mark] : []), false).scrollIntoView());
+    current.focus();
   };
 
   const insertImage = async () => {
@@ -692,6 +1151,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       return;
     }
     if (item.position === undefined || !editor) return;
+    pinnedHeadingRef.current = item.id;
+    setActiveHeadingId(item.id);
     editor.focus({ anchor: item.position + 1 });
     const heading = editor.view.nodeDOM(item.position);
     if (heading instanceof HTMLElement) heading.scrollIntoView({
@@ -700,27 +1161,56 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   };
 
   return (
-    <div className="markora-app mdw-ui" data-theme={theme.id} inert={!startupReady}>
+    <div
+      className="markora-app mdw-ui"
+      data-theme={theme.id}
+      data-focus-mode={focusMode || undefined}
+      data-focus-dim={preferences.focusDim || undefined}
+      data-typewriter={preferences.typewriterMode || undefined}
+      inert={!startupReady}
+      style={appStyle}
+    >
       <header className="app-titlebar">
         <div className="app-titlebar-leading">
           <button
             aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
             className="app-sidebar-toggle"
             onClick={() => setSidebarOpen((open) => !open)}
-            title="Toggle sidebar (Ctrl+Shift+\\)"
+            title={`Toggle sidebar (${desktop.isMac ? "⌘⇧\\" : "Ctrl+Shift+\\"})`}
             type="button"
           >
-            <Icon icon={sidebarOpen ? PanelLeftClose : PanelLeftOpen} size={19} />
+            <Icon icon={sidebarOpen ? PanelLeftClose : PanelLeftOpen} size={18} />
           </button>
-          <span className="app-brand-mark" aria-hidden="true">M</span>
+          <BrandMark />
           <span className="app-brand-name">Markora</span>
         </div>
         <h1 className="app-document-title" title={documentSnapshot.path ?? "Unsaved document"}>
-          {documentName}<span className="app-dirty-dot" data-visible={dirty || undefined}>•</span>
+          {folderName && <><span className="app-document-folder">{folderName}</span><span className="app-document-separator" aria-hidden="true">/</span></>}
+          <span className="app-document-name">{documentName}</span>
+          <span className="app-dirty-dot" data-visible={dirty || undefined} aria-label={dirty ? "Unsaved changes" : undefined}>•</span>
         </h1>
         <div className="app-titlebar-actions">
+          <button
+            aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+            aria-pressed={focusMode}
+            className="app-sidebar-toggle app-focus-toggle"
+            onClick={() => { actions.run("focus"); }}
+            title={`${focusMode ? "Exit focus mode" : "Focus mode"} (${desktop.isMac ? "⌘⇧F" : "Ctrl+Shift+F"})`}
+            type="button"
+          >
+            <Icon icon={focusMode ? Minimize2 : Maximize2} size={16} />
+          </button>
+          <button
+            aria-label="Preferences"
+            className="app-sidebar-toggle"
+            onClick={() => { actions.run("preferences"); }}
+            title={`Preferences (${desktop.isMac ? "⌘," : "Ctrl+,"})`}
+            type="button"
+          >
+            <Icon icon={Settings} size={16} />
+          </button>
           <label className="app-theme-picker" title={theme.description}>
-            <Icon icon={SunMoon} />
+            <Icon icon={SunMoon} size={16} />
             <span className="app-visually-hidden">Theme</span>
             <select aria-label="Theme" value={theme.id} onChange={event => themeController.setTheme(event.target.value)}>
               {themeController.themes.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
@@ -730,8 +1220,17 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       </header>
 
       <div className="app-workspace">
-        <aside className="app-sidebar" data-open={sidebarOpen || undefined} aria-hidden={!sidebarOpen}>
+        <aside className="app-sidebar" data-open={sidebarOpen || undefined} aria-hidden={!sidebarOpen || focusMode} inert={!sidebarOpen || focusMode}>
           <div className="app-sidebar-tabs" role="tablist" aria-label="Sidebar">
+            <button
+              aria-selected={sidebarTab === "files"}
+              className="app-sidebar-tab"
+              onClick={() => setSidebarTab("files")}
+              role="tab"
+              type="button"
+            >
+              <Icon icon={FolderTree} size={15} /> Files
+            </button>
             <button
               aria-selected={sidebarTab === "outline"}
               className="app-sidebar-tab"
@@ -739,7 +1238,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
               role="tab"
               type="button"
             >
-              <Icon icon={ListTree} size={16} /> Outline
+              <Icon icon={ListTree} size={15} /> Outline
             </button>
             <button
               aria-selected={sidebarTab === "recent"}
@@ -748,59 +1247,89 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
               role="tab"
               type="button"
             >
-              <Icon icon={Clock3} size={16} /> Recent
+              <Icon icon={Clock3} size={15} /> Recent
             </button>
           </div>
 
-          {sidebarTab === "outline" ? (
+          {sidebarTab === "files" ? (
+            <WorkspaceTreeView
+              tree={workspaceTree}
+              currentPath={documentSnapshot.path}
+              currentFolderHint={currentFolderHint}
+              isNative={desktop.isNative}
+              onOpenFile={path => { void openPath(path); }}
+              onOpenFolder={() => { void openFolder(); }}
+              onOpenFolderPath={path => { void openFolderPath(path); }}
+              onRefresh={() => { void refreshWorkspaceFolder(); }}
+              onCreateFile={createWorkspaceFile}
+            />
+          ) : sidebarTab === "outline" ? (
             <nav className="app-outline" aria-label="Document outline" aria-busy={sourceMode && analysis.stale}>
               {outline.length ? outline.map((item) => (
                 <button
                   className="app-outline-item"
+                  data-active={item.id === activeHeadingId || undefined}
+                  data-level={item.level}
                   disabled={sourceMode && analysis.stale}
                   key={item.id}
                   onClick={() => scrollToHeading(item)}
-                  style={{ "--outline-depth": item.level - 1 } as CSSProperties}
+                  style={{ "--outline-depth": Math.min(item.level - 1, 4) } as CSSProperties}
                   title={item.text}
                   type="button"
                 >
-                  {item.text}
+                  {item.text || <span className="app-outline-untitled">Untitled section</span>}
                 </button>
               )) : (
                 <div className="app-sidebar-empty">
-                  <Icon icon={ListTree} size={22} />
-                  <span>Add headings to build an outline.</span>
+                  <span className="app-sidebar-empty-icon"><Icon icon={ListTree} size={20} /></span>
+                  <strong>No headings yet</strong>
+                  <span>Start a line with <code>#</code> to add a section to the outline.</span>
                 </div>
               )}
             </nav>
           ) : (
             <div className="app-recents">
-              {recents.length ? recents.map((item) => (
-                <div className="app-recent-row" key={item.path}>
-                  <button className="app-recent-document" onClick={() => requestOpenPath(item.path)} type="button">
-                    <Icon icon={FileText} size={17} />
-                    <span className="app-recent-copy">
-                      <span className="app-recent-name">{item.name}</span>
-                      <span className="app-recent-path">{item.path}</span>
-                    </span>
-                    <span className="app-recent-time">{formatRecentTime(item.touchedAt)}</span>
-                  </button>
-                  {desktop.isNative && (
+              {recents.length ? <>
+                {recents.map((item) => (
+                  <div className="app-recent-row" data-current={item.path === documentSnapshot.path || undefined} key={item.path}>
+                    <button className="app-recent-document" onClick={() => requestOpenPath(item.path)} type="button" title={item.path}>
+                      <Icon icon={FileText} size={17} />
+                      <span className="app-recent-copy">
+                        <span className="app-recent-name">{item.name}</span>
+                        <span className="app-recent-path">{parentDirectory(item.path)}</span>
+                      </span>
+                      <span className="app-recent-time">{formatRecentTime(item.touchedAt)}</span>
+                    </button>
+                    <span className="app-recent-actions">
+                    {desktop.isNative && (
+                      <button
+                        aria-label={`Show ${item.name} in folder`}
+                        className="app-reveal-button"
+                        onClick={() => desktop.revealFile(item.path)}
+                        title="Show in folder"
+                        type="button"
+                      >
+                        <Icon icon={Folder} size={15} />
+                      </button>
+                    )}
                     <button
-                      aria-label={`Show ${item.name} in folder`}
+                      aria-label={`Remove ${item.name} from recent documents`}
                       className="app-reveal-button"
-                      onClick={() => desktop.revealFile(item.path)}
-                      title="Show in folder"
+                      onClick={() => setRecents(current => current.filter(entry => entry.path !== item.path))}
+                      title="Remove from list"
                       type="button"
                     >
-                      <Icon icon={Folder} size={15} />
+                      <Icon icon={X} size={15} />
                     </button>
-                  )}
-                </div>
-              )) : (
+                    </span>
+                  </div>
+                ))}
+                <button className="app-recents-clear" onClick={() => setRecents([])} type="button">Clear recent documents</button>
+              </> : (
                 <div className="app-sidebar-empty">
-                  <Icon icon={Clock3} size={22} />
-                  <span>Your recent documents will appear here.</span>
+                  <span className="app-sidebar-empty-icon"><Icon icon={Clock3} size={20} /></span>
+                  <strong>Nothing here yet</strong>
+                  <span>Documents you open or save will appear here.</span>
                 </div>
               )}
             </div>
@@ -849,15 +1378,15 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             <div className="app-toolbar-group">
               <ToolbarButton active={!sourceMode && active.bold} disabled={sourceMode} icon={Bold} label="Bold" onClick={() => editor?.commands.toggleMark("strong")} shortcut="Ctrl+B" />
               <ToolbarButton active={!sourceMode && active.italic} disabled={sourceMode} icon={Italic} label="Italic" onClick={() => editor?.commands.toggleMark("em")} shortcut="Ctrl+I" />
-              <ToolbarButton active={!sourceMode && active.strike} disabled={sourceMode} icon={Strikethrough} label="Strikethrough" onClick={() => editor?.commands.toggleMark("strike")} />
-              <ToolbarButton active={!sourceMode && active.code} disabled={sourceMode} icon={Code2} label="Inline code" onClick={() => editor?.commands.toggleMark("code")} />
+              <ToolbarButton active={!sourceMode && active.strike} disabled={sourceMode} icon={Strikethrough} label="Strikethrough" onClick={() => editor?.commands.toggleMark("strike")} shortcut="Ctrl+Shift+X" />
+              <ToolbarButton active={!sourceMode && active.code} disabled={sourceMode} icon={Code2} label="Inline code" onClick={() => editor?.commands.toggleMark("code")} shortcut="Ctrl+E" />
             </div>
             <span className="app-toolbar-divider" />
             <div className="app-toolbar-group">
               <ToolbarButton disabled={sourceMode || exporting} icon={Sigma} label="Insert math" onClick={() => { actions.run("math"); }} shortcut={desktop.isMac ? "⌘Shift+M" : "Ctrl+Shift+M"} />
-              <ToolbarButton disabled={sourceMode} icon={Link2} label="Add or edit link" onClick={insertLink} />
+              <ToolbarButton active={!sourceMode && !!editor?.state.isActive.mark("link")} disabled={sourceMode} icon={Link2} label="Add or edit link" onClick={() => { actions.run("link"); }} shortcut="Ctrl+K" />
               <ToolbarButton disabled={sourceMode} icon={ImagePlus} label="Insert image" onClick={() => void insertImage()} />
-              <ToolbarButton disabled={sourceMode} icon={Table2} label="Insert table" onClick={() => editor?.ui?.createTable()} />
+              <ToolbarButton disabled={sourceMode} icon={Table2} label="Insert table" onClick={() => { actions.run("table"); }} shortcut="Ctrl+T" />
             </div>
             <span className="app-toolbar-divider" />
             <div className="app-toolbar-group app-source-tools">
@@ -875,6 +1404,33 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           {searchOpen && <FindBar options={searchOptions} onOptions={options => { setSearchOptions(options); setSearchIndex(-1); }}
             replacement={replacement} onReplacement={setReplacement} results={searchResults} index={searchIndex}
             focusRequest={searchFocusRequest} onNext={nextMatch} onReplace={replaceMatches} onClose={closeSearch} />}
+
+          {externalChange && (
+            <div className="app-external-banner" role="status">
+              <span className="app-external-banner-copy">
+                <Icon icon={RefreshCw} size={15} />
+                {externalChange === "deleted"
+                  ? "This file was moved or removed on disk."
+                  : dirty
+                    ? "This file changed outside Markora. Reloading will replace your unsaved edits."
+                    : "This file changed outside Markora."}
+              </span>
+              <div className="app-external-banner-actions">
+                {externalChange === "modified" ? (
+                  <button className="app-external-button app-external-button-primary" onClick={() => { void reloadFromDisk(); }} type="button">
+                    Reload from disk
+                  </button>
+                ) : (
+                  <button className="app-external-button app-external-button-primary" onClick={() => { void saveAfterExternalDelete(); }} type="button">
+                    Save again
+                  </button>
+                )}
+                <button className="app-external-button" onClick={() => setExternalChange(null)} type="button">
+                  Keep current
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="app-document-viewport" ref={viewportRef} inert={savingCopy} data-source-mode={sourceMode || undefined}>
             <div className="app-editor" hidden={sourceMode} ref={editorHostRef} />
@@ -898,22 +1454,43 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             <div className="app-status-leading">
               <button
                 className="app-file-location"
+                data-state={dirty ? "edited" : documentSnapshot.path ? "saved" : "ready"}
                 disabled={!documentSnapshot.path || !desktop.isNative}
                 onClick={() => documentSnapshot.path && desktop.revealFile(documentSnapshot.path)}
-                title={documentSnapshot.path ?? "Save the document to choose a location"}
+                title={documentSnapshot.path ? `${documentSnapshot.path}${desktop.isNative ? "\nClick to show in folder" : ""}` : "Save the document to choose a location"}
                 type="button"
               >
-                {dirty ? "Edited" : documentSnapshot.path ? "Saved" : "Ready"}
+                {saving ? "Saving…" : dirty ? "Edited" : documentSnapshot.path ? "Saved" : "Ready"}
               </button>
               {sourceMode && <span className="app-mode-indicator"><Icon icon={FileCode} size={13} /> Source</span>}
+              {focusMode && <span className="app-mode-indicator"><Icon icon={Maximize2} size={12} /> Focus</span>}
+              {preferences.typewriterMode && <span className="app-mode-indicator">Typewriter</span>}
+              {statusNotice && <span className="app-status-notice" role="status">{statusNotice}</span>}
             </div>
             <div className="app-document-stats" aria-label={`${wordCount} words, ${characterCount} characters`}>
-              <span>{wordCount.toLocaleString()} words</span>
+              {selectionWords > 0 && <span className="app-selection-stat">{selectionWords.toLocaleString()} selected</span>}
+              <span>{wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}</span>
               <span>{characterCount.toLocaleString()} characters</span>
+              {readingTime && <span className="app-reading-time">{readingTime}</span>}
+              {zoom !== 1 && (
+                <button className="app-status-button" onClick={() => { actions.run("zoomReset"); }} title="Reset zoom" type="button">
+                  {Math.round(zoom * 100)}%
+                </button>
+              )}
+              <button aria-label="Keyboard shortcuts" className="app-status-button app-status-icon" onClick={() => { actions.run("shortcuts"); }}
+                title={`Keyboard shortcuts (${desktop.isMac ? "⌘?" : "Ctrl+?"})`} type="button">
+                <Icon icon={Keyboard} size={14} />
+              </button>
             </div>
           </footer>
         </main>
       </div>
+
+      {focusMode && (
+        <button className="app-focus-exit" onClick={() => { actions.run("focus"); }} type="button">
+          <Icon icon={Minimize2} size={14} /> Exit focus mode
+        </button>
+      )}
 
       {dropFileName && (
         <div className="app-drop-overlay" role="status">
@@ -992,10 +1569,31 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
         </Dialog>
       )}
 
+      {shortcutsOpen && <ShortcutsDialog isMac={desktop.isMac} onClose={() => setShortcutsOpen(false)} />}
+      {preferencesOpen && (
+        <PreferencesDialog
+          preferences={preferences}
+          isNative={desktop.isNative}
+          onChange={setPreferences}
+          onClose={() => setPreferencesOpen(false)}
+        />
+      )}
+      {quickOpenOpen && (
+        <QuickOpenDialog
+          items={quickOpenItems}
+          currentPath={documentSnapshot.path}
+          hasFolder={Boolean(workspaceTree)}
+          onSelect={path => { void openPath(path); }}
+          onOpenFolder={() => { void openFolder(); }}
+          onClose={() => setQuickOpenOpen(false)}
+        />
+      )}
+      {linkRequest && <LinkDialog request={linkRequest} onCancel={() => setLinkRequest(null)} onSubmit={applyLink} />}
+
       {error && (
         <div className="app-toast" role="alert">
-          <strong>Error</strong>
-          <span>{error}</span>
+          <span className="app-toast-icon"><Icon icon={CircleAlert} size={17} /></span>
+          <span className="app-toast-copy"><strong>Something went wrong</strong><span>{error}</span></span>
           <button aria-label="Dismiss" onClick={() => setError(null)} type="button"><Icon icon={X} size={16} /></button>
         </div>
       )}

@@ -3,8 +3,15 @@ import { createApplicationActions, matchApplicationShortcut, type ApplicationAct
 
 function bindings(undo: ApplicationActionBindings["undo"]): ApplicationActionBindings {
   const disabled = { enabled: () => false, run() {} };
-  return { undo, redo: disabled, new: disabled, open: disabled, save: disabled, saveAs: disabled,
-    exportHtml: disabled, exportPdf: disabled, math: disabled, search: disabled, source: disabled, sidebar: disabled };
+  return {
+    undo, redo: disabled, new: disabled, open: disabled, openFolder: disabled, quickOpen: disabled,
+    save: disabled, saveAs: disabled, exportHtml: disabled, exportPdf: disabled, math: disabled,
+    search: disabled, source: disabled, sidebar: disabled, focus: disabled, typewriter: disabled,
+    link: disabled, table: disabled, horizontalRule: disabled, paragraph: disabled,
+    heading1: disabled, heading2: disabled, heading3: disabled, heading4: disabled, heading5: disabled, heading6: disabled,
+    blockquote: disabled, codeBlock: disabled, bulletList: disabled, orderedList: disabled, taskList: disabled,
+    copyMarkdown: disabled, preferences: disabled, shortcuts: disabled, zoomIn: disabled, zoomOut: disabled, zoomReset: disabled,
+  };
 }
 
 describe("application command routing", () => {
@@ -44,5 +51,33 @@ describe("application command routing", () => {
     expect(matchApplicationShortcut({ ...event, altKey: true }, true)).toBeNull();
     expect(matchApplicationShortcut({ ...event, key: "s", shiftKey: true }, true)).toBe("saveAs");
     expect(matchApplicationShortcut({ ...event, key: "n", shiftKey: true }, true)).toBeNull();
+  });
+
+  it("routes view, link and zoom shortcuts across keyboard layouts", () => {
+    const event = { key: "f", code: "KeyF", ctrlKey: true, metaKey: false, shiftKey: true, altKey: false, isComposing: false };
+    expect(matchApplicationShortcut(event, true)).toBe("focus");
+    expect(matchApplicationShortcut({ ...event, shiftKey: false }, true)).toBe("search");
+    expect(matchApplicationShortcut({ ...event, key: "?", code: "Slash" }, true)).toBe("shortcuts");
+    expect(matchApplicationShortcut({ ...event, key: "/", code: "Slash", shiftKey: false }, true)).toBe("source");
+    expect(matchApplicationShortcut({ ...event, key: "|", code: "Backslash" }, true)).toBe("sidebar");
+    expect(matchApplicationShortcut({ ...event, key: "k", code: "KeyK", shiftKey: false }, true)).toBe("link");
+    expect(matchApplicationShortcut({ ...event, key: "=", code: "Equal", shiftKey: false }, true)).toBe("zoomIn");
+    expect(matchApplicationShortcut({ ...event, key: "+", code: "Equal" }, true)).toBe("zoomIn");
+    expect(matchApplicationShortcut({ ...event, key: "-", code: "Minus", shiftKey: false }, true)).toBe("zoomOut");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: true }, true)).toBe("zoomReset");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, true)).toBe("paragraph");
+    expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, true)).toBe("heading2");
+    expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, false)).toBeNull();
+    expect(matchApplicationShortcut({ ...event, key: "t", code: "KeyT", shiftKey: false }, true)).toBe("table");
+    expect(matchApplicationShortcut({ ...event, key: "q", code: "KeyQ", shiftKey: true }, true)).toBe("blockquote");
+    expect(matchApplicationShortcut({ ...event, key: "k", code: "KeyK", shiftKey: true }, true)).toBe("codeBlock");
+    expect(matchApplicationShortcut({ ...event, key: "}", code: "BracketRight", shiftKey: true }, true)).toBe("bulletList");
+    expect(matchApplicationShortcut({ ...event, key: "{", code: "BracketLeft", shiftKey: true }, true)).toBe("orderedList");
+    expect(matchApplicationShortcut({ ...event, key: "l", code: "KeyL", shiftKey: true }, true)).toBe("taskList");
+    expect(matchApplicationShortcut({ ...event, key: "c", code: "KeyC", shiftKey: true }, true)).toBe("copyMarkdown");
+    expect(matchApplicationShortcut({ ...event, key: "p", code: "KeyP", shiftKey: false }, false)).toBe("quickOpen");
+    expect(matchApplicationShortcut({ ...event, key: "o", code: "KeyO", shiftKey: true }, false)).toBe("openFolder");
+    expect(matchApplicationShortcut({ ...event, key: ",", code: "Comma", shiftKey: false }, false)).toBe("preferences");
+    expect(matchApplicationShortcut({ ...event, key: "k", metaKey: false, ctrlKey: false, shiftKey: false }, true)).toBeNull();
   });
 });

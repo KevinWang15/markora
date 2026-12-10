@@ -68,12 +68,21 @@ importers:
       markora:
         specifier: workspace:*
         version: link:../core
+      markora-extension-alerts:
+        specifier: workspace:*
+        version: link:../extension-alerts
       markora-extension-diagrams:
         specifier: workspace:^
         version: link:../extension-diagrams
       markora-extension-footnotes:
         specifier: workspace:*
         version: link:../extension-footnotes
+      markora-extension-frontmatter:
+        specifier: workspace:*
+        version: link:../extension-frontmatter
+      markora-extension-html:
+        specifier: workspace:*
+        version: link:../extension-html
       markora-extension-math:
         specifier: workspace:^
         version: link:../extension-math

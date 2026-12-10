@@ -3,6 +3,8 @@ import type { ContextMenuItem } from "markora-ui";
 export type ApplicationActionId =
   | "new"
   | "open"
+  | "openFolder"
+  | "quickOpen"
   | "save"
   | "saveAs"
   | "undo"
@@ -12,7 +14,31 @@ export type ApplicationActionId =
   | "math"
   | "search"
   | "source"
-  | "sidebar";
+  | "sidebar"
+  | "focus"
+  | "typewriter"
+  | "link"
+  | "table"
+  | "horizontalRule"
+  | "paragraph"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "heading4"
+  | "heading5"
+  | "heading6"
+  | "blockquote"
+  | "codeBlock"
+  | "bulletList"
+  | "orderedList"
+  | "taskList"
+  | "copyMarkdown"
+  | "preferences"
+  | "shortcuts"
+  | "zoomIn"
+  | "zoomOut"
+  | "zoomReset";
+
 export type ApplicationAction = Readonly<{
   enabled(): boolean;
   run(): void | Promise<void>;
@@ -51,8 +77,27 @@ export function createApplicationActions(
   return { can, run, bindHistoryMenu };
 }
 
+/** Rich-formatting actions that should only claim shortcuts when focused in rich text. */
+export const RICH_ONLY_ACTIONS: ReadonlySet<ApplicationActionId> = new Set([
+  "paragraph",
+  "heading1",
+  "heading2",
+  "heading3",
+  "heading4",
+  "heading5",
+  "heading6",
+  "blockquote",
+  "codeBlock",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "table",
+  "horizontalRule",
+  "copyMarkdown",
+]);
+
 /** Match only supported modifier combinations. The host supplies editing-surface
- * ownership so an input or dialog keeps its own Undo/Redo behavior. */
+ * ownership so an input or dialog keeps its own Undo/Redo and typing behavior. */
 export function matchApplicationShortcut(
   event: Pick<
     KeyboardEvent,
@@ -74,12 +119,36 @@ export function matchApplicationShortcut(
   }
   if (event.shiftKey) {
     if (key === "s") return "saveAs";
+    if (key === "o") return "openFolder";
     if (key === "m") return "math";
-    if (key === "\\") return "sidebar";
+    if (key === "f") return "focus";
+    if (key === "\\" || key === "|" || event.code === "Backslash") return "sidebar";
+    if (key === "?" || event.code === "Slash") return "shortcuts";
+    if (key === "+") return "zoomIn";
+    if (key === "0" || key === ")" || event.code === "Digit0") return "zoomReset";
+    if (ownsHistory) {
+      if (key === "q") return "blockquote";
+      if (key === "k") return "codeBlock";
+      if (key === "]" || key === "}" || event.code === "BracketRight") return "bulletList";
+      if (key === "[" || key === "{" || event.code === "BracketLeft") return "orderedList";
+      if (key === "l") return "taskList";
+      if (key === "c") return "copyMarkdown";
+    }
     return null;
   }
   if (event.code === "Slash" || key === "/") return "source";
   switch (key) {
+    case "=":
+    case "+":
+      return "zoomIn";
+    case "-":
+      return "zoomOut";
+    case "k":
+      return "link";
+    case "p":
+      return "quickOpen";
+    case ",":
+      return "preferences";
     case "n":
       return "new";
     case "o":
@@ -90,6 +159,29 @@ export function matchApplicationShortcut(
     case "h":
       return "search";
     default:
-      return null;
+      break;
   }
+  if (ownsHistory) {
+    switch (key) {
+      case "0":
+        return "paragraph";
+      case "1":
+        return "heading1";
+      case "2":
+        return "heading2";
+      case "3":
+        return "heading3";
+      case "4":
+        return "heading4";
+      case "5":
+        return "heading5";
+      case "6":
+        return "heading6";
+      case "t":
+        return "table";
+      default:
+        return null;
+    }
+  }
+  return null;
 }

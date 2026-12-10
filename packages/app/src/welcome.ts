@@ -1,6 +1,6 @@
 export const welcomeMarkdown = `# Welcome to Markora
 
-Markora is a calm, local-first home for your Markdown documents.
+Markora is a hackable, Typora-style Markdown editor — local-first on your desktop, and built to embed anywhere on the web.
 
 ## Start writing
 
@@ -13,9 +13,14 @@ Everything you type is Markdown, rendered as you write. Use the toolbar or famil
 | Feature | Shortcut |
 | --- | --- |
 | Open a document | Ctrl+O |
+| Quick open file | Ctrl+P |
 | Save | Ctrl+S |
+| Preferences | Ctrl+, |
 | Toggle source mode | Ctrl+/ (Cmd+/ on macOS) |
 | Toggle the sidebar | Ctrl+Shift+\\ |
+| Focus mode | Ctrl+Shift+F |
+| Insert a link | Ctrl+K |
+| See every shortcut | Ctrl+Shift+/ |
 
 ## Code that reads like code
 

@@ -1,13 +1,17 @@
 # Markora App
 
-Markora App is the installable, local-first desktop home for the Markora editor. It uses NW.js and keeps document persistence in the desktop host while reusing the `markora` and `markora-ui` packages for editing.
+Markora App is the installable, local-first desktop edition of Markora — a hackable, Typora-style Markdown editor built to embed anywhere on the web. It uses NW.js and keeps document persistence in the desktop host while reusing the `markora` and `markora-ui` packages for editing.
 
 ## Product features
 
 - Native Markdown open, save, save-as, launch-with-file, drag-to-open, and single-instance flows
 - Unsaved-change protection for new, open, and close actions
 - Syntax-highlighted whole-document source mode with `Ctrl+/` or `Cmd+/`
-- Outline navigation, recent documents, word and character counts
+- Folder workspace tree, quick file switcher (`Ctrl+P`), outline navigation that follows the section in view, recent documents, and word, character, selection and reading-time counts
+- Focus mode (`Ctrl+Shift+F`) with active-paragraph dimming, typewriter mode, editor zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+Shift+0`), and a keyboard shortcut reference (`Ctrl+Shift+/`)
+- Preferences (`Ctrl+,`) for typography, page width, line height, auto-pairing, spell check, typewriter mode, and optional auto-save
+- Automatic detection of external file edits with one-click reload from disk
+- YAML front matter, GitHub alerts, sanitized HTML block previews, math, diagrams, footnotes, `[TOC]`, in-app link insertion (`Ctrl+K`), and a compact find-and-replace panel
 - Light, dark, and system appearance modes
 - Native menus and familiar document shortcuts
 - Images copied to a sibling `<document>.assets` directory when a document has been saved
