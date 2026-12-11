@@ -307,10 +307,27 @@ button {
     font-size: 12.5px;
     font-weight: 460;
     gap: 8px;
+    letter-spacing: normal;
     line-height: 1.3;
     min-height: 29px;
     padding: 4px 10px 4px 9px;
+    text-transform: none;
     transition: background-color 80ms ease, color 80ms ease;
+  }
+
+  .app-select optgroup {
+    border-top: 1px solid var(--app-border);
+    color: var(--app-text-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    margin-top: 6px;
+    padding-top: 10px;
+    text-transform: uppercase;
+  }
+
+  .app-select optgroup option {
+    margin-top: 2px;
   }
 
   .app-select option:hover,
