@@ -10,7 +10,7 @@ export const markdownEditorCodeHighlightStyle = HighlightStyle.define([
   { tag: tags.strikethrough, textDecoration: "line-through" },
   { tag: tags.keyword, color: "var(--mdw-syntax-keyword, #cf222e)" },
   {
-    tag: [tags.atom, tags.bool, tags.url, tags.contentSeparator, tags.labelName, tags.number],
+    tag: [tags.atom, tags.bool, tags.url, tags.contentSeparator, tags.labelName, tags.number, tags.standard(tags.variableName)],
     color: "var(--mdw-syntax-literal, #0550ae)",
   },
   { tag: [tags.literal, tags.inserted], color: "var(--mdw-syntax-literal, #0550ae)" },
@@ -23,7 +23,14 @@ export const markdownEditorCodeHighlightStyle = HighlightStyle.define([
     color: "var(--mdw-syntax-name, #24292f)",
   },
   {
-    tag: [tags.definition(tags.propertyName), tags.propertyName, tags.special(tags.variableName), tags.macroName],
+    tag: [
+      tags.function(tags.definition(tags.variableName)),
+      tags.function(tags.variableName),
+      tags.definition(tags.propertyName),
+      tags.propertyName,
+      tags.special(tags.variableName),
+      tags.macroName,
+    ],
     color: "var(--mdw-syntax-property, #8250df)",
   },
   { tag: [tags.typeName, tags.namespace, tags.className], color: "var(--mdw-syntax-type, #953800)" },
