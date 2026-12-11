@@ -70,6 +70,12 @@ describe.each(entries)("%s front matter extension", (_, createEditor) => {
       name: "markora-extension-frontmatter",
       version: "0.0.1",
     });
+    expect(editor.view.state.selection.empty).toBe(true);
+    expect(editor.view.state.selection.$from.parent.textContent).toBe("Body");
+    editor.focus("end");
+    editor.focus("start");
+    expect(editor.view.state.selection.empty).toBe(true);
+    expect(editor.view.state.selection.$from.parent.textContent).toBe("Body");
   });
 
   it("does not claim thematic breaks, unclosed blocks, or non-head metadata", () => {

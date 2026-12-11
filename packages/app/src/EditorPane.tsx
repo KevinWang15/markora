@@ -905,6 +905,10 @@ export const EditorPane = memo(function EditorPane({
       editor.view.dom.removeEventListener("focusout", breakInputHistory);
       untrackAssets();
       untrackErrors();
+      if (loadFocusFrameRef.current !== null) {
+        window.cancelAnimationFrame(loadFocusFrameRef.current);
+        loadFocusFrameRef.current = null;
+      }
       setSlashMenu(null);
       editor.destroy();
       editorRef.current = null;
@@ -933,6 +937,8 @@ export const EditorPane = memo(function EditorPane({
       }
     };
   }, [controller, parkedTabsRef, sourceModeRef]);
+
+  const loadFocusFrameRef = useRef<number | null>(null);
 
   const loadDocument = useCallback(
     (
@@ -978,14 +984,18 @@ export const EditorPane = memo(function EditorPane({
       outlineRevisionRef.current += 1;
       setOutlineRevision(outlineRevisionRef.current);
       setDocumentRevision((revision) => revision + 1);
-      window.requestAnimationFrame(() => {
+      if (loadFocusFrameRef.current !== null) {
+        window.cancelAnimationFrame(loadFocusFrameRef.current);
+      }
+      loadFocusFrameRef.current = window.requestAnimationFrame(() => {
+        loadFocusFrameRef.current = null;
         if (isActivePaneRef.current) {
           if (sourceModeRef.current) sourceEditorRef.current?.focus();
           else if (restore) editorRef.current?.focus();
           else editorRef.current?.focus("start");
         }
-        if (restore && viewportRef.current && !sourceModeRef.current) {
-          viewportRef.current.scrollTop = restore.scrollTop;
+        if (viewportRef.current && !sourceModeRef.current) {
+          viewportRef.current.scrollTop = restore?.scrollTop ?? 0;
         }
       });
     },

@@ -44,7 +44,7 @@ normalizeMarkdownEditorMessages,
 type MarkdownEditorMessages,
 } from "./editorMessages";
 import { createCodeBlockOuterSelectionPlugin,createCodeFenceEditingPlugin,createHeadingEditingPlugin,createHorizontalRulePlugin,createImagePlugin,createInputRuleRecoveryPlugin,createMarkBoundaryPlugin,createMarkdownRevealPlugin,type RevealMarkConfig } from "./editorPlugins";
-import { createReadOnlySelectionPlugin,getSelectionKind,readOnlySelection,readOnlyStartSelection,resolveSelectionTarget,snapshotSelection as snapshotBaseSelection } from "./editorSelection";
+import { createReadOnlySelectionPlugin,getSelectionKind,initialEditorSelection,readOnlySelection,resolveSelectionTarget,snapshotSelection as snapshotBaseSelection } from "./editorSelection";
 import { createStateEventEmitter } from "./editorStateEvents";
 import { createChangeContext,createTransactionDispatcher } from "./editorTransactionRuntime";
 import { MarkdownEditorExtensionError } from "./extensionApi";
@@ -1477,7 +1477,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     const nextState = EditorState.create({
       doc: nextDoc,
       plugins,
-      selection: runtimeOptions.editable ? undefined : readOnlyStartSelection(nextDoc),
+      selection: initialEditorSelection(nextDoc, runtimeOptions.editable),
     });
     const callbackErrors: unknown[] = [];
 
@@ -2248,7 +2248,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     const initialState = EditorState.create({
       doc,
       plugins,
-      selection: runtimeOptions.editable ? resolvedInitialSelection : readOnlyStartSelection(doc, resolvedInitialSelection),
+      selection: initialEditorSelection(doc, runtimeOptions.editable, resolvedInitialSelection),
     });
 
     const baseNodeViews: Record<string, NodeViewConstructor> = {

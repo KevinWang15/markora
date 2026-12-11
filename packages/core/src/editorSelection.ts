@@ -4,6 +4,15 @@ import { ManagedBlockCursor } from "./managedBlockCursor";
 import type { MarkdownEditorSelectionTarget } from "./editorApi";
 import type { MarkdownEditorSelectionKind, MarkdownEditorSelectionSnapshot } from "./editorEvents";
 
+/**
+ * Default start-of-document selection: prefer a collapsed text caret at the
+ * first editable textblock instead of creating a NodeSelection on a leading
+ * block atom (e.g. YAML front matter, diagram, math block, TOC, or rule).
+ */
+export function defaultStartSelection(doc: ProseMirrorNode): Selection {
+  return Selection.findFrom(doc.resolve(0), 1, true) ?? Selection.atStart(doc);
+}
+
 export function resolveSelectionTarget(
   doc: ProseMirrorNode,
   target: MarkdownEditorSelectionTarget,
@@ -13,7 +22,7 @@ export function resolveSelectionTarget(
   }
 
   if (target === "start") {
-    return Selection.atStart(doc);
+    return defaultStartSelection(doc);
   }
 
   if (target === "end") {
@@ -95,8 +104,18 @@ export function readOnlySelection(doc: ProseMirrorNode, selection: Selection): S
 }
 
 /** A new state's selection, given or the document's start, as a read-only editor keeps it. */
-export function readOnlyStartSelection(doc: ProseMirrorNode, selection: Selection = Selection.atStart(doc)): Selection {
+export function readOnlyStartSelection(doc: ProseMirrorNode, selection: Selection = defaultStartSelection(doc)): Selection {
   return readOnlySelection(doc, selection) ?? selection;
+}
+
+/** Initial or reset selection for an editor state, respecting editable vs read-only rules. */
+export function initialEditorSelection(
+  doc: ProseMirrorNode,
+  editable: boolean,
+  selection?: Selection,
+): Selection {
+  const start = selection ?? defaultStartSelection(doc);
+  return editable ? start : readOnlyStartSelection(doc, start);
 }
 
 /** Keeps a read-only editor's selection the one readOnlySelection gives, whatever set or mapped it. */

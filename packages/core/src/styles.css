@@ -81,6 +81,14 @@
   outline-offset: var(--mdw-selection-ring-offset, 2px);
 }
 
+/* A ProseMirror NodeSelection already shows the outline ring above; suppress
+   the redundant native ::selection tint painted across non-editable atom text. */
+.mdw-host .ProseMirror .mdw-atom.ProseMirror-selectednode :not(input):not(textarea)::selection,
+.mdw-host .ProseMirror .mdw-atom.ProseMirror-selectednode::selection {
+  background: transparent;
+  color: inherit;
+}
+
 .mdw-host .ProseMirror.ProseMirror-focused .ProseMirror-gapcursor {
   display: block;
 }

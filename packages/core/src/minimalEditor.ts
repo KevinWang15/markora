@@ -53,7 +53,7 @@ createHorizontalRulePlugin,
 createImagePlugin,
 createInputRuleRecoveryPlugin,
 } from "./editorPlugins";
-import { createReadOnlySelectionPlugin,readOnlySelection,readOnlyStartSelection,resolveSelectionTarget,snapshotSelection as snapshotBaseSelection } from "./editorSelection";
+import { createReadOnlySelectionPlugin,initialEditorSelection,readOnlySelection,resolveSelectionTarget,snapshotSelection as snapshotBaseSelection } from "./editorSelection";
 import { createStateEventEmitter } from "./editorStateEvents";
 import { createChangeContext,createTransactionDispatcher } from "./editorTransactionRuntime";
 import { MarkdownEditorExtensionError } from "./extensionApi";
@@ -682,7 +682,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     const initialState = EditorState.create({
       doc,
       plugins,
-      selection: runtimeOptions.editable ? resolvedInitialSelection : readOnlyStartSelection(doc, resolvedInitialSelection),
+      selection: initialEditorSelection(doc, runtimeOptions.editable, resolvedInitialSelection),
     });
 
     view = new EditorView(element, {
@@ -795,7 +795,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     const nextState = EditorState.create({
       doc: nextDoc,
       plugins,
-      selection: runtimeOptions.editable ? undefined : readOnlyStartSelection(nextDoc),
+      selection: initialEditorSelection(nextDoc, runtimeOptions.editable),
     });
     changeEmitter.cancel();
     assetController.cancelAll();
