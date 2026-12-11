@@ -383,6 +383,10 @@ export type MarkoraDesktopBridge = Readonly<{
   showMessageBox: (options: NativeMessageBoxOptions) => Promise<number>;
   showContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) => Promise<string | null>;
   stageContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) => Promise<string | null>;
+  listDictionaryWords: () => Promise<string[]>;
+  addDictionaryWord: (word: string) => Promise<string[]>;
+  removeDictionaryWord: (word: string) => Promise<string[]>;
+  onDictionaryChanged: (listener: (words: string[]) => void) => () => void;
   clipboardRead: () => Promise<NativeClipboardContent>;
   clipboardWrite: (content: NativeClipboardContent) => Promise<void>;
   openDocument: () => Promise<Readonly<{ path: string; content: string }> | null>;

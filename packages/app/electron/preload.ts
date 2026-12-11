@@ -186,6 +186,21 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
     });
   },
 
+  listDictionaryWords: () =>
+    ipcRenderer.invoke("markora:listDictionaryWords"),
+
+  addDictionaryWord: (word: string) =>
+    ipcRenderer.invoke("markora:addDictionaryWord", word),
+
+  removeDictionaryWord: (word: string) =>
+    ipcRenderer.invoke("markora:removeDictionaryWord", word),
+
+  onDictionaryChanged: (listener: (words: string[]) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, words: string[]) => listener(words);
+    ipcRenderer.on("markora:dictionaryChanged", handler);
+    return () => { ipcRenderer.removeListener("markora:dictionaryChanged", handler); };
+  },
+
   clipboardRead: () =>
     ipcRenderer.invoke("markora:clipboardRead"),
 

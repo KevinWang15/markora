@@ -17,6 +17,7 @@ import {
   net,
   protocol,
   screen,
+  session,
   shell,
   type MenuItemConstructorOptions,
   type Point,
@@ -764,6 +765,23 @@ function escapeMenuLabel(text: string): string {
   return text.replace(/&/gu, "&&");
 }
 
+async function listSortedDictionaryWords(): Promise<string[]> {
+  try {
+    const words = await session.defaultSession.listWordsInSpellCheckerDictionary();
+    return [...new Set(words)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  } catch {
+    return [];
+  }
+}
+
+async function broadcastDictionaryWords(): Promise<string[]> {
+  const words = await listSortedDictionaryWords();
+  for (const managed of managedWindows.values()) {
+    managed.send("markora:dictionaryChanged", words);
+  }
+  return words;
+}
+
 function buildSpellcheckMenuItems(
   win: BrowserWindow,
   params: Electron.ContextMenuParams,
@@ -791,6 +809,7 @@ function buildSpellcheckMenuItems(
       label: `Add “${escapeMenuLabel(word)}” to Dictionary`,
       click: () => {
         win.webContents.session.addWordToSpellCheckerDictionary(word);
+        void broadcastDictionaryWords();
         onHandled?.();
       },
     },
@@ -1312,6 +1331,26 @@ function registerIpcHandlers() {
       });
     },
   );
+
+  ipcMain.handle("markora:listDictionaryWords", async () => {
+    return await listSortedDictionaryWords();
+  });
+
+  ipcMain.handle("markora:addDictionaryWord", async (_event, rawWord: string) => {
+    const word = typeof rawWord === "string" ? rawWord.trim() : "";
+    if (word && !/\s/u.test(word)) {
+      session.defaultSession.addWordToSpellCheckerDictionary(word);
+    }
+    return await broadcastDictionaryWords();
+  });
+
+  ipcMain.handle("markora:removeDictionaryWord", async (_event, rawWord: string) => {
+    const word = typeof rawWord === "string" ? rawWord.trim() : "";
+    if (word) {
+      session.defaultSession.removeWordFromSpellCheckerDictionary(word);
+    }
+    return await broadcastDictionaryWords();
+  });
 
   ipcMain.handle("markora:clipboardRead", async (): Promise<NativeClipboardContent> => {
     const items = await clipboard.read();

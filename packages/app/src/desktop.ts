@@ -376,6 +376,30 @@ export const desktop = {
     return bridge.showContextMenu(serialized, x, y);
   },
 
+  async listDictionaryWords(): Promise<string[]> {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge.listDictionaryWords !== "function") return [];
+    return await bridge.listDictionaryWords();
+  },
+
+  async addDictionaryWord(word: string): Promise<string[]> {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge.addDictionaryWord !== "function") return [];
+    return await bridge.addDictionaryWord(word);
+  },
+
+  async removeDictionaryWord(word: string): Promise<string[]> {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge.removeDictionaryWord !== "function") return [];
+    return await bridge.removeDictionaryWord(word);
+  },
+
+  onDictionaryChanged(listener: (words: string[]) => void): () => void {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge.onDictionaryChanged !== "function") return () => {};
+    return bridge.onDictionaryChanged(listener);
+  },
+
   /** Show a native popup menu built directly from menu specs (file tree, tabs). Resolves
    * to the chosen item id, or null when dismissed; returns null outside the desktop app. */
   popupMenu(items: readonly NativeContextMenuItem[], x?: number, y?: number): Promise<string | null> | null {

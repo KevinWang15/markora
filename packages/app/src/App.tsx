@@ -3346,6 +3346,10 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           onTestUploader={(command) => desktop.testImageUploader(command)}
           onDetectPandoc={(customPath) => desktop.detectPandoc(customPath)}
           onOpenExternal={(url) => desktop.openExternal(url)}
+          onListDictionaryWords={() => desktop.listDictionaryWords()}
+          onAddDictionaryWord={(word) => desktop.addDictionaryWord(word)}
+          onRemoveDictionaryWord={(word) => desktop.removeDictionaryWord(word)}
+          onSubscribeDictionary={(listener) => desktop.onDictionaryChanged(listener)}
           updateResult={updateResult}
           checkingUpdates={checkingUpdates}
           onCheckUpdates={() => { void runUpdateCheck(true); }}

@@ -11,6 +11,7 @@ import Plus from "@lucide/icons/icons/plus";
 import RefreshCw from "@lucide/icons/icons/refresh-cw";
 import Settings from "@lucide/icons/icons/settings";
 import SlidersHorizontal from "@lucide/icons/icons/sliders-horizontal";
+import X from "@lucide/icons/icons/x";
 import type {
   FileAssociationStatus,
   NativeTestUploaderResult,
@@ -135,6 +136,10 @@ export function PreferencesDialog({
   onTestUploader,
   onDetectPandoc,
   onOpenExternal,
+  onListDictionaryWords,
+  onAddDictionaryWord,
+  onRemoveDictionaryWord,
+  onSubscribeDictionary,
   updateResult,
   checkingUpdates = false,
   onCheckUpdates,
@@ -163,6 +168,10 @@ export function PreferencesDialog({
   onTestUploader?: (commandTemplate: string) => Promise<NativeTestUploaderResult>;
   onDetectPandoc?: (customPath?: string) => Promise<PandocDetectResult>;
   onOpenExternal?: (url: string) => void;
+  onListDictionaryWords?: () => Promise<string[]>;
+  onAddDictionaryWord?: (word: string) => Promise<string[]>;
+  onRemoveDictionaryWord?: (word: string) => Promise<string[]>;
+  onSubscribeDictionary?: (listener: (words: string[]) => void) => () => void;
   updateResult?: UpdateCheckResult | null;
   checkingUpdates?: boolean;
   onCheckUpdates?: () => void;
@@ -177,12 +186,39 @@ export function PreferencesDialog({
   const [detectingPandoc, setDetectingPandoc] = useState(false);
   const [pandocStatus, setPandocStatus] = useState<PandocDetectResult | null>(null);
   const [updatingAssoc, setUpdatingAssoc] = useState(false);
+  const [dictWords, setDictWords] = useState<string[]>([]);
+  const [dictLoading, setDictLoading] = useState(false);
+  const [dictInput, setDictInput] = useState("");
+  const [dictBusy, setDictBusy] = useState(false);
   const commandInputRef = useRef<HTMLInputElement>(null);
   const pandocInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab, focusToken]);
+
+  const listDictRef = useRef(onListDictionaryWords);
+  listDictRef.current = onListDictionaryWords;
+  const subscribeDictRef = useRef(onSubscribeDictionary);
+  subscribeDictRef.current = onSubscribeDictionary;
+  const hasDictionaryApi = Boolean(onListDictionaryWords);
+
+  useEffect(() => {
+    if (!isNative || !preferences.spellcheck || !hasDictionaryApi) return;
+    let cancelled = false;
+    setDictLoading(true);
+    void listDictRef.current?.()
+      .then(words => { if (!cancelled) setDictWords(words); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setDictLoading(false); });
+    const unsubscribe = subscribeDictRef.current?.((words) => {
+      if (!cancelled) setDictWords(words);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [isNative, preferences.spellcheck, focusToken, hasDictionaryApi]);
 
   useEffect(() => {
     if (activeTab === "images" && preferences.imageMode === "custom-cli" && initialTab === "images") {
@@ -212,6 +248,32 @@ export function PreferencesDialog({
   };
   const hasChanges = zoom !== 1 || (Object.keys(DEFAULT_PREFERENCES) as (keyof AppPreferences)[])
     .some(key => preferences[key] !== DEFAULT_PREFERENCES[key]);
+
+  const trimmedDictWord = dictInput.trim();
+  const canAddDictWord = Boolean(trimmedDictWord) && !/\s/u.test(trimmedDictWord) && !dictBusy;
+
+  const handleAddDictionaryWord = async () => {
+    if (!onAddDictionaryWord || !canAddDictWord) return;
+    setDictBusy(true);
+    try {
+      const next = await onAddDictionaryWord(trimmedDictWord);
+      setDictWords(next);
+      setDictInput("");
+    } finally {
+      setDictBusy(false);
+    }
+  };
+
+  const handleRemoveDictionaryWord = async (word: string) => {
+    if (!onRemoveDictionaryWord || dictBusy) return;
+    setDictBusy(true);
+    try {
+      const next = await onRemoveDictionaryWord(word);
+      setDictWords(next);
+    } finally {
+      setDictBusy(false);
+    }
+  };
 
   const handleTestUploader = async () => {
     if (!onTestUploader || testingUploader || !preferences.imageUploaderCommand.trim()) return;
@@ -446,6 +508,70 @@ export function PreferencesDialog({
                 checked={preferences.spellcheck}
                 onChange={value => update("spellcheck", value)}
               />
+              {isNative && preferences.spellcheck && onListDictionaryWords && (
+                <div className="app-pref-dict" aria-label="Custom dictionary">
+                  <div className="app-pref-dict-head">
+                    <span className="app-pref-copy">
+                      <strong>Custom dictionary</strong>
+                      <span>Shared across all Markora windows. Right-click a highlighted word to add it here.</span>
+                    </span>
+                    {dictWords.length > 0 && (
+                      <span className="app-pref-dict-count">
+                        {dictWords.length} {dictWords.length === 1 ? "word" : "words"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="app-control-row">
+                    <input
+                      aria-label="Add word to custom dictionary"
+                      autoComplete="off"
+                      className="app-input"
+                      onChange={event => setDictInput(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void handleAddDictionaryWord();
+                        }
+                      }}
+                      placeholder="Add a word (e.g. Markora)"
+                      spellCheck={false}
+                      type="text"
+                      value={dictInput}
+                    />
+                    <button
+                      className="markora-dialog-button"
+                      disabled={!canAddDictWord}
+                      onClick={() => { void handleAddDictionaryWord(); }}
+                      type="button"
+                    >
+                      Add
+                    </button>
+                  </div>
+                  {dictWords.length > 0 ? (
+                    <div className="app-pref-dict-list" role="list" aria-label="Saved dictionary words">
+                      {dictWords.map(word => (
+                        <span className="app-pref-dict-chip" key={word} role="listitem">
+                          <span className="app-pref-dict-word">{word}</span>
+                          <button
+                            aria-label={`Remove "${word}" from dictionary`}
+                            className="app-pref-dict-remove"
+                            disabled={dictBusy}
+                            onClick={() => { void handleRemoveDictionaryWord(word); }}
+                            title={`Remove "${word}" from dictionary`}
+                            type="button"
+                          >
+                            <Icon icon={X} size={12} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="app-pref-dict-empty">
+                      {dictLoading ? "Loading custom dictionary…" : "No custom words added yet."}
+                    </p>
+                  )}
+                </div>
+              )}
               <ToggleRow
                 label="Typewriter mode"
                 description="Keep the active line centered vertically as you write."

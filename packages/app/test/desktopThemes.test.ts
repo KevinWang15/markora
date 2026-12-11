@@ -171,4 +171,17 @@ it("bridges native message boxes and context menus when running in Electron", as
     20,
     "keyboard",
   )).resolves.toBe("a");
+
+  const listDictionaryWords = vi.fn().mockResolvedValue(["Markora"]);
+  const addDictionaryWord = vi.fn().mockResolvedValue(["Markora", "ProseMirror"]);
+  const removeDictionaryWord = vi.fn().mockResolvedValue(["Markora"]);
+  window.markoraDesktop = {
+    listDictionaryWords,
+    addDictionaryWord,
+    removeDictionaryWord,
+  } as unknown as MarkoraDesktopBridge;
+
+  await expect(desktop.listDictionaryWords()).resolves.toEqual(["Markora"]);
+  await expect(desktop.addDictionaryWord("ProseMirror")).resolves.toEqual(["Markora", "ProseMirror"]);
+  await expect(desktop.removeDictionaryWord("ProseMirror")).resolves.toEqual(["Markora"]);
 });
