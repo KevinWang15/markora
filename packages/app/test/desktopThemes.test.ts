@@ -6,6 +6,7 @@ import { desktop, type DesktopMenuActions } from "../src/desktop";
 function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuActions {
   return {
     newDocument: vi.fn(), newWindow: vi.fn(), openDocument: vi.fn(), openFolder: vi.fn(), quickOpen: vi.fn(),
+    recentFiles: [], openRecentFile: vi.fn(), clearRecentFiles: vi.fn(),
     saveDocument: vi.fn(), saveDocumentAs: vi.fn(), closeTab: vi.fn(), findInFolder: vi.fn(),
     exportPdf: vi.fn(), exportHtml: vi.fn(), canExport: true,
     undo: vi.fn(), canUndo: true, redo: vi.fn(), canRedo: false,
@@ -33,6 +34,11 @@ function menuState(overrides: Partial<NativeMenuState> = {}): NativeMenuState {
     canInsertMath: true, canInsertLink: true, showToolbar: true, typewriterMode: false,
     theme: "newsprint",
     themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],
+    recentFiles: [
+      { name: "guide.md", path: "/docs/a/guide.md" },
+      { name: "guide.md", path: "/docs/b/guide.md" },
+      { name: "notes.md", path: "/docs/notes.md" },
+    ],
     ...overrides,
   };
 }
@@ -62,6 +68,28 @@ it.each([false, true])("builds full native menubar template for isMac=%s", (isMa
   expect(sent).toContainEqual({ kind: "openThemesFolder" });
 
   const fileMenu = template.find((entry) => entry.label === "File")!.submenu as Electron.MenuItemConstructorOptions[];
+  const recentMenu = fileMenu.find((item) => item.label === "Recent Files")!.submenu as Electron.MenuItemConstructorOptions[];
+  expect(recentMenu.map((item) => [item.label ?? "---", item.enabled])).toEqual([
+    ["guide.md — a", undefined],
+    ["guide.md — b", undefined],
+    ["notes.md", undefined],
+    ["---", undefined],
+    ["Clear List", true],
+  ]);
+  recentMenu[0].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "openRecentFile", path: "/docs/a/guide.md" });
+  recentMenu[4].click!(undefined as never, undefined as never, undefined as never);
+  expect(sent).toContainEqual({ kind: "clearRecentFiles" });
+
+  const emptyTemplate = buildApplicationMenuTemplate(menuState({ recentFiles: [] }), isMac, () => {});
+  const emptyFileMenu = emptyTemplate.find((entry) => entry.label === "File")!.submenu as Electron.MenuItemConstructorOptions[];
+  const emptyRecentMenu = emptyFileMenu.find((item) => item.label === "Recent Files")!.submenu as Electron.MenuItemConstructorOptions[];
+  expect(emptyRecentMenu.map((item) => [item.label ?? "---", item.enabled])).toEqual([
+    ["No Recent Files", false],
+    ["---", undefined],
+    ["Clear List", false],
+  ]);
+
   const exportMenu = fileMenu.find((item) => item.label === "Export")!.submenu as Electron.MenuItemConstructorOptions[];
   expect(exportMenu.map((item) => item.label ?? "---")).toEqual([
     "PDF…",
@@ -116,6 +144,12 @@ it("syncs menu state to Electron and routes native menu commands to the latest a
 
   commandListener!({ kind: "setTheme", themeId: "night" });
   expect(second.setTheme).toHaveBeenCalledWith("night");
+
+  commandListener!({ kind: "openRecentFile", path: "/docs/notes.md" });
+  expect(second.openRecentFile).toHaveBeenCalledWith("/docs/notes.md");
+
+  commandListener!({ kind: "clearRecentFiles" });
+  expect(second.clearRecentFiles).toHaveBeenCalledOnce();
 });
 
 it("converts context menu items and shortcuts to native Electron templates", () => {
@@ -175,13 +209,21 @@ it("bridges native message boxes and context menus when running in Electron", as
   const listDictionaryWords = vi.fn().mockResolvedValue(["Markora"]);
   const addDictionaryWord = vi.fn().mockResolvedValue(["Markora", "ProseMirror"]);
   const removeDictionaryWord = vi.fn().mockResolvedValue(["Markora"]);
+  const exportHtml = vi.fn().mockResolvedValue("/exports/demo.html");
+  const exportPdf = vi.fn().mockResolvedValue("/exports/demo.pdf");
   window.markoraDesktop = {
     listDictionaryWords,
     addDictionaryWord,
     removeDictionaryWord,
+    exportHtml,
+    exportPdf,
   } as unknown as MarkoraDesktopBridge;
 
   await expect(desktop.listDictionaryWords()).resolves.toEqual(["Markora"]);
   await expect(desktop.addDictionaryWord("ProseMirror")).resolves.toEqual(["Markora", "ProseMirror"]);
   await expect(desktop.removeDictionaryWord("ProseMirror")).resolves.toEqual(["Markora"]);
+  await expect(desktop.exportHtml("demo.html", "<h1>Hi</h1>", "/docs/demo.md")).resolves.toBe("/exports/demo.html");
+  expect(exportHtml).toHaveBeenCalledWith("demo.html", "<h1>Hi</h1>", "/docs/demo.md");
+  await expect(desktop.exportPdf("demo.pdf", "/docs/demo.md")).resolves.toBe("/exports/demo.pdf");
+  expect(exportPdf).toHaveBeenCalledWith("demo.pdf", "/docs/demo.md");
 });

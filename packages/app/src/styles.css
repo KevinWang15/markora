@@ -517,6 +517,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  max-width: 340px;
   min-width: 224px;
   padding: 4px;
 }
@@ -1422,11 +1423,71 @@ button {
 .app-source-editor .cm-content {
   caret-color: var(--app-accent);
   min-height: 100%;
-  padding: 46px 30px 160px;
+  padding: 14px 28px 160px 18px;
 }
 
 .app-source-editor .cm-line {
   padding: 0 4px;
+}
+
+.app-source-editor .app-md-inline-code {
+  background: color-mix(in srgb, var(--app-accent) 13%, transparent);
+  border-radius: 4px;
+}
+
+.app-source-editor .app-md-code-line {
+  background: color-mix(in srgb, var(--app-text) 3.5%, transparent);
+}
+
+.app-source-editor .app-md-frontmatter-line {
+  background: color-mix(in srgb, var(--app-text) 3%, transparent);
+  color: var(--app-text-soft);
+}
+
+.app-source-editor .app-md-frontmatter-line span {
+  color: inherit;
+  font-size: inherit;
+  font-style: normal;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-mark {
+  color: var(--mdw-syntax-keyword, #cf222e);
+  font-weight: 600;
+  opacity: 0.84;
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-mark span {
+  color: var(--mdw-syntax-keyword, #cf222e);
+  font-weight: 600;
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-key,
+.app-source-editor .app-md-frontmatter-line .app-md-fm-key span {
+  color: var(--mdw-syntax-property, #8250df);
+  font-weight: 600;
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-punct,
+.app-source-editor .app-md-frontmatter-line .app-md-fm-punct span {
+  color: var(--mdw-syntax-operator, #57606a);
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-value,
+.app-source-editor .app-md-frontmatter-line .app-md-fm-value span {
+  color: var(--mdw-syntax-string, #0a3069);
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-atom,
+.app-source-editor .app-md-frontmatter-line .app-md-fm-atom span {
+  color: var(--mdw-syntax-type, #953800);
+}
+
+.app-source-editor .app-md-frontmatter-line .app-md-fm-comment,
+.app-source-editor .app-md-frontmatter-line .app-md-fm-comment span {
+  color: var(--mdw-syntax-comment, #6e7781);
+  font-style: italic;
 }
 
 .app-source-editor .cm-gutters {

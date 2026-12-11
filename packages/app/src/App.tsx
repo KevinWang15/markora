@@ -619,8 +619,48 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     [],
   );
 
+  const setNativeDialog = useCallback((open: boolean) => {
+    nativeDialogOpenRef.current = open;
+    setNativeDialogOpen(open);
+  }, []);
+
+  const runNativeChoice = useCallback(
+    async (options: Parameters<typeof desktop.showMessageBox>[0]) => {
+      const choice = desktop.showMessageBox(options);
+      if (!choice) return null;
+      setNativeDialog(true);
+      try {
+        return await choice;
+      } finally {
+        setNativeDialog(false);
+      }
+    },
+    [setNativeDialog],
+  );
+
+  const revealLabel = desktop.isMac ? "Reveal in Finder" : desktop.isWindows ? "Reveal in File Explorer" : "Open Containing Folder";
+
+  const showExportComplete = useCallback(
+    (exportedPath: string) => {
+      const fileName = basenameOf(exportedPath);
+      void runNativeChoice({
+        type: "info",
+        title: "Export Complete",
+        message: `Exported “${fileName}”`,
+        detail: `Saved to:\n${exportedPath}`,
+        buttons: ["OK", revealLabel],
+        defaultId: 0,
+        cancelId: 0,
+      }).then((choice) => {
+        if (choice === 1) desktop.revealFile(exportedPath);
+        else if (choice === null) flashNotice(`Exported ${fileName}`);
+      });
+    },
+    [flashNotice, revealLabel, runNativeChoice],
+  );
+
   const runUpdateCheck = useCallback(
-    async (interactive: boolean) => {
+    async (interactive: boolean, options?: Readonly<{ showNativeResult?: boolean }>) => {
       if (!desktop.isNative) return;
       setCheckingUpdates(true);
       try {
@@ -631,7 +671,18 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             setDismissedUpdateVersion(null);
             writeStoredString(DISMISSED_UPDATE_KEY, null);
           } else if (result.status === "up-to-date") {
-            flashNotice(`Markora v${result.currentVersion} is up to date`);
+            if (options?.showNativeResult) {
+              const choice = await runNativeChoice({
+                type: "info",
+                title: "Check for Updates",
+                message: "You’re up to date",
+                detail: `Markora v${result.currentVersion} is the latest version available.`,
+                buttons: ["OK"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              if (choice === null) flashNotice(`Markora v${result.currentVersion} is up to date`);
+            }
           } else {
             setError(`Could not check for updates: ${result.error}`);
           }
@@ -644,7 +695,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
         setCheckingUpdates(false);
       }
     },
-    [flashNotice, setError],
+    [flashNotice, runNativeChoice, setError],
   );
 
   // Quietly check for newer desktop releases after startup when enabled in Preferences.
@@ -660,11 +711,6 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const showError = useCallback((cause: unknown, fallback: string) => {
     setError(cause instanceof Error ? cause.message : fallback);
   }, [setError]);
-
-  const setNativeDialog = useCallback((open: boolean) => {
-    nativeDialogOpenRef.current = open;
-    setNativeDialogOpen(open);
-  }, []);
 
   const rememberPath = useCallback((path: string) => {
     setRecents((current) => upsertRecentDocument(current, path));
@@ -1239,17 +1285,6 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   }, [activePaneSnapshot?.document, startupReady, paneState, docMetaVersion]);
 
   // ── Unsaved Confirmations & Tab Closing ─────────────────────────────────────────
-  const runNativeChoice = async (options: Parameters<typeof desktop.showMessageBox>[0]) => {
-    const choice = desktop.showMessageBox(options);
-    if (!choice) return null;
-    setNativeDialog(true);
-    try {
-      return await choice;
-    } finally {
-      setNativeDialog(false);
-    }
-  };
-
   const askSaveChanges = async (name: string): Promise<"save" | "discard" | "cancel"> => {
     const response = await runNativeChoice({
       type: "warning",
@@ -1580,8 +1615,6 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     [flashNotice, showError],
   );
 
-  const revealLabel = desktop.isMac ? "Reveal in Finder" : desktop.isWindows ? "Reveal in File Explorer" : "Open Containing Folder";
-
   const findInFolder = useCallback(
     (folderPath?: string) => {
       const root = workspaceTree?.rootPath;
@@ -1668,9 +1701,16 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           if (result.errors.length) setError(result.errors.join(" "));
           else if (result.deletedPermanently.length) {
             const count = result.deletedPermanently.length;
-            flashNotice(
-              `${bin} unavailable — deleted ${count === 1 ? `“${basenameOf(result.deletedPermanently[0])}”` : `${count} items`} permanently`,
-            );
+            const summary = `${bin} is unavailable, so ${count === 1 ? `“${basenameOf(result.deletedPermanently[0])}”` : `${count} items`} ${count === 1 ? "was" : "were"} deleted permanently.`;
+            const choice = await runNativeChoice({
+              type: "warning",
+              title: "Deleted Permanently",
+              message: summary,
+              buttons: ["OK"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            if (choice === null) flashNotice(summary);
           }
           await refreshWorkspaceFolder();
         } catch (cause) {
@@ -1686,7 +1726,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       findInFolder: (path: string) => findInFolder(path),
       showMenu: (items: readonly NativeContextMenuItem[], x: number, y: number) => desktop.popupMenu(items, x, y),
     }),
-    [workspaceTree, openPath, refreshWorkspaceFolder, applyPathMoves, closeTabsForDeletedPaths, copyText, findInFolder, showError, flashNotice, setError],
+    [workspaceTree, openPath, refreshWorkspaceFolder, applyPathMoves, closeTabsForDeletedPaths, copyText, findInFolder, runNativeChoice, showError, flashNotice, setError],
   );
 
   const runFolderSearch = useCallback(
@@ -2071,8 +2111,21 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   }, [dirty, documentName, activeDocSnapshot.path, paneState, docMetaVersion]);
 
   useEffect(() => {
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+    const serialized = JSON.stringify(recents);
+    if (localStorage.getItem(RECENTS_KEY) !== serialized) {
+      localStorage.setItem(RECENTS_KEY, serialized);
+    }
   }, [recents]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === RECENTS_KEY) {
+        setRecents(readStoredRecents());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth)); } catch { /* ignore */ }
@@ -2389,17 +2442,44 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     }).catch((cause) => showError(cause, "Could not open the themes folder."));
   }, [flashNotice, showError]);
 
-  const handleReloadUserThemes = useCallback(() => {
-    void desktop.reloadUserThemes().then((snapshot) => {
+  const handleReloadUserThemes = useCallback((showNativeResult = false) => {
+    void desktop.reloadUserThemes().then(async (snapshot) => {
       setUserThemesDir(snapshot.directory);
       setUserThemes(snapshot.themes);
-      flashNotice(
-        snapshot.themes.length > 0
-          ? `Loaded ${snapshot.themes.length} custom ${snapshot.themes.length === 1 ? "theme" : "themes"}`
-          : "No custom .css themes found",
-      );
+      const summary = snapshot.themes.length > 0
+        ? `Reloaded ${snapshot.themes.length} custom ${snapshot.themes.length === 1 ? "theme" : "themes"}`
+        : "No custom .css themes found";
+      if (showNativeResult) {
+        const detail = snapshot.themes.length > 0
+          ? `${snapshot.themes.map((entry) => `• ${entry.label}`).join("\n")}\n\nFolder: ${snapshot.directory}`
+          : `Place .css files in:\n${snapshot.directory}`;
+        const choice = await runNativeChoice({
+          type: "info",
+          title: "Custom Themes",
+          message: summary,
+          detail,
+          buttons: snapshot.themes.length > 0 ? ["OK"] : ["OK", "Open Themes Folder"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (choice === 1) handleOpenThemesFolder();
+        else if (choice === null) flashNotice(summary);
+      }
     }).catch((cause) => showError(cause, "Could not reload custom themes."));
-  }, [flashNotice, showError]);
+  }, [flashNotice, handleOpenThemesFolder, runNativeChoice, showError]);
+
+  const menuRecentFiles = useMemo(
+    () => recents.map((item) => ({ name: item.name, path: item.path })),
+    [recents],
+  );
+
+  const clearRecentFiles = useCallback(() => {
+    setRecents([]);
+  }, []);
+
+  const openRecentFile = useCallback((path: string) => {
+    void openPath(path);
+  }, [openPath]);
 
   const desktopMenuActions = useMemo<DesktopMenuActions>(
     () => ({
@@ -2407,6 +2487,9 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       newWindow: () => { actions.run("newWindow"); },
       openDocument: () => { actions.run("open"); },
       openFolder: () => { actions.run("openFolder"); },
+      recentFiles: menuRecentFiles,
+      openRecentFile,
+      clearRecentFiles,
       quickOpen: () => { actions.run("quickOpen"); },
       commandPalette: () => { actions.run("commandPalette"); },
       saveDocument: () => { actions.run("save"); },
@@ -2463,8 +2546,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
             exportEpub: () => { getActiveHandle()?.exportPandoc("epub"); },
             exportLatex: () => { getActiveHandle()?.exportPandoc("latex"); },
             openThemesFolder: handleOpenThemesFolder,
-            reloadUserThemes: handleReloadUserThemes,
-            checkForUpdates: () => { void runUpdateCheck(true); },
+            reloadUserThemes: () => { handleReloadUserThemes(true); },
+            checkForUpdates: () => { void runUpdateCheck(true, { showNativeResult: true }); },
           }
         : {}),
       canExport,
@@ -2476,6 +2559,9 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     }),
     [
       actions,
+      menuRecentFiles,
+      openRecentFile,
+      clearRecentFiles,
       allMenuThemes,
       effectiveThemeId,
       selectTheme,
@@ -2714,11 +2800,11 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
         run: () => selectTheme(entry.id),
       })),
       { id: "theme.openFolder", category: "Theme", title: "Open Custom Themes folder…", enabled: desktop.isNative, run: handleOpenThemesFolder },
-      { id: "theme.reload", category: "Theme", title: "Reload custom CSS themes", enabled: desktop.isNative, run: handleReloadUserThemes },
+      { id: "theme.reload", category: "Theme", title: "Reload custom CSS themes", enabled: desktop.isNative, run: () => { handleReloadUserThemes(true); } },
       // App
       { id: "app.prefs", category: "App", title: "Open Preferences…", keywords: "settings options", shortcut: `${mod},`, run: () => { actions.run("preferences"); } },
       { id: "app.shortcuts", category: "App", title: "Keyboard shortcuts", shortcut: `${mod}${shift}/`, run: () => { actions.run("shortcuts"); } },
-      { id: "app.updates", category: "App", title: "Check for updates…", enabled: desktop.isNative, run: () => { void runUpdateCheck(true); } },
+      { id: "app.updates", category: "App", title: "Check for updates…", enabled: desktop.isNative, run: () => { void runUpdateCheck(true, { showNativeResult: true }); } },
     ];
     return list;
   }, [
@@ -3126,6 +3212,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
                   onError={setError}
                   onShowError={showError}
                   onFlashNotice={flashNotice}
+                  onExportComplete={showExportComplete}
                   onOpenImagePreferences={handleOpenImagePreferences}
                   onOpenExportPreferences={handleOpenExportPreferences}
                   onRunMathAction={handleRunMathAction}
@@ -3367,7 +3454,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           userThemes={userThemes}
           userThemesDir={userThemesDir}
           onOpenThemesFolder={handleOpenThemesFolder}
-          onReloadUserThemes={handleReloadUserThemes}
+          onReloadUserThemes={() => { handleReloadUserThemes(false); }}
           onSelectTheme={selectTheme}
           initialTab={preferencesTab}
           focusToken={preferencesFocusToken}
@@ -3381,7 +3468,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
           onSubscribeDictionary={(listener) => desktop.onDictionaryChanged(listener)}
           updateResult={updateResult}
           checkingUpdates={checkingUpdates}
-          onCheckUpdates={() => { void runUpdateCheck(true); }}
+          onCheckUpdates={() => { void runUpdateCheck(true, { showNativeResult: false }); }}
           fileAssociationStatus={fileAssociationStatus}
           onRegisterFileAssociations={async () => {
             try {

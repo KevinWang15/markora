@@ -219,11 +219,11 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
   restoreDiskBaseline: (filePath: string, content: string | null) =>
     ipcRenderer.invoke("markora:restoreDiskBaseline", { filePath, content }),
 
-  exportHtml: (suggestedName: string, content: string) =>
-    ipcRenderer.invoke("markora:exportHtml", { suggestedName, content }),
+  exportHtml: (suggestedName: string, content: string, documentPath?: string | null) =>
+    ipcRenderer.invoke("markora:exportHtml", { suggestedName, content, documentPath }),
 
-  exportPdf: (suggestedName: string) =>
-    ipcRenderer.invoke("markora:exportPdf", { suggestedName }),
+  exportPdf: (suggestedName: string, documentPath?: string | null) =>
+    ipcRenderer.invoke("markora:exportPdf", { suggestedName, documentPath }),
 
   exportImage: (documentPath: string | null, storedUrl: string) =>
     ipcRenderer.invoke("markora:exportImage", { documentPath, storedUrl }),

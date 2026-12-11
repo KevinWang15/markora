@@ -1,8 +1,17 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { MarkdownEditor } from "markora";
+import { createEditor, type MarkdownEditor } from "markora";
+import { TextSelection } from "markora/extension-api";
 import { DocumentController } from "../src/DocumentController";
+import type { SourceEditorHandle } from "../src/SourceEditor";
 import { useSourceMode } from "../src/useSourceMode";
+
+if (!Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = (() => [] as unknown as DOMRectList);
+}
+if (!Range.prototype.getBoundingClientRect) {
+  Range.prototype.getBoundingClientRect = (() => new DOMRect()) as () => DOMRect;
+}
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -56,4 +65,73 @@ it("does not let a deferred rich-view focus steal focus after reentering source"
   act(() => frame(0));
   expect(result.current.sourceMode).toBe(true);
   expect(focus).not.toHaveBeenCalled();
+});
+
+it("syncs cursor positions bidirectionally between Rich and Source mode", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const initialMarkdown = "# Heading\n\nHello **world** and `code` here.";
+  const editor = createEditor({ element: host, markdown: initialMarkdown });
+  try {
+    const controller = new DocumentController(editor.getMarkdown());
+    // Place rich cursor right inside "world" (between "wo" and "rld").
+    let worldPos = -1;
+    editor.view.state.doc.descendants((node, pos) => {
+      if (worldPos >= 0) return false;
+      if (node.isText && node.text?.includes("world")) {
+        worldPos = pos + node.text.indexOf("world") + 2;
+        return false;
+      }
+      return true;
+    });
+    expect(worldPos).toBeGreaterThan(0);
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, worldPos)));
+
+    let capturedOffset = 0;
+    const sourceHandle = {
+      isComposing: () => false,
+      captureView: () => ({
+        markdown: controller.markdown,
+        selection: { anchor: capturedOffset, head: capturedOffset },
+        scroll: {} as never,
+      }),
+    } as unknown as SourceEditorHandle;
+
+    const { result } = renderHook(() => useSourceMode({
+      controller,
+      editorRef: { current: editor },
+      sourceEditorRef: { current: sourceHandle },
+      viewportRef: { current: null },
+      finishEditing: () => true,
+      onSourceEntry: (md) => controller.edit(md),
+      onError: vi.fn(),
+    }));
+
+    // Rich -> Source: expects exact offset inside **wo|rld**
+    act(() => result.current.toggleSourceMode());
+    expect(result.current.sourceMode).toBe(true);
+    expect(result.current.syncTarget?.selection).toEqual({
+      anchor: controller.markdown.indexOf("world") + 2,
+      head: controller.markdown.indexOf("world") + 2,
+    });
+
+    // Move source cursor inside `co|de` and toggle Source -> Rich
+    capturedOffset = controller.markdown.indexOf("code") + 2;
+    act(() => result.current.toggleSourceMode());
+    expect(result.current.sourceMode).toBe(false);
+
+    let expectedCodePos = -1;
+    editor.view.state.doc.descendants((node, pos) => {
+      if (expectedCodePos >= 0) return false;
+      if (node.isText && node.text?.includes("code")) {
+        expectedCodePos = pos + node.text.indexOf("code") + 2;
+        return false;
+      }
+      return true;
+    });
+    expect(editor.view.state.selection.head).toBe(expectedCodePos);
+  } finally {
+    editor.destroy();
+    host.remove();
+  }
 });

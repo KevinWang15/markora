@@ -9,6 +9,7 @@ afterEach(cleanup);
 function makeActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuActions {
   return {
     newDocument: vi.fn(), newWindow: vi.fn(), openDocument: vi.fn(), openFolder: vi.fn(), quickOpen: vi.fn(),
+    recentFiles: [], openRecentFile: vi.fn(), clearRecentFiles: vi.fn(),
     saveDocument: vi.fn(), saveDocumentAs: vi.fn(), closeTab: vi.fn(), findInFolder: vi.fn(),
     exportPdf: vi.fn(), exportHtml: vi.fn(), canExport: true,
     undo: vi.fn(), canUndo: true, redo: vi.fn(), canRedo: false,
@@ -67,4 +68,55 @@ it("opens menus, switches on hover, invokes nested submenu actions, and closes o
   expect(screen.getByRole("menuitemradio", { name: "Night" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("menu", { name: "Themes" })).toBeNull();
+});
+
+it("renders Recent Files submenu with disambiguated labels, divider, and Clear List", () => {
+  const openRecentFile = vi.fn();
+  const clearRecentFiles = vi.fn();
+  const recentFiles = [
+    { name: "README.md", path: "/workspace/alpha/README.md" },
+    { name: "README.md", path: "/workspace/beta/README.md" },
+    { name: "notes.md", path: "/workspace/notes.md" },
+  ];
+
+  const { rerender } = render(
+    createElement(AppMenuBar, {
+      actions: makeActions({ recentFiles, openRecentFile, clearRecentFiles }),
+      onEditCommand: vi.fn(),
+      onRequestClose: vi.fn(),
+    }),
+  );
+
+  fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+  fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Recent Files" }));
+
+  const recentMenu = screen.getByRole("menu", { name: "Recent Files" });
+  const alphaItem = screen.getByRole("menuitem", { name: "README.md — alpha" });
+  expect(alphaItem.getAttribute("title")).toBe("/workspace/alpha/README.md");
+  expect(screen.getByRole("menuitem", { name: "README.md — beta" }).getAttribute("title")).toBe("/workspace/beta/README.md");
+  expect(screen.getByRole("menuitem", { name: "notes.md" }).getAttribute("title")).toBe("/workspace/notes.md");
+  expect(recentMenu.querySelectorAll('[role="separator"]').length).toBe(1);
+
+  fireEvent.click(alphaItem);
+  expect(openRecentFile).toHaveBeenCalledWith("/workspace/alpha/README.md");
+
+  fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+  fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Recent Files" }));
+  const clearBtn = screen.getByRole("menuitem", { name: "Clear List" }) as HTMLButtonElement;
+  expect(clearBtn.disabled).toBe(false);
+  fireEvent.click(clearBtn);
+  expect(clearRecentFiles).toHaveBeenCalledTimes(1);
+
+  // Empty state shows disabled placeholder + separator + disabled Clear List.
+  rerender(
+    createElement(AppMenuBar, {
+      actions: makeActions({ recentFiles: [], openRecentFile, clearRecentFiles }),
+      onEditCommand: vi.fn(),
+      onRequestClose: vi.fn(),
+    }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+  fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Recent Files" }));
+  expect((screen.getByRole("menuitem", { name: "No Recent Files" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("menuitem", { name: "Clear List" }) as HTMLButtonElement).disabled).toBe(true);
 });

@@ -105,6 +105,9 @@ export type DesktopMenuActions = Readonly<{
   newWindow: () => void;
   openDocument: () => void;
   openFolder: () => void;
+  recentFiles?: readonly Readonly<{ name: string; path: string }>[];
+  openRecentFile?: (path: string) => void;
+  clearRecentFiles?: () => void;
   quickOpen: () => void;
   commandPalette?: () => void;
   saveDocument: () => void;
@@ -262,6 +265,8 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "newWindow": actions.newWindow(); break;
     case "openDocument": actions.openDocument(); break;
     case "openFolder": actions.openFolder(); break;
+    case "openRecentFile": actions.openRecentFile?.(command.path); break;
+    case "clearRecentFiles": actions.clearRecentFiles?.(); break;
     case "quickOpen": actions.quickOpen(); break;
     case "commandPalette": actions.commandPalette?.(); break;
     case "saveDocument": actions.saveDocument(); break;
@@ -417,16 +422,16 @@ export const desktop = {
     return bridge.showMessageBox(options);
   },
 
-  async exportHtml(suggestedName: string, content: string) {
+  async exportHtml(suggestedName: string, content: string, documentPath?: string | null): Promise<string | null> {
     const bridge = getBridge();
     if (!bridge) {
       const link = document.createElement("a");
       const url = URL.createObjectURL(new Blob([content], { type: "text/html;charset=utf-8" }));
       link.href = url; link.download = suggestedName; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return;
+      return suggestedName;
     }
-    await bridge.exportHtml(suggestedName, content);
+    return await bridge.exportHtml(suggestedName, content, documentPath);
   },
 
   async exportImage(documentPath: string | null, storedUrl: string) {
@@ -435,10 +440,10 @@ export const desktop = {
     return await bridge.exportImage(documentPath, storedUrl);
   },
 
-  async exportPdf(suggestedName: string) {
+  async exportPdf(suggestedName: string, documentPath?: string | null): Promise<string | null> {
     const bridge = getBridge();
-    if (!bridge) { window.print(); return; }
-    await bridge.exportPdf(suggestedName);
+    if (!bridge) { window.print(); return null; }
+    return await bridge.exportPdf(suggestedName, documentPath);
   },
 
   async openDocument(): Promise<OpenedDocument | null> {
@@ -904,6 +909,7 @@ export const desktop = {
       typewriterMode: actions.typewriterMode,
       theme: actions.theme,
       themes: actions.themes,
+      recentFiles: actions.recentFiles ?? [],
     });
   },
 };

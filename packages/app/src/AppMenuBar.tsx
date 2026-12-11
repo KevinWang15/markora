@@ -10,6 +10,7 @@ type MenuActionEntry = Readonly<{
   type: "action";
   id: string;
   label: string;
+  title?: string;
   shortcut?: string;
   enabled?: boolean;
   checked?: boolean;
@@ -40,11 +41,53 @@ const ALERT_KINDS: readonly (readonly [AlertKind, string])[] = [
   ["caution", "Caution"],
 ];
 
+function formatRecentMenuLabels(files: readonly Readonly<{ name: string; path: string }>[]): readonly string[] {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const key = file.name.toLocaleLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return files.map((file) => {
+    if ((counts.get(file.name.toLocaleLowerCase()) ?? 0) <= 1) return file.name;
+    const parts = file.path.split(/[\\/]/u).filter(Boolean);
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
+    return parent ? `${file.name} — ${parent}` : file.path;
+  });
+}
+
 function buildMenus(
   actions: DesktopMenuActions,
   onEditCommand: (role: NativeEditRole) => void,
   onRequestClose: () => void,
 ): readonly TopMenu[] {
+  const recentFiles = actions.recentFiles ?? [];
+  const recentLabels = formatRecentMenuLabels(recentFiles);
+  const recentItems: readonly MenuEntry[] = [
+    ...(recentFiles.length > 0
+      ? recentFiles.map((file, index): MenuActionEntry => ({
+          type: "action",
+          id: `file.recent.${index}`,
+          label: recentLabels[index],
+          title: file.path,
+          run: () => actions.openRecentFile?.(file.path),
+        }))
+      : [{
+          type: "action" as const,
+          id: "file.recent.empty",
+          label: "No Recent Files",
+          enabled: false,
+          run: () => undefined,
+        }]),
+    { type: "separator" },
+    {
+      type: "action",
+      id: "file.clearRecents",
+      label: "Clear List",
+      enabled: recentFiles.length > 0,
+      run: () => actions.clearRecentFiles?.(),
+    },
+  ];
+
   return [
     {
       id: "file",
@@ -54,6 +97,7 @@ function buildMenus(
         { type: "action", id: "file.newWindow", label: "New Window", shortcut: "Ctrl+Shift+N", run: actions.newWindow },
         { type: "action", id: "file.open", label: "Open…", shortcut: "Ctrl+O", run: actions.openDocument },
         { type: "action", id: "file.openFolder", label: "Open Folder…", shortcut: "Ctrl+Shift+O", run: actions.openFolder },
+        { type: "submenu", id: "file.recentFiles", label: "Recent Files", items: recentItems },
         { type: "action", id: "file.quickOpen", label: "Quick Open…", shortcut: "Ctrl+P", run: actions.quickOpen },
         { type: "separator" },
         { type: "action", id: "file.save", label: "Save", shortcut: "Ctrl+S", run: actions.saveDocument },
@@ -276,6 +320,7 @@ function MenuPanel({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => { if (!disabled) onSelect(entry); }}
             role={entry.radio ? "menuitemradio" : entry.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
+            title={entry.title}
             type="button"
           >
             <span className="app-menu-item-check" aria-hidden="true">

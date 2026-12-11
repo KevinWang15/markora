@@ -358,7 +358,7 @@ function orderedWindows(): ManagedWindow[] {
 }
 
 let installedMenu: Menu | null = null;
-let installedMenuThemesKey = "";
+let installedMenuStructureKey = "";
 let lastMenuState: NativeMenuState | null = null;
 
 function sendMenuCommand(command: NativeMenuCommand) {
@@ -408,8 +408,11 @@ function syncApplicationMenu(state: NativeMenuState) {
     Menu.setApplicationMenu(null);
     return;
   }
-  const themesKey = state.themes.map((t) => `${t.id}:${t.label}`).join("\0");
-  if (installedMenu && installedMenuThemesKey === themesKey && lastMenuState) {
+  const structureKey = [
+    state.themes.map((t) => `${t.id}:${t.label}`).join("\0"),
+    state.recentFiles.map((f) => `${f.name}:${f.path}`).join("\0"),
+  ].join("\u0001");
+  if (installedMenu && installedMenuStructureKey === structureKey && lastMenuState) {
     const prev = lastMenuState;
     const setEnabled = (id: string, enabled: boolean) => {
       const item = installedMenu!.getMenuItemById(id);
@@ -424,6 +427,9 @@ function syncApplicationMenu(state: NativeMenuState) {
     if (state.canExport !== prev.canExport) {
       setEnabled("export.pdf", state.canExport);
       setEnabled("export.html", state.canExport);
+      setEnabled("export.docx", state.canExport);
+      setEnabled("export.epub", state.canExport);
+      setEnabled("export.latex", state.canExport);
     }
     if (state.canFormat !== prev.canFormat) {
       for (const id of FORMAT_MENU_ITEM_IDS) setEnabled(id, state.canFormat);
@@ -442,7 +448,7 @@ function syncApplicationMenu(state: NativeMenuState) {
 
   const template = buildApplicationMenuTemplate(state, process.platform === "darwin", sendMenuCommand);
   installedMenu = Menu.buildFromTemplate(template);
-  installedMenuThemesKey = themesKey;
+  installedMenuStructureKey = structureKey;
   lastMenuState = state;
   Menu.setApplicationMenu(installedMenu);
 }
@@ -1464,53 +1470,81 @@ function registerIpcHandlers() {
     diskBaselines.set(payload.filePath, payload.content);
   });
 
-  ipcMain.handle("markora:exportHtml", async (event, payload: { suggestedName: string; content: string }) => {
-    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
-    const options: Electron.SaveDialogOptions = {
-      title: "Export HTML",
-      defaultPath: payload.suggestedName,
-      filters: [{ name: "HTML Document", extensions: ["html", "htm"] }],
-    };
-    const result = win
-      ? await dialog.showSaveDialog(win, options)
-      : await dialog.showSaveDialog(options);
-    if (result.canceled || !result.filePath) return false;
-    const destination = result.filePath;
-    await saveFile(fs, path, destination, payload.content, await readIfPresent(fs, destination));
-    return true;
-  });
-
-  ipcMain.handle("markora:exportPdf", async (event, payload: { suggestedName: string }) => {
-    const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow ?? null;
-    if (!win || win.isDestroyed()) throw new Error("PDF export requires an active window.");
-    const options: Electron.SaveDialogOptions = {
-      title: "Export PDF",
-      defaultPath: payload.suggestedName,
-      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
-    };
-    const result = await dialog.showSaveDialog(win, options);
-    if (result.canceled || !result.filePath) return false;
-    const destination = result.filePath;
-    const read = () => fs.readFile(destination).catch((cause) => {
-      if (isMissingFile(cause)) return null;
-      throw cause;
-    });
-    const expected = await read();
-    const bytes = await win.webContents.printToPDF({
-      printBackground: true,
-      displayHeaderFooter: false,
-      preferCSSPageSize: true,
-      margins: { top: 0.79, bottom: 0.79, left: 0.79, right: 0.79 },
-      generateTaggedPDF: true,
-    });
-    await atomicWrite(fs, path, destination, bytes, async () => {
-      const current = await read();
-      if (current === null ? expected !== null : expected === null || !current.equals(expected)) {
-        throw new Error("The PDF destination changed during export. Choose another destination.");
+  ipcMain.handle(
+    "markora:exportHtml",
+    async (event, payload: { suggestedName: string; content: string; documentPath?: string | null }): Promise<string | null> => {
+      const defaultPath = payload.documentPath
+        ? path.join(path.dirname(payload.documentPath), payload.suggestedName)
+        : payload.suggestedName;
+      let destination: string | null = null;
+      const e2e = await takeE2eNativeResponse("saveDialog", { format: "html", defaultPath });
+      if (e2e.handled) {
+        destination = typeof e2e.value === "string" && e2e.value ? e2e.value : null;
+      } else {
+        const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow;
+        const options: Electron.SaveDialogOptions = {
+          title: "Export HTML",
+          defaultPath,
+          filters: [{ name: "HTML Document", extensions: ["html", "htm"] }],
+        };
+        const result = win
+          ? await dialog.showSaveDialog(win, options)
+          : await dialog.showSaveDialog(options);
+        if (!result.canceled && result.filePath) {
+          destination = result.filePath;
+        }
       }
-    });
-    return true;
-  });
+      if (!destination) return null;
+      await saveFile(fs, path, destination, payload.content, await readIfPresent(fs, destination));
+      return destination;
+    },
+  );
+
+  ipcMain.handle(
+    "markora:exportPdf",
+    async (event, payload: { suggestedName: string; documentPath?: string | null }): Promise<string | null> => {
+      const win = managedForWebContents(event.sender)?.browserWindow ?? getCurrentWindow()?.browserWindow ?? null;
+      if (!win || win.isDestroyed()) throw new Error("PDF export requires an active window.");
+      const defaultPath = payload.documentPath
+        ? path.join(path.dirname(payload.documentPath), payload.suggestedName)
+        : payload.suggestedName;
+      let destination: string | null = null;
+      const e2e = await takeE2eNativeResponse("saveDialog", { format: "pdf", defaultPath });
+      if (e2e.handled) {
+        destination = typeof e2e.value === "string" && e2e.value ? e2e.value : null;
+      } else {
+        const options: Electron.SaveDialogOptions = {
+          title: "Export PDF",
+          defaultPath,
+          filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+        };
+        const result = await dialog.showSaveDialog(win, options);
+        if (!result.canceled && result.filePath) {
+          destination = result.filePath;
+        }
+      }
+      if (!destination) return null;
+      const read = () => fs.readFile(destination).catch((cause) => {
+        if (isMissingFile(cause)) return null;
+        throw cause;
+      });
+      const expected = await read();
+      const bytes = await win.webContents.printToPDF({
+        printBackground: true,
+        displayHeaderFooter: false,
+        preferCSSPageSize: true,
+        margins: { top: 0.79, bottom: 0.79, left: 0.79, right: 0.79 },
+        generateTaggedPDF: true,
+      });
+      await atomicWrite(fs, path, destination, bytes, async () => {
+        const current = await read();
+        if (current === null ? expected !== null : expected === null || !current.equals(expected)) {
+          throw new Error("The PDF destination changed during export. Choose another destination.");
+        }
+      });
+      return destination;
+    },
+  );
 
   ipcMain.handle(
     "markora:exportImage",

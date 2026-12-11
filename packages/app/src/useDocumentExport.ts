@@ -17,7 +17,7 @@ function captureAtActualSize<T>(element: HTMLElement, capture: () => T): T {
 }
 
 export function useDocumentExport({ controller, editorRef, sourceEditorRef, sourceModeRef,
-  documentBridge, documentName, themeController, getCustomThemeCss, finishRichInput, showError }: {
+  documentBridge, documentName, themeController, getCustomThemeCss, finishRichInput, showError, onExportComplete }: {
   controller: DocumentController;
   editorRef: RefObject<MarkdownEditor | null>;
   sourceEditorRef: RefObject<SourceEditorHandle | null>;
@@ -28,6 +28,7 @@ export function useDocumentExport({ controller, editorRef, sourceEditorRef, sour
   getCustomThemeCss?: () => string;
   finishRichInput(): boolean;
   showError(cause: unknown, fallback: string): void;
+  onExportComplete?(exportedPath: string): void;
 }) {
   return useCallback(async (format: "html" | "pdf") => {
     if (controller.getSnapshot().exporting || document.querySelector("dialog[open]") || editorRef.current?.view.composing || sourceEditorRef.current?.isComposing()) return;
@@ -35,6 +36,7 @@ export function useDocumentExport({ controller, editorRef, sourceEditorRef, sour
     if (!current || !finishRichInput()) return;
     current.flushChange();
     const path = controller.snapshot.path;
+    let exportedPath: string | null = null;
     try {
       await controller.export(async () => {
         const doc = sourceModeRef.current ? current.extensions.get(documentBridge).state.parse(sourceEditorRef.current?.getMarkdown() ?? controller.markdown) : current.view.state.doc;
@@ -43,9 +45,23 @@ export function useDocumentExport({ controller, editorRef, sourceEditorRef, sour
         const extraCss = getCustomThemeCss?.() || undefined;
         const { buildExport, printExport } = await import("./exportDocument");
         const output = await buildExport(doc, documentName, { resolveImage: url => desktop.exportImage(path, url), theme: exportTheme, extraCss });
-        if (format === "html") await desktop.exportHtml(documentName.replace(/\.[^.]+$/u, "") + ".html", output.html);
-        else await printExport(output, () => desktop.exportPdf(documentName.replace(/\.[^.]+$/u, "") + ".pdf"), desktop.isNative);
+        const suggestedBase = documentName.replace(/\.[^.]+$/u, "") || "Untitled";
+        if (format === "html") {
+          exportedPath = await desktop.exportHtml(`${suggestedBase}.html`, output.html, path);
+        } else {
+          await printExport(
+            output,
+            async () => {
+              exportedPath = await desktop.exportPdf(`${suggestedBase}.pdf`, path);
+            },
+            desktop.isNative,
+          );
+        }
       });
-    } catch (cause) { showError(cause, "The document could not be exported."); }
-  }, [controller, documentName, showError, themeController, getCustomThemeCss, documentBridge, editorRef, sourceEditorRef, sourceModeRef, finishRichInput]);
+    } catch (cause) {
+      showError(cause, "The document could not be exported.");
+      return;
+    }
+    if (exportedPath) onExportComplete?.(exportedPath);
+  }, [controller, documentName, showError, onExportComplete, themeController, getCustomThemeCss, documentBridge, editorRef, sourceEditorRef, sourceModeRef, finishRichInput]);
 }

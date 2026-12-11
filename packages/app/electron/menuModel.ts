@@ -1,6 +1,20 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { AlertKind } from "markora-extension-alerts";
-import type { NativeContextMenuItem, NativeMenuCommand, NativeMenuState } from "./protocol";
+import type { NativeContextMenuItem, NativeMenuCommand, NativeMenuState, NativeRecentFile } from "./protocol";
+
+function formatRecentFileMenuLabels(files: readonly NativeRecentFile[]): readonly string[] {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const key = file.name.toLocaleLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return files.map((file) => {
+    if ((counts.get(file.name.toLocaleLowerCase()) ?? 0) <= 1) return file.name;
+    const parts = file.path.split(/[\\/]/u).filter(Boolean);
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
+    return parent ? `${file.name} — ${parent}` : file.path;
+  });
+}
 
 const ALERT_KINDS: readonly (readonly [AlertKind, string])[] = [
   ["note", "Note"],
@@ -85,6 +99,17 @@ export function buildApplicationMenuTemplate(
     });
   }
 
+  const recentLabels = formatRecentFileMenuLabels(state.recentFiles);
+  const recentSubmenu: MenuItemConstructorOptions[] = [
+    ...(state.recentFiles.length > 0
+      ? state.recentFiles.map((file, index) =>
+          item(`file.recent.${index}`, recentLabels[index], { kind: "openRecentFile", path: file.path }),
+        )
+      : [{ id: "file.recent.empty", label: "No Recent Files", enabled: false }]),
+    { type: "separator" },
+    item("file.clearRecents", "Clear List", { kind: "clearRecentFiles" }, { enabled: state.recentFiles.length > 0 }),
+  ];
+
   template.push({
     label: "File",
     submenu: [
@@ -92,6 +117,11 @@ export function buildApplicationMenuTemplate(
       item("file.newWindow", "New Window", { kind: "newWindow" }, { accelerator: "CmdOrCtrl+Shift+N" }),
       item("file.open", "Open…", { kind: "openDocument" }, { accelerator: "CmdOrCtrl+O" }),
       item("file.openFolder", "Open Folder…", { kind: "openFolder" }, { accelerator: "CmdOrCtrl+Shift+O" }),
+      {
+        id: "file.recentFiles",
+        label: "Recent Files",
+        submenu: recentSubmenu,
+      },
       item("file.quickOpen", "Quick Open…", { kind: "quickOpen" }, { accelerator: "CmdOrCtrl+P" }),
       { type: "separator" },
       item("file.save", "Save", { kind: "saveDocument" }, { accelerator: "CmdOrCtrl+S" }),

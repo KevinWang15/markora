@@ -38,7 +38,7 @@ import { SlashCommandMenu } from "./SlashCommandMenu";
 import type { SourceEdit } from "./SourceDialog";
 import type { SourceEditorHandle } from "./SourceEditor";
 import { desktop, type PandocExportFormat, type TransferredTab, type WorkspaceDragVisualState } from "./desktop";
-import { countDocumentWords, documentNameFromPath, type DocumentOutlineItem } from "./document";
+import { countDocumentWords, documentNameFromPath, parseDocumentOutline, type DocumentOutlineItem } from "./document";
 import { createDocumentBridge } from "./documentBridge";
 import { createDetachedSnapshot, type DocumentSnapshot } from "./documentSession";
 import { renderHtmlBlockPreview } from "./htmlPreview";
@@ -204,6 +204,7 @@ export interface EditorPaneProps {
   onError: (message: string | null, action?: Readonly<{ label: string; run: () => void }>) => void;
   onShowError: (cause: unknown, fallback: string) => void;
   onFlashNotice: (message: string) => void;
+  onExportComplete: (exportedPath: string) => void;
   onOpenImagePreferences: () => void;
   onOpenExportPreferences: () => void;
   onRunMathAction: () => void;
@@ -250,6 +251,7 @@ export const EditorPane = memo(function EditorPane({
   onError,
   onShowError,
   onFlashNotice,
+  onExportComplete,
   onOpenImagePreferences,
   onOpenExportPreferences,
   onRunMathAction,
@@ -461,10 +463,20 @@ export const EditorPane = memo(function EditorPane({
     documentSnapshot.markdown,
     isActivePane && sourceMode && outlinePanelOpen,
   );
+  const syncSourceOutline = useMemo(() => {
+    if (!sourceMode || !isActivePane || !outlinePanelOpen) return null;
+    if (analysis.outlineEnabled && analysis.markdown === documentSnapshot.markdown) return null;
+    if (documentSnapshot.markdown.length > 200_000) return null;
+    return parseDocumentOutline(documentSnapshot.markdown);
+  }, [sourceMode, isActivePane, outlinePanelOpen, analysis.outlineEnabled, analysis.markdown, documentSnapshot.markdown]);
   const outline: readonly DocumentOutlineItem[] = useMemo(() => {
     void outlineRevision;
     void documentRevision;
-    if (sourceMode) return analysis.outline;
+    if (sourceMode) {
+      if (analysis.outlineEnabled && analysis.markdown === documentSnapshot.markdown) return analysis.outline;
+      if (syncSourceOutline) return syncSourceOutline;
+      if (analysis.outlineEnabled) return analysis.outline;
+    }
     return (
       editorRef.current?.extensions
         .get(tocExtension)
@@ -477,7 +489,7 @@ export const EditorPane = memo(function EditorPane({
           offset: 0,
         })) ?? []
     );
-  }, [sourceMode, analysis.outline, outlineRevision, documentRevision, tocExtension]);
+  }, [sourceMode, analysis.outlineEnabled, analysis.outline, syncSourceOutline, outlineRevision, documentRevision, tocExtension]);
   const { words: wordCount, characters: characterCount } = analysis;
   useEffect(() => {
     if (analysis.error) onError(analysis.error);
@@ -1133,6 +1145,7 @@ export const EditorPane = memo(function EditorPane({
     getCustomThemeCss,
     finishRichInput,
     showError: onShowError,
+    onExportComplete,
   });
 
   const exportPandoc = useCallback(
@@ -1153,6 +1166,7 @@ export const EditorPane = memo(function EditorPane({
       const ext = format === "latex" ? "tex" : format;
       const stem = documentName.replace(/\.[^.]+$/u, "") || "Untitled";
       onError(null);
+      let exportedPath: string | null = null;
       try {
         await controller.export(async () => {
           onNativeDialogChange(true);
@@ -1171,8 +1185,7 @@ export const EditorPane = memo(function EditorPane({
             onNativeDialogChange(false);
           }
           if (result.status === "exported") {
-            const exportedName = result.path.split(/[\\/]/u).pop() || result.path;
-            onFlashNotice(`Exported ${exportedName}`);
+            exportedPath = result.path;
           } else if (result.status === "error") {
             if (result.missingPandoc) {
               onError(result.error, { label: "Export settings…", run: onOpenExportPreferences });
@@ -1183,14 +1196,16 @@ export const EditorPane = memo(function EditorPane({
         });
       } catch (cause) {
         onShowError(cause, "The document could not be exported with Pandoc.");
+        return;
       }
+      if (exportedPath) onExportComplete(exportedPath);
     },
     [
       controller,
       documentName,
       finishRichInput,
       onError,
-      onFlashNotice,
+      onExportComplete,
       onNativeDialogChange,
       onOpenExportPreferences,
       onShowError,
@@ -1326,7 +1341,7 @@ export const EditorPane = memo(function EditorPane({
     wordCount,
     characterCount,
     selectionWords,
-    outlineStale: sourceMode && analysis.stale,
+    outlineStale: sourceMode && analysis.stale && !syncSourceOutline,
     searchOpen,
     externalChange,
     sourceConversionWarning,
@@ -1752,6 +1767,7 @@ export const EditorPane = memo(function EditorPane({
                   key={documentRevision}
                   markdown={documentSnapshot.markdown}
                   savedView={sourceSession.savedView}
+                  syncTarget={sourceSession.syncTarget}
                   onChange={updateLiveMarkdown}
                   onHistoryChange={() => {
                     const sig = `${controller.history.canUndo ? 1 : 0}:${controller.history.canRedo ? 1 : 0}`;

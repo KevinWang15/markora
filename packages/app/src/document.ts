@@ -19,11 +19,44 @@ export type RecentDocument = Readonly<{
 
 const outlineParser = new MarkdownIt("commonmark");
 
+function findLeadingFrontmatterEndOffset(markdown: string): number {
+  const lineBreak = /\r\n|\r|\n/gu;
+  const firstMatch = lineBreak.exec(markdown);
+  if (!firstMatch) return 0;
+  const opener = markdown.slice(0, firstMatch.index).replace(/^\uFEFF/u, "");
+  if (!/^---[ \t]*$/u.test(opener)) return 0;
+
+  let pos = firstMatch.index + firstMatch[0].length;
+  let hasYamlMappingEntry = false;
+
+  while (pos < markdown.length) {
+    lineBreak.lastIndex = pos;
+    const match = lineBreak.exec(markdown);
+    const lineEnd = match ? match.index : markdown.length;
+    const lineText = markdown.slice(pos, lineEnd);
+    const nextPos = match ? match.index + match[0].length : markdown.length;
+
+    if (/^(?:---|\.\.\.)[ \t]*$/u.test(lineText)) {
+      return hasYamlMappingEntry ? nextPos : 0;
+    }
+    if (/^(?:[A-Za-z_][A-Za-z0-9_.-]*|["'][^"']+["']):(?:[ \t]|$)/u.test(lineText.trimStart())) {
+      hasYamlMappingEntry = true;
+    }
+    pos = nextPos;
+  }
+
+  return 0;
+}
+
 export function parseDocumentOutline(markdown: string): readonly DocumentOutlineItem[] {
   const headings: DocumentOutlineItem[] = [];
-  const starts = [0];
-  for (const match of markdown.matchAll(/\r\n|\r|\n/gu)) starts.push(match.index! + match[0].length);
-  const tokens = outlineParser.parse(markdown, {});
+  const frontmatterEnd = findLeadingFrontmatterEndOffset(markdown);
+  const body = frontmatterEnd > 0 ? markdown.slice(frontmatterEnd) : markdown;
+  const starts = [frontmatterEnd];
+  for (const match of body.matchAll(/\r\n|\r|\n/gu)) {
+    starts.push(frontmatterEnd + match.index! + match[0].length);
+  }
+  const tokens = outlineParser.parse(body, {});
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (token.type !== "heading_open" || !token.map) continue;
@@ -33,7 +66,7 @@ export function parseDocumentOutline(markdown: string): readonly DocumentOutline
       if (child.type === "softbreak" || child.type === "hardbreak") return " ";
       return "";
     }).join("").trim();
-    headings.push({ id: `heading-${headings.length + 1}`, level: Number(token.tag.slice(1)), offset: starts[token.map[0]] ?? 0, text });
+    headings.push({ id: `heading-${headings.length + 1}`, level: Number(token.tag.slice(1)), offset: starts[token.map[0]] ?? frontmatterEnd, text });
   }
   return headings;
 }

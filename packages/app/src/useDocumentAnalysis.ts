@@ -3,6 +3,7 @@ import { DocumentAnalysis, type AnalysisRequest, type AnalysisResult } from "./D
 
 export function useDocumentAnalysis(markdown: string, outline: boolean) {
   const scheduler = useRef<DocumentAnalysis | null>(null);
+  const prevOutlineRef = useRef(false);
   const [result, setResult] = useState<AnalysisResult & { markdown: string | null; outlineEnabled: boolean }>({ revision: 0, words: 0, characters: 0, outline: [], markdown: null, outlineEnabled: false });
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -17,7 +18,13 @@ export function useDocumentAnalysis(markdown: string, outline: boolean) {
     return () => { scheduler.current = null; worker.terminate(); };
   }, []);
   useEffect(() => {
+    const outlineJustEnabled = outline && !prevOutlineRef.current;
+    prevOutlineRef.current = outline;
     scheduler.current!.schedule(markdown, outline);
+    if (outlineJustEnabled) {
+      scheduler.current?.flush();
+      return;
+    }
     const timer = setTimeout(() => scheduler.current?.flush(), 300);
     return () => clearTimeout(timer);
   }, [markdown, outline]);

@@ -66,4 +66,20 @@ describe("source outline syntax", () => {
     const source = "````md\r\n```\r\n# Hidden\r\n````\r\n\r\n# Actual";
     expect(parseDocumentOutline(source)).toEqual([{ id: "heading-1", level: 1, text: "Actual", offset: source.indexOf("# Actual") }]);
   });
+  it("skips leading YAML front matter so it is not parsed as a Setext heading", () => {
+    const source = [
+      "---",
+      "title: Source Mode Showcase",
+      "author: Markora",
+      "---",
+      "",
+      "# Main Heading",
+      "",
+      "## Architecture",
+    ].join("\r\n");
+    expect(parseDocumentOutline(source)).toEqual([
+      { id: "heading-1", level: 1, text: "Main Heading", offset: source.indexOf("# Main Heading") },
+      { id: "heading-2", level: 2, text: "Architecture", offset: source.indexOf("## Architecture") },
+    ]);
+  });
 });

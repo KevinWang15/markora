@@ -137,6 +137,11 @@ export type NativeThemeOption = Readonly<{
   label: string;
 }>;
 
+export type NativeRecentFile = Readonly<{
+  name: string;
+  path: string;
+}>;
+
 export type NativeMenuState = Readonly<{
   canExport: boolean;
   canUndo: boolean;
@@ -148,6 +153,7 @@ export type NativeMenuState = Readonly<{
   typewriterMode: boolean;
   theme: string;
   themes: readonly NativeThemeOption[];
+  recentFiles: readonly NativeRecentFile[];
 }>;
 
 export type NativeMenuCommand =
@@ -155,6 +161,8 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "newWindow" }>
   | Readonly<{ kind: "openDocument" }>
   | Readonly<{ kind: "openFolder" }>
+  | Readonly<{ kind: "openRecentFile"; path: string }>
+  | Readonly<{ kind: "clearRecentFiles" }>
   | Readonly<{ kind: "quickOpen" }>
   | Readonly<{ kind: "commandPalette" }>
   | Readonly<{ kind: "saveDocument" }>
@@ -400,8 +408,8 @@ export type MarkoraDesktopBridge = Readonly<{
     assets?: Readonly<{ sourcePath: string; urls: readonly string[] }>;
   }>) => Promise<NativeSaveDocumentResult>;
   restoreDiskBaseline: (filePath: string, content: string | null) => Promise<void>;
-  exportHtml: (suggestedName: string, content: string) => Promise<boolean>;
-  exportPdf: (suggestedName: string) => Promise<boolean>;
+  exportHtml: (suggestedName: string, content: string, documentPath?: string | null) => Promise<string | null>;
+  exportPdf: (suggestedName: string, documentPath?: string | null) => Promise<string | null>;
   exportImage: (documentPath: string | null, storedUrl: string) => Promise<string>;
   detectPandoc: (customPath?: string) => Promise<PandocDetectResult>;
   exportPandoc: (request: PandocExportRequest) => Promise<PandocExportResult>;
