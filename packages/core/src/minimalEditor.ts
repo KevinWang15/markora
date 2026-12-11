@@ -64,6 +64,7 @@ import { MARKORA_VERSION } from "./extensionVersion";
 import { assertEditorHostAvailable,claimEditorHost } from "./hostOwnership";
 import { createHostIdleScheduler } from "./idleScheduler";
 import { createImageViewFactory } from "./imageView";
+import { createUploadedImagePreviewHandoff } from "./imagePreviewHandoff";
 import { createLinkViewFactory } from "./linkView";
 import { ManagedBlockCursor, isManagedBlockNodeFromSchema } from "./managedBlockCursor";
 import { createMarkBoundaryHelpers } from "./markBoundaryUtils";
@@ -517,6 +518,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       throw new MarkdownEditorDestroyedError(operation);
     }
   };
+  const uploadedImagePreviews = createUploadedImagePreviewHandoff();
   const assetController = createAssetUploadController({
     assertActive,
     emit(reason, upload) {
@@ -528,6 +530,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     isActive: () => lifecycle === "active",
     messages,
     ownerWindow,
+    previewHandoff: uploadedImagePreviews,
     reportUnhandled,
     resources,
     schema: codec.schema,
@@ -547,6 +550,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     imageNodeType: codec.schema.nodes.image,
     messages,
     onError: handleResourceError,
+    previewHandoff: uploadedImagePreviews,
     resources,
   });
   const LinkView = createLinkViewFactory({ onError: handleResourceError, resources });

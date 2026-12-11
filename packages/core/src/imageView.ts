@@ -6,6 +6,7 @@ import {
   defaultMarkdownEditorMessages,
   type MarkdownEditorMessages,
 } from "./editorMessages";
+import type { UploadedImagePreviewHandoff } from "./imagePreviewHandoff";
 import {
   normalizeImageLoadResult,
   resolveResourceUrl,
@@ -17,12 +18,14 @@ export function createImageViewFactory(options: {
   imageNodeType: NodeType;
   messages?: MarkdownEditorMessages;
   onError?: (error: unknown, phase: MarkdownEditorResourceErrorPhase) => void;
+  previewHandoff?: UploadedImagePreviewHandoff;
   resources: NormalizedMarkdownEditorResources;
 }) {
   const {
     imageNodeType,
     messages = defaultMarkdownEditorMessages,
     onError,
+    previewHandoff,
     resources,
   } = options;
 
@@ -234,28 +237,56 @@ export function createImageViewFactory(options: {
         return;
       }
 
-      this.setState("loading", messages.imageLoading);
+      const handoff = previewHandoff?.claim(storedUrl) ?? null;
+      let handoffReleased = false;
+      const releaseHandoff = () => {
+        if (handoffReleased) {
+          return;
+        }
+        handoffReleased = true;
+        handoff?.release();
+      };
+
+      if (handoff) {
+        // Keep the already-decoded local upload preview visibly painted at full
+        // size while the remote image fetches and decodes in the background.
+        this.requestCleanup = releaseHandoff;
+        this.img.loading = "eager";
+        this.img.decoding = "sync";
+        this.img.removeAttribute("crossorigin");
+        this.img.src = handoff.previewUrl;
+        this.setState("loaded");
+      } else {
+        this.setState("loading", messages.imageLoading);
+      }
 
       let resolvedUrl: string | null;
       try {
         resolvedUrl = resolveResourceUrl(resources, "image", "load", storedUrl);
       } catch (error) {
+        releaseHandoff();
+        this.img.removeAttribute("src");
         this.report(error, "resolve");
         this.setState("error", messages.imageBlockedByPolicy);
         return;
       }
 
       if (this.destroyed || requestVersion !== this.requestVersion) {
+        releaseHandoff();
         return;
       }
 
       if (!resolvedUrl) {
+        releaseHandoff();
+        this.img.removeAttribute("src");
         this.setState("error", messages.imageBlockedByPolicy);
         return;
       }
 
       const win = this.ownerDocument.defaultView as (Window & typeof globalThis) | null;
       if (!win) {
+        releaseHandoff();
+        this.img.removeAttribute("src");
         this.setState("error", getFallbackMessage());
         return;
       }
@@ -278,7 +309,9 @@ export function createImageViewFactory(options: {
             ? rawResult.cleanup as () => void
             : null;
           this.runCleanup(cleanup);
+          releaseHandoff();
           if (requestVersion === this.requestVersion && !controller.signal.aborted) {
+            this.img.removeAttribute("src");
             this.report(error, "load");
             this.setState("error", getFallbackMessage());
           }
@@ -291,6 +324,7 @@ export function createImageViewFactory(options: {
           || controller.signal.aborted
         ) {
           this.runCleanup(result.cleanup ?? null);
+          releaseHandoff();
           return;
         }
 
@@ -304,29 +338,121 @@ export function createImageViewFactory(options: {
             revokeObjectUrl = () => win.URL.revokeObjectURL(displaySrc);
           } catch (error) {
             this.runCleanup(result.cleanup ?? null);
+            releaseHandoff();
+            this.img.removeAttribute("src");
             this.report(error, "load");
             this.setState("error", getFallbackMessage());
             return;
           }
         }
 
+        let detachPreload: (() => void) | null = null;
         let cleaned = false;
         this.requestCleanup = () => {
           if (cleaned) {
             return;
           }
           cleaned = true;
+          detachPreload?.();
+          releaseHandoff();
           this.runCleanup(revokeObjectUrl);
           this.runCleanup(result.cleanup ?? null);
         };
 
         const crossOrigin = result.crossOrigin ?? null;
+        const referrerPolicy = result.referrerPolicy ?? "no-referrer";
+
+        if (handoff && typeof win.Image === "function") {
+          const preload = new win.Image();
+          if (crossOrigin === null) {
+            preload.removeAttribute("crossorigin");
+          } else {
+            preload.crossOrigin = crossOrigin;
+          }
+          preload.referrerPolicy = referrerPolicy;
+          preload.decoding = "async";
+
+          detachPreload = () => {
+            preload.onload = null;
+            preload.onerror = null;
+            preload.removeAttribute("src");
+          };
+
+          const commitPreloadedImage = () => {
+            if (
+              this.destroyed
+              || requestVersion !== this.requestVersion
+              || controller.signal.aborted
+            ) {
+              return;
+            }
+            if (preload.naturalWidth > 0 && preload.naturalHeight > 0) {
+              const decoded = typeof preload.decode === "function"
+                ? preload.decode().catch(() => undefined)
+                : Promise.resolve();
+              void decoded.then(() => {
+                if (
+                  this.destroyed
+                  || requestVersion !== this.requestVersion
+                  || controller.signal.aborted
+                ) {
+                  return;
+                }
+                if (crossOrigin === null) {
+                  this.img.removeAttribute("crossorigin");
+                } else {
+                  this.img.crossOrigin = crossOrigin;
+                }
+                this.img.referrerPolicy = referrerPolicy;
+                this.img.loading = "eager";
+                this.img.decoding = "sync";
+                this.img.src = displaySrc;
+                this.setState("loaded");
+                detachPreload?.();
+                detachPreload = null;
+                releaseHandoff();
+              });
+              return;
+            }
+
+            detachPreload?.();
+            detachPreload = null;
+            releaseHandoff();
+            this.img.removeAttribute("src");
+            this.errorUsesAltText = true;
+            this.setState("error", getFallbackMessage());
+          };
+
+          preload.onload = commitPreloadedImage;
+          preload.onerror = () => {
+            if (
+              this.destroyed
+              || requestVersion !== this.requestVersion
+              || controller.signal.aborted
+            ) {
+              return;
+            }
+            detachPreload?.();
+            detachPreload = null;
+            releaseHandoff();
+            this.img.removeAttribute("src");
+            this.errorUsesAltText = true;
+            this.setState("error", getFallbackMessage());
+          };
+
+          preload.src = displaySrc;
+          if (preload.complete && preload.naturalWidth > 0) {
+            commitPreloadedImage();
+          }
+          return;
+        }
+
         if (crossOrigin === null) {
           this.img.removeAttribute("crossorigin");
         } else {
           this.img.crossOrigin = crossOrigin;
         }
-        this.img.referrerPolicy = result.referrerPolicy ?? "no-referrer";
+        this.img.referrerPolicy = referrerPolicy;
         this.img.decoding = "async";
 
         this.img.onload = () => {
@@ -369,7 +495,9 @@ export function createImageViewFactory(options: {
             }))
           : Object.freeze({ src: resolvedUrl });
       } catch (error) {
+        releaseHandoff();
         if (requestVersion === this.requestVersion && !controller.signal.aborted) {
+          this.img.removeAttribute("src");
           this.report(error, "load");
           this.setState("error", getFallbackMessage());
         }
@@ -383,7 +511,9 @@ export function createImageViewFactory(options: {
           && typeof (loadResult as PromiseLike<unknown>).then === "function",
         );
       } catch (error) {
+        releaseHandoff();
         if (requestVersion === this.requestVersion && !controller.signal.aborted) {
+          this.img.removeAttribute("src");
           this.report(error, "load");
           this.setState("error", getFallbackMessage());
         }
@@ -394,7 +524,9 @@ export function createImageViewFactory(options: {
         Promise.resolve(loadResult).then(
           (result) => {
             if (result === null) {
+              releaseHandoff();
               if (requestVersion === this.requestVersion && !controller.signal.aborted) {
+                this.img.removeAttribute("src");
                 this.setState("error", messages.imageBlockedByPolicy);
               }
               return;
@@ -402,13 +534,17 @@ export function createImageViewFactory(options: {
             startImageLoad(result);
           },
           (error) => {
+            releaseHandoff();
             if (requestVersion === this.requestVersion && !controller.signal.aborted) {
+              this.img.removeAttribute("src");
               this.report(error, "load");
               this.setState("error", getFallbackMessage());
             }
           },
         );
       } else if (loadResult === null) {
+        releaseHandoff();
+        this.img.removeAttribute("src");
         this.setState("error", messages.imageBlockedByPolicy);
       } else {
         startImageLoad(loadResult);

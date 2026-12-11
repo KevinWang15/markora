@@ -58,6 +58,7 @@ import { resolveMarkdownEditorExtensions } from "./extensionResolver";
 import { assertEditorHostAvailable,claimEditorHost } from "./hostOwnership";
 import { createHostIdleScheduler } from "./idleScheduler";
 import { createImageViewFactory } from "./imageView";
+import { createUploadedImagePreviewHandoff } from "./imagePreviewHandoff";
 import { createLinkViewFactory } from "./linkView";
 import { ManagedBlockCursor, isManagedBlockNodeFromSchema } from "./managedBlockCursor";
 import { createMarkBoundaryHelpers } from "./markBoundaryUtils";
@@ -280,10 +281,12 @@ const revealMarkConfigs: RevealMarkConfig[] = [
   },
 ];
 
+const uploadedImagePreviews = createUploadedImagePreviewHandoff();
 const ImageView = createImageViewFactory({
   imageNodeType: schema.nodes.image,
   messages,
   onError: onResourceError,
+  previewHandoff: uploadedImagePreviews,
   resources,
 });
 const LinkView = createLinkViewFactory({ onError: onResourceError, resources });
@@ -505,6 +508,7 @@ const { convertPipeTable } = createPipeTableHelpers({
     createEscapedBoundaryPlugin,
     revealMarkConfigs,
     ImageView,
+    uploadedImagePreviews,
     LinkView,
     getActiveListItemInfo,
     getActiveLineMarker,
@@ -593,6 +597,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     createEscapedBoundaryPlugin,
     revealMarkConfigs,
     ImageView,
+    uploadedImagePreviews,
     LinkView,
     getActiveListItemInfo,
     getActiveLineMarker,
@@ -1206,6 +1211,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     isActive: () => lifecycle === "active",
     messages,
     ownerWindow,
+    previewHandoff: uploadedImagePreviews,
     reportUnhandled,
     resources,
     schema,

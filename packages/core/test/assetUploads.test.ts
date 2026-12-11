@@ -893,10 +893,123 @@ describe('asset upload integration policy and lifecycle', () => {
       await flushMicrotasks();
       expect(placeholder()).toBeNull();
       expect(editor.getMarkdown()).toContain('![shot](https://cdn.example.com/shot.png)');
+      // Preview URL is handed off seamlessly to the mounted ImageView so it never flashes a loading box.
+      const mountedImage = host.querySelector<HTMLElement>('.mdw-image');
+      expect(mountedImage?.dataset.mdwImageState).toBe('loaded');
+      expect(mountedImage?.querySelector('img')?.getAttribute('src')).toBe('blob:preview-1');
+      expect(revokedUrls).toEqual([]);
+
+      // Destroying the editor before the remote image completes still revokes the handed-off preview URL.
+      editor.destroy();
       expect(revokedUrls).toEqual(['blob:preview-1']);
     } finally {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('hands off uploaded image preview to ImageView, swaps atomically after remote decode, and handles remote error', async () => {
+    const createdUrls: string[] = [];
+    const revokedUrls: string[] = [];
+    const preloads: Array<{
+      src: string;
+      naturalWidth: number;
+      naturalHeight: number;
+      complete: boolean;
+      decoding: string;
+      referrerPolicy: string;
+      crossOrigin: string | null;
+      onload: (() => void) | null;
+      onerror: (() => void) | null;
+      decode: () => Promise<void>;
+      removeAttribute: (name: string) => void;
+    }> = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const origImage = window.Image;
+
+    URL.createObjectURL = vi.fn(() => {
+      const url = `blob:handoff-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    });
+    URL.revokeObjectURL = vi.fn((url: string) => {
+      revokedUrls.push(url);
+    });
+    class FakePreloadImage {
+      src = '';
+      naturalWidth = 0;
+      naturalHeight = 0;
+      complete = false;
+      decoding = 'async';
+      referrerPolicy = '';
+      crossOrigin: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decode = vi.fn(() => Promise.resolve());
+      removeAttribute(name: string) {
+        if (name === 'src') this.src = '';
+        if (name === 'crossorigin') this.crossOrigin = null;
+      }
+      constructor() {
+        preloads.push(this);
+      }
+    }
+    window.Image = FakePreloadImage as unknown as typeof window.Image;
+
+    try {
+      const host = createHost();
+      const editor = track(createRootEditor({
+        element: host,
+        markdown: '',
+        resources: {
+          assets: {
+            upload(request) {
+              return { kind: 'image', url: `https://cdn.example.com/${request.file.name}`, alt: 'uploaded' };
+            },
+          },
+        },
+      }));
+
+      // 1. Successful upload -> immediate loaded preview -> atomic swap on remote decode -> revoke blob URL.
+      editor.assets.upload([createFile('ok.png', 'image/png', 'png-bytes')]);
+      await flushMicrotasks();
+
+      const imageEl = () => host.querySelector<HTMLElement>('.mdw-image');
+      const imgTag = () => host.querySelector<HTMLImageElement>('.mdw-image img');
+      expect(imageEl()?.dataset.mdwImageState).toBe('loaded');
+      expect(imgTag()?.getAttribute('src')).toBe('blob:handoff-1');
+      expect(preloads).toHaveLength(1);
+      expect(preloads[0].src).toBe('https://cdn.example.com/ok.png');
+      expect(revokedUrls).toEqual([]);
+
+      preloads[0].naturalWidth = 320;
+      preloads[0].naturalHeight = 200;
+      preloads[0].complete = true;
+      preloads[0].onload?.();
+      await flushMicrotasks();
+
+      expect(preloads[0].decode).toHaveBeenCalledTimes(1);
+      expect(imageEl()?.dataset.mdwImageState).toBe('loaded');
+      expect(imgTag()?.getAttribute('src')).toBe('https://cdn.example.com/ok.png');
+      expect(revokedUrls).toEqual(['blob:handoff-1']);
+
+      // 2. Remote image fails to load after upload -> cleanly transitions to error and revokes blob URL.
+      editor.assets.upload([createFile('broken.png', 'image/png', 'png-bytes')]);
+      await flushMicrotasks();
+      expect(preloads).toHaveLength(2);
+      const secondImage = host.querySelectorAll<HTMLElement>('.mdw-image')[1];
+      expect(secondImage?.dataset.mdwImageState).toBe('loaded');
+      expect(secondImage?.querySelector('img')?.getAttribute('src')).toBe('blob:handoff-2');
+
+      preloads[1].onerror?.();
+      expect(secondImage?.dataset.mdwImageState).toBe('error');
+      expect(secondImage?.querySelector('img')?.hasAttribute('src')).toBe(false);
+      expect(revokedUrls).toEqual(['blob:handoff-1', 'blob:handoff-2']);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      window.Image = origImage;
     }
   });
 });

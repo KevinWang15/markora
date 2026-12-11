@@ -25,6 +25,7 @@ import {
   defaultMarkdownEditorMessages,
   type MarkdownEditorMessages,
 } from "./editorMessages";
+import type { UploadedImagePreviewHandoff } from "./imagePreviewHandoff";
 
 type UploadAnchor = Readonly<{
   batchId: string;
@@ -90,6 +91,7 @@ export type CreateAssetUploadControllerOptions = {
     "assetUploadFailedLabel" | "assetUploadingLabel" | "uploadedFileLabel"
   >;
   ownerWindow: Window & typeof globalThis;
+  previewHandoff?: UploadedImagePreviewHandoff;
   reportUnhandled: (error: unknown) => void;
   resources: NormalizedMarkdownEditorResources;
   schema: Schema;
@@ -298,6 +300,7 @@ export function createAssetUploadController(
     isActive,
     messages = defaultMarkdownEditorMessages,
     ownerWindow,
+    previewHandoff,
     reportUnhandled,
     resources,
     schema,
@@ -538,9 +541,22 @@ export function createAssetUploadController(
     setBuiltinMarkdownEditorTransactionOrigin(transaction, "user");
 
     const completed = batch.map((task) => snapshotTask(task, "completed"));
+    const unclaimedPreviewCleanups: Array<() => void> = [];
     for (const task of batch) {
       task.controller = null;
       tasks.delete(task.id);
+      if (previewHandoff && task.result?.kind === "image" && task.previewUrl) {
+        const previewUrl = task.previewUrl;
+        task.previewUrl = null;
+        task.widgetDom = null;
+        unclaimedPreviewCleanups.push(
+          previewHandoff.register(task.result.url, previewUrl, () => {
+            if (typeof ownerWindow.URL?.revokeObjectURL === "function") {
+              ownerWindow.URL.revokeObjectURL(previewUrl);
+            }
+          }),
+        );
+      }
     }
 
     let dispatchError: unknown;
@@ -550,8 +566,15 @@ export function createAssetUploadController(
       dispatchError = error;
     }
 
+    for (const cleanup of unclaimedPreviewCleanups) {
+      cleanup();
+    }
+
     if (batch.some((task) => getAnchor(task.id))) {
       for (const task of batch) {
+        if (task.previewUrl === null) {
+          task.previewUrl = undefined;
+        }
         tasks.set(task.id, task);
       }
       for (const task of batch) {
@@ -1175,6 +1198,7 @@ export function createAssetUploadController(
       for (const id of [...tasks.keys()]) {
         cancelInternal(id, shouldEmit, dispatch, false, true);
       }
+      previewHandoff?.dispose();
     },
     plugin,
   });
