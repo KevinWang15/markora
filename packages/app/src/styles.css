@@ -110,30 +110,37 @@ button {
 
 /* Desktop-style scrollbars: slim rounded thumb, no arrow buttons, transparent track.
    (Standard scrollbar-width/color would disable these Chromium pseudo-elements.) */
-.markora-app ::-webkit-scrollbar {
+.markora-app ::-webkit-scrollbar,
+.app-child-window ::-webkit-scrollbar {
   height: 12px;
   width: 12px;
 }
 .markora-app ::-webkit-scrollbar-track,
-.markora-app ::-webkit-scrollbar-corner {
+.markora-app ::-webkit-scrollbar-corner,
+.app-child-window ::-webkit-scrollbar-track,
+.app-child-window ::-webkit-scrollbar-corner {
   background: transparent;
 }
-.markora-app ::-webkit-scrollbar-button {
+.markora-app ::-webkit-scrollbar-button,
+.app-child-window ::-webkit-scrollbar-button {
   display: none;
   height: 0;
   width: 0;
 }
-.markora-app ::-webkit-scrollbar-thumb {
+.markora-app ::-webkit-scrollbar-thumb,
+.app-child-window ::-webkit-scrollbar-thumb {
   background-clip: padding-box;
   background-color: color-mix(in srgb, var(--app-text) 15%, transparent);
   border: 3px solid transparent;
   border-radius: 999px;
   min-height: 36px;
 }
-.markora-app ::-webkit-scrollbar-thumb:hover {
+.markora-app ::-webkit-scrollbar-thumb:hover,
+.app-child-window ::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--app-text) 28%, transparent);
 }
-.markora-app ::-webkit-scrollbar-thumb:active {
+.markora-app ::-webkit-scrollbar-thumb:active,
+.app-child-window ::-webkit-scrollbar-thumb:active {
   background-color: color-mix(in srgb, var(--app-text) 38%, transparent);
 }
 .markora-app .markora-dialog-content {
@@ -2112,6 +2119,28 @@ button {
   max-height: min(740px, calc(100vh - 48px));
   max-width: min(640px, calc(100vw - 32px));
 }
+.markora-dialog-editor:has(.app-preferences) .markora-dialog-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.markora-dialog-editor:has(.app-preferences) .app-preferences {
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+}
+.markora-dialog-editor:has(.app-preferences) .app-pref-tabs {
+  flex: 0 0 auto;
+  margin: 16px 22px 12px;
+}
+.markora-dialog-editor:has(.app-preferences) .app-pref-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 16px 22px;
+  scrollbar-gutter: stable;
+}
 
 /* Status bar brief confirmation */
 .app-status-notice {
@@ -3167,7 +3196,33 @@ button {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 22px;
+  padding: 16px 10px 16px 22px;
+  scrollbar-gutter: stable;
+}
+/* Preferences keeps its category tabs pinned above the scrolling panel so the
+   tab bar stays visible while scrolling and never shifts width across tabs. */
+.app-window-body:has(.app-preferences) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+.app-window-body .app-preferences {
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+}
+.app-window-body .app-pref-tabs {
+  flex: 0 0 auto;
+  margin: 16px 22px 12px;
+}
+.app-window-body .app-pref-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 16px 22px;
+  scrollbar-gutter: stable;
 }
 .app-window-body .app-textarea {
   height: 100%;
