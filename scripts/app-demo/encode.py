@@ -37,39 +37,49 @@ def _pick_font(candidates: list[str], size: int) -> ImageFont.FreeTypeFont:
 
 
 def make_backdrop(w: int, h: int) -> Image.Image:
-    """Clean dark slate desktop backdrop with subtle atmospheric glow."""
-    base = Image.new("RGB", (w, h), (15, 20, 30))
-    # Build low-res gradient and upscale smoothly for speed and zero banding.
-    gw, gh = max(64, w // 8), max(48, h // 8)
+    """Markora brand terracotta-coral diagonal gradient matching packages/app/public/icon.svg."""
+    # Build low-res gradient and upscale smoothly with bicubic filtering for zero banding.
+    gw, gh = max(96, w // 6), max(64, h // 6)
     grad = Image.new("RGB", (gw, gh))
     px = grad.load()
+    # Exact icon stops: #f2956b (top-left) -> #df6d46 (mid) -> #c44d2e (bottom-right)
+    c0 = (242.0, 149.0, 107.0)
+    c1 = (223.0, 109.0, 70.0)
+    c2 = (196.0, 77.0, 46.0)
     for y in range(gh):
         ty = y / max(1, gh - 1)
         for x in range(gw):
             tx = x / max(1, gw - 1)
-            # Deep slate gradient
-            r = 16 + 10 * (1.0 - ty) + 8 * tx
-            g = 21 + 12 * (1.0 - ty) + 7 * tx
-            b = 33 + 18 * (1.0 - ty) + 12 * tx
-            # Subtle warm coral-amber glow top-left (echoing Markora's terracotta icon)
-            d1 = math.hypot((tx - 0.14) * 1.4, (ty - 0.12) * 1.4)
-            glow1 = max(0.0, 1.0 - d1) ** 2.6
-            r += glow1 * 34
-            g += glow1 * 16
-            b += glow1 * 10
-            # Subtle cool indigo-blue glow bottom-right
-            d2 = math.hypot((tx - 0.86) * 1.3, (ty - 0.88) * 1.3)
-            glow2 = max(0.0, 1.0 - d2) ** 2.4
-            r += glow2 * 10
-            g += glow2 * 22
-            b += glow2 * 44
+            # Match icon.svg linearGradient diagonal (x1=32,y1=22 -> x2=226,y2=238)
+            t = max(0.0, min(1.0, 0.46 * tx + 0.54 * ty))
+            if t < 0.52:
+                u = t / 0.52
+                r = c0[0] + (c1[0] - c0[0]) * u
+                g = c0[1] + (c1[1] - c0[1]) * u
+                b = c0[2] + (c1[2] - c0[2]) * u
+            else:
+                u = (t - 0.52) / 0.48
+                r = c1[0] + (c2[0] - c1[0]) * u
+                g = c1[1] + (c2[1] - c1[1]) * u
+                b = c1[2] + (c2[2] - c1[2]) * u
+            # Soft warm peach sheen at top-left (echoing icon.svg #ffd9c8 highlight)
+            d1 = math.hypot((tx - 0.14) * 1.35, (ty - 0.08) * 1.5)
+            sheen = max(0.0, 1.0 - d1) ** 2.4
+            r += (255.0 - r) * sheen * 0.16
+            g += (220.0 - g) * sheen * 0.16
+            b += (202.0 - b) * sheen * 0.16
+            # Subtle warm depth at bottom-right so elevation shadow & caption pill pop
+            d2 = math.hypot((tx - 0.90) * 1.25, (ty - 0.92) * 1.25)
+            shade = max(0.0, 1.0 - d2) ** 2.2
+            r *= 1.0 - shade * 0.12
+            g *= 1.0 - shade * 0.15
+            b *= 1.0 - shade * 0.16
             px[x, y] = (
-                min(255, max(0, int(r))),
-                min(255, max(0, int(g))),
-                min(255, max(0, int(b))),
+                min(255, max(0, int(round(r)))),
+                min(255, max(0, int(round(g)))),
+                min(255, max(0, int(round(b)))),
             )
-    base = grad.resize((w, h), Image.BICUBIC)
-    return base
+    return grad.resize((w, h), Image.BICUBIC)
 
 
 def rounded_mask(w: int, h: int, radius: int) -> Image.Image:
@@ -103,7 +113,7 @@ def make_shadow_layer(
     d.rounded_rectangle(
         (x, y + offset_y, x + w, y + offset_y + h),
         radius=radius,
-        fill=(4, 7, 14, alpha),
+        fill=(38, 12, 6, alpha),
     )
     return shadow.filter(ImageFilter.GaussianBlur(blur))
 
@@ -177,8 +187,8 @@ def draw_caption(img: Image.Image, text: str) -> None:
     od.rounded_rectangle(
         (x, y, x + w, y + h),
         radius=h / 2,
-        fill=(12, 16, 24, 228),
-        outline=(255, 255, 255, 42),
+        fill=(22, 14, 15, 226),
+        outline=(255, 232, 220, 68),
         width=1,
     )
     img.paste(overlay, (0, 0), overlay)
@@ -343,7 +353,7 @@ def encode_manifest(manifest_path: Path) -> None:
     ImageDraw.Draw(win_border).rounded_rectangle(
         (pad_x, pad_top, pad_x + win_w - 1, pad_top + win_h - 1),
         radius=radius,
-        outline=(255, 255, 255, 44),
+        outline=(255, 255, 255, 92),
         width=1,
     )
     arrow, (hx, hy) = cursor_sprite(scale)
@@ -458,4 +468,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("Usage: encode.py <manifest.json>", file=sys.stderr)
         sys.exit(2)
-    encode_manifest(Path(sys.argv[1]))
+    encode_manifest(Path(sys.argv[1]).resolve())

@@ -431,13 +431,13 @@ async function sceneThemesCustomCss(fixtures) {
     await pickTheme("night", "Night — calm low-glare dark canvas");
     await pickTheme("user-rose-pine", "Custom CSS theme — Rose Pine loaded from themes/");
 
-    // Live typography zoom with Ctrl+= and reset with Ctrl+Shift+0.
+    // Live typography zoom with Ctrl+= and reset with Ctrl+0.
     rec.hideCursor();
     rec.say("Scale typography smoothly with Ctrl+= / Ctrl+-");
     await rec.key("Control+=", { ms: 340, pauseAfter: 120 });
     await rec.key("Control+=", { ms: 480, pauseAfter: 120 });
     await rec.key("Control+=", { ms: 720, pauseAfter: 120 });
-    await rec.key("Control+Shift+0", { ms: 650, pauseAfter: 120 });
+    await rec.key("Control+0", { ms: 650, pauseAfter: 120 });
 
     await rec.save();
   } finally {
