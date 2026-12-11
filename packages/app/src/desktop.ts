@@ -1,4 +1,9 @@
-import type { ContextMenuClipboard, ContextMenuItem } from "markora-ui";
+import type {
+  ContextMenuClipboard,
+  ContextMenuContext,
+  ContextMenuItem,
+  ContextMenuPresentationHandle,
+} from "markora-ui";
 import type { AlertKind } from "markora-extension-alerts";
 import type {
   AcceptTransferRequest,
@@ -348,6 +353,27 @@ export const desktop = {
     const bridge = getBridge();
     if (!bridge) return null;
     return bridge.showContextMenu(serializeContextMenuItems(items), x, y);
+  },
+
+  /** Present the rich editor's native context menu. For pointer right-clicks in Electron,
+   * stages the items and leaves DOM contextmenu un-prevented so Chromium attaches real
+   * spellcheck suggestions + "Add to Dictionary" to the same native popup. */
+  presentEditorContextMenu(
+    items: readonly ContextMenuItem[],
+    x?: number,
+    y?: number,
+    source: ContextMenuContext["source"] = "pointer",
+  ): Promise<string | null> | ContextMenuPresentationHandle | null {
+    const bridge = getBridge();
+    if (!bridge) return null;
+    const serialized = serializeContextMenuItems(items);
+    if (source === "pointer" && typeof bridge.stageContextMenu === "function") {
+      return {
+        result: bridge.stageContextMenu(serialized, x, y),
+        preventDefault: false,
+      };
+    }
+    return bridge.showContextMenu(serialized, x, y);
   },
 
   /** Show a native popup menu built directly from menu specs (file tree, tabs). Resolves

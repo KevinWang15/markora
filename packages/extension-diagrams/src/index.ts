@@ -1034,9 +1034,30 @@ export function createDiagramsExtension(options?: DiagramExtensionOptions) {
         },
         getNodes(kind) {
           const normalizedKind = kind === undefined ? undefined : assertDiagramKind(kind);
+          const controllersByPosition = new Map<number, DiagramNodeViewController>();
+          for (const controller of controllers) {
+            const position = controller.getPosition();
+            if (position !== null && controller.isCurrent()) {
+              controllersByPosition.set(position, controller);
+            }
+          }
           return Object.freeze(baseNodes()
             .filter((node) => normalizedKind === undefined || node.kind === normalizedKind)
-            .map(decorate));
+            .map((node) => {
+              const controller = controllersByPosition.get(node.position);
+              const matched = controller
+                && controller.kind === node.kind
+                && controller.info === node.info
+                && controller.source === node.source
+                ? controller
+                : null;
+              const render = matched
+                ? publicRenderSnapshot(matched.getRenderSnapshot())
+                : renderers[node.kind]
+                  ? Object.freeze({ ...sourceRenderSnapshot, enabled: true })
+                  : sourceRenderSnapshot;
+              return Object.freeze({ ...node, render });
+            }));
         },
         getRenderState(target) {
           const normalized = normalizeDiagramNodeTarget(target);

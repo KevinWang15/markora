@@ -436,9 +436,15 @@ export function createContextMenu(
     }
     return offsets;
   }
-  function open(source: ContextMenuContext["source"], x: number, y: number) {
+  function open(
+    source: ContextMenuContext["source"],
+    x: number,
+    y: number,
+  ): Readonly<{ opened: boolean; preventDefault: boolean }> {
     close(false);
-    if (destroyed || editor.isDestroyed || editor.view.composing) return false;
+    if (destroyed || editor.isDestroyed || editor.view.composing) {
+      return { opened: false, preventDefault: false };
+    }
     options.beforeOpen();
     const { doc: documentNode, selection } = editor.view.state;
     const editable = editor.view.editable;
@@ -465,11 +471,13 @@ export function createContextMenu(
       );
       if (!items.length || !context.isCurrent()) {
         abort.abort();
-        return false;
+        return { opened: false, preventDefault: false };
       }
       if (config.present) {
         const presented = config.present({ items, x, y, source, context });
         if (presented) {
+          const resultPromise = "result" in presented ? presented.result : presented;
+          const preventDefault = "result" in presented ? presented.preventDefault !== false : true;
           const actionsById = new Map<string, ContextMenuAction>();
           const collect = (list: readonly ContextMenuItem[]) => {
             for (const item of list) {
@@ -478,7 +486,7 @@ export function createContextMenu(
             }
           };
           collect(items);
-          void presented
+          void resultPromise
             .then(async (selectedId) => {
               if (!selectedId || !context.isCurrent()) return;
               const action = actionsById.get(selectedId);
@@ -498,7 +506,7 @@ export function createContextMenu(
             .finally(() => {
               abort.abort();
             });
-          return true;
+          return { opened: true, preventDefault };
         }
       }
       session = {
@@ -513,12 +521,12 @@ export function createContextMenu(
       const root = createPanel(items, config.messages.menuLabel, 0);
       positionPanels();
       focusFirst(root);
-      return true;
+      return { opened: true, preventDefault: true };
     } catch (error) {
       abort.abort();
       close(false);
       reportMenuError(config, error, context);
-      return false;
+      return { opened: false, preventDefault: false };
     }
   }
   function onContextMenu(event: MouseEvent) {
@@ -533,14 +541,12 @@ export function createContextMenu(
     const anchor = keyboard
       ? editor.view.coordsAtPos(editor.view.state.selection.from)
       : null;
-    if (
-      open(
-        keyboard ? "keyboard" : "pointer",
-        anchor?.left ?? event.clientX,
-        anchor?.bottom ?? event.clientY,
-      )
-    )
-      event.preventDefault();
+    const outcome = open(
+      keyboard ? "keyboard" : "pointer",
+      anchor?.left ?? event.clientX,
+      anchor?.bottom ?? event.clientY,
+    );
+    if (outcome.opened && outcome.preventDefault) event.preventDefault();
   }
   function onKeyDown(event: KeyboardEvent) {
     if (
@@ -562,7 +568,7 @@ export function createContextMenu(
       return;
     flushProseMirrorInput(editor.view);
     const anchor = editor.view.coordsAtPos(editor.view.state.selection.from);
-    if (open("keyboard", anchor.left, anchor.bottom)) {
+    if (open("keyboard", anchor.left, anchor.bottom).opened) {
       event.preventDefault();
       event.stopPropagation();
     }

@@ -13,8 +13,16 @@ export function createDiagramContextMenuProvider(extension: DiagramsExtension): 
     items({ editor, selection }) {
       const handle = editor.extensions.get(extension);
       const editable = editor.view.editable;
-      const target = handle.state.getNodes().find(node => selection.from >= node.position
-        && selection.to <= node.position + (editor.view.state.doc.nodeAt(node.position)?.nodeSize ?? 0));
+      const { doc } = editor.view.state;
+      const nodeAtFrom = doc.nodeAt(selection.from);
+      const isSelectedDiagram = Boolean(
+        (nodeAtFrom?.type.name === "diagram" && selection.to <= selection.from + nodeAtFrom.nodeSize)
+        || (selection.$from.parent.type.name === "diagram" && selection.$to.parent === selection.$from.parent),
+      );
+      const target = isSelectedDiagram
+        ? handle.state.getNodes().find(node => selection.from >= node.position
+          && selection.to <= node.position + (doc.nodeAt(node.position)?.nodeSize ?? 0)) ?? null
+        : null;
       if (!target) return Object.entries(examples).map(([kind, source]) => ({
         type: "action" as const, id: `diagram.insert.${kind}`,
         label: `Insert ${kind === "mermaid" ? "Mermaid" : "PlantUML"} diagram`,

@@ -147,9 +147,28 @@ it("bridges native message boxes and context menus when running in Electron", as
 
   const showMessageBox = vi.fn().mockResolvedValue(1);
   const showContextMenu = vi.fn().mockResolvedValue("a");
-  window.markoraDesktop = { showMessageBox, showContextMenu } as unknown as MarkoraDesktopBridge;
+  const stageContextMenu = vi.fn().mockResolvedValue("format.bold");
+  window.markoraDesktop = { showMessageBox, showContextMenu, stageContextMenu } as unknown as MarkoraDesktopBridge;
 
   await expect(desktop.showMessageBox({ title: "Save?", message: "Save?", buttons: ["Save", "Cancel"] })).resolves.toBe(1);
   await expect(desktop.showContextMenu([{ type: "action", id: "a", label: "A", run: () => {} }], 12, 34)).resolves.toBe("a");
   expect(showContextMenu).toHaveBeenCalledWith([{ type: "action", id: "a", label: "A" }], 12, 34);
+
+  const pointerPresentation = desktop.presentEditorContextMenu(
+    [{ type: "action", id: "format.bold", label: "Bold", run: () => {} }],
+    50,
+    60,
+    "pointer",
+  );
+  expect(pointerPresentation).not.toBeNull();
+  expect(pointerPresentation && "preventDefault" in pointerPresentation ? pointerPresentation.preventDefault : true).toBe(false);
+  await expect(pointerPresentation && "result" in pointerPresentation ? pointerPresentation.result : pointerPresentation).resolves.toBe("format.bold");
+  expect(stageContextMenu).toHaveBeenCalledWith([{ type: "action", id: "format.bold", label: "Bold" }], 50, 60);
+
+  await expect(desktop.presentEditorContextMenu(
+    [{ type: "action", id: "a", label: "A", run: () => {} }],
+    10,
+    20,
+    "keyboard",
+  )).resolves.toBe("a");
 });

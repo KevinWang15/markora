@@ -65,6 +65,7 @@ function resolveResource(documentPath: string | null, storedUrl: string): string
 }
 
 let nextWatchId = 1;
+let nextContextMenuToken = 1;
 
 const appInfo = ipcRenderer.sendSync("markora:getAppInfo") as Readonly<{ version: string; isPackaged: boolean }>;
 
@@ -166,6 +167,24 @@ const bridge: MarkoraDesktopBridge = Object.freeze({
 
   showContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) =>
     ipcRenderer.invoke("markora:showContextMenu", { items, x, y }),
+
+  stageContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) => {
+    const token = nextContextMenuToken++;
+    return new Promise<string | null>((resolve) => {
+      const onResult = (
+        _event: Electron.IpcRendererEvent,
+        payload: { token: number; selectedId: string | null },
+      ) => {
+        if (payload.token !== token) return;
+        ipcRenderer.removeListener("markora:stagedContextMenuResult", onResult);
+        resolve(payload.selectedId);
+      };
+      ipcRenderer.on("markora:stagedContextMenuResult", onResult);
+      // Synchronous IPC guarantees main holds the staged rich-editor menu before
+      // Blink fires Electron's native webContents "context-menu" with spellcheck params.
+      ipcRenderer.sendSync("markora:stageContextMenu", { token, items, x, y });
+    });
+  },
 
   clipboardRead: () =>
     ipcRenderer.invoke("markora:clipboardRead"),

@@ -617,7 +617,7 @@ export const EditorPane = memo(function EditorPane({
       ui: createDefaultUi({
         contextMenu: {
           clipboard: desktop.getClipboard(),
-          present: ({ items, x, y }) => desktop.showContextMenu(items, x, y),
+          present: ({ items, x, y, source }) => desktop.presentEditorContextMenu(items, x, y, source),
           providers: [
             createMathContextMenuProvider(mathExtension, () => { onRunMathActionRef.current(); }),
             createDiagramContextMenuProvider(diagramsExtension),

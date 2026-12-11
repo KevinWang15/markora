@@ -382,6 +382,7 @@ export type MarkoraDesktopBridge = Readonly<{
   resolveResource: (documentPath: string | null, storedUrl: string) => string;
   showMessageBox: (options: NativeMessageBoxOptions) => Promise<number>;
   showContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) => Promise<string | null>;
+  stageContextMenu: (items: readonly NativeContextMenuItem[], x?: number, y?: number) => Promise<string | null>;
   clipboardRead: () => Promise<NativeClipboardContent>;
   clipboardWrite: (content: NativeClipboardContent) => Promise<void>;
   openDocument: () => Promise<Readonly<{ path: string; content: string }> | null>;

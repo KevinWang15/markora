@@ -7,8 +7,15 @@ export function createMathContextMenuProvider(extension: MathExtension, openMath
     id: "math", order: 35,
     items({ editor, selection }) {
       const handle = editor.extensions.get(extension);
-      const target = handle.state.getNodes().find(node => node.position === selection.from
-        && editor.view.state.doc.nodeAt(node.position)?.nodeSize === selection.to - selection.from);
+      const selectedNode = !selection.empty ? editor.view.state.doc.nodeAt(selection.from) : null;
+      const isSelectedMath = Boolean(
+        selectedNode
+        && selectedNode.nodeSize === selection.to - selection.from
+        && (selectedNode.type.name === "math_inline" || selectedNode.type.name === "math_block"),
+      );
+      const target = isSelectedMath
+        ? handle.state.getNodes().find(node => node.position === selection.from) ?? null
+        : null;
       const editable = editor.view.editable;
       if (!target) return [{ type: "action", id: "math.insert", label: "Insert display math", shortcut: /Mac|iPhone|iPad/u.test(editor.view.dom.ownerDocument.defaultView?.navigator.platform ?? "") ? "⇧⌘M" : "Ctrl+Shift+M",
         enabled: editable && editor.state.can.pasteMarkdown(), run: openMath },

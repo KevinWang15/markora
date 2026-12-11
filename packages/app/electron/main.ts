@@ -738,17 +738,69 @@ function startDocumentWatcher(managed: ManagedWindow, watchId: number, filePath:
   });
 }
 
-function buildEditableContextMenu(win: BrowserWindow, params: Electron.ContextMenuParams): MenuItemConstructorOptions[] {
+type StagedContextMenu = {
+  token: number;
+  items: readonly NativeContextMenuItem[];
+  x?: number;
+  y?: number;
+  timer: ReturnType<typeof setTimeout>;
+  sender: Electron.WebContents;
+};
+
+const stagedContextMenus = new Map<number, StagedContextMenu>();
+
+function clearStagedContextMenu(webContentsId: number, resolveNull: boolean) {
+  const existing = stagedContextMenus.get(webContentsId);
+  if (!existing) return null;
+  stagedContextMenus.delete(webContentsId);
+  clearTimeout(existing.timer);
+  if (resolveNull && !existing.sender.isDestroyed()) {
+    existing.sender.send("markora:stagedContextMenuResult", { token: existing.token, selectedId: null });
+  }
+  return existing;
+}
+
+function escapeMenuLabel(text: string): string {
+  return text.replace(/&/gu, "&&");
+}
+
+function buildSpellcheckMenuItems(
+  win: BrowserWindow,
+  params: Electron.ContextMenuParams,
+  onHandled?: () => void,
+): MenuItemConstructorOptions[] {
+  if (!params.misspelledWord) return [];
+  const word = params.misspelledWord;
   const items: MenuItemConstructorOptions[] = [];
-  if (params.misspelledWord && params.dictionarySuggestions.length) {
+  if (params.dictionarySuggestions.length > 0) {
     for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
       items.push({
-        label: suggestion,
-        click: () => win.webContents.replaceMisspelling(suggestion),
+        label: escapeMenuLabel(suggestion),
+        click: () => {
+          win.webContents.replaceMisspelling(suggestion);
+          onHandled?.();
+        },
       });
     }
-    items.push({ type: "separator" });
+  } else {
+    items.push({ label: "No spelling suggestions", enabled: false });
   }
+  items.push(
+    { type: "separator" },
+    {
+      label: `Add “${escapeMenuLabel(word)}” to Dictionary`,
+      click: () => {
+        win.webContents.session.addWordToSpellCheckerDictionary(word);
+        onHandled?.();
+      },
+    },
+    { type: "separator" },
+  );
+  return items;
+}
+
+function buildEditableContextMenu(win: BrowserWindow, params: Electron.ContextMenuParams): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = buildSpellcheckMenuItems(win, params);
   if (params.isEditable) {
     items.push(
       { role: "cut", enabled: params.editFlags.canCut },
@@ -1015,9 +1067,62 @@ function createMainWindow(initData: WindowInitData = { kind: "primary", startupP
     }
   });
 
-  // Native right-click menu for Source mode (CodeMirror) and dialog inputs;
-  // ProseMirror rich editor intercepts contextmenu itself and uses markora:showContextMenu.
+  // Native right-click menu: when the rich ProseMirror editor staged a context menu during
+  // DOM contextmenu, merge Chromium's live spellcheck suggestions + "Add to Dictionary"
+  // directly above Markora's editor items; otherwise show the standard editable menu
+  // (Source mode CodeMirror, Find bar, dialog inputs).
+  win.webContents.on("destroyed", () => {
+    clearStagedContextMenu(win.webContents.id, false);
+  });
   win.webContents.on("context-menu", (_event, params) => {
+    const staged = clearStagedContextMenu(win.webContents.id, false);
+    if (staged) {
+      let settled = false;
+      const finish = (selectedId: string | null) => {
+        if (settled) return;
+        settled = true;
+        if (!staged.sender.isDestroyed()) {
+          staged.sender.send("markora:stagedContextMenuResult", { token: staged.token, selectedId });
+        }
+      };
+      const spellItems = buildSpellcheckMenuItems(win, params, () => finish(null));
+      const editorItems = buildContextMenuTemplate(staged.items, (id) => finish(id));
+      const template = [...spellItems, ...editorItems];
+      if (!template.length) {
+        finish(null);
+        return;
+      }
+      if (process.env.MARKORA_E2E_RESPONSE_FILE) {
+        void takeE2eNativeResponse("menu", staged.items).then((scripted) => {
+          if (scripted.handled) {
+            finish(typeof scripted.value === "string" ? scripted.value : null);
+            return;
+          }
+          if (win.isDestroyed()) {
+            finish(null);
+            return;
+          }
+          Menu.buildFromTemplate(template).popup({
+            window: win,
+            x: Math.round(params.x),
+            y: Math.round(params.y),
+            callback: () => { setImmediate(() => finish(null)); },
+          });
+        });
+        return;
+      }
+      Menu.buildFromTemplate(template).popup({
+        window: win,
+        x: Math.round(params.x),
+        y: Math.round(params.y),
+        callback: () => {
+          // Delay slightly so Electron dispatches the item click callback before close settles null.
+          setImmediate(() => finish(null));
+        },
+      });
+      return;
+    }
+
     const template = buildEditableContextMenu(win, params);
     if (!template.length) return;
     Menu.buildFromTemplate(template).popup({ window: win });
@@ -1157,6 +1262,27 @@ function registerIpcHandlers() {
       : await dialog.showMessageBox(boxOptions);
     return result.response;
   });
+
+  ipcMain.on(
+    "markora:stageContextMenu",
+    (event, payload: { token: number; items: readonly NativeContextMenuItem[]; x?: number; y?: number }) => {
+      const sender = event.sender;
+      const webContentsId = sender.id;
+      clearStagedContextMenu(webContentsId, true);
+      const timer = setTimeout(() => {
+        clearStagedContextMenu(webContentsId, true);
+      }, 1500);
+      stagedContextMenus.set(webContentsId, {
+        token: payload.token,
+        items: payload.items,
+        x: payload.x,
+        y: payload.y,
+        timer,
+        sender,
+      });
+      event.returnValue = true;
+    },
+  );
 
   ipcMain.handle(
     "markora:showContextMenu",

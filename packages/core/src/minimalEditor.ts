@@ -698,6 +698,11 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
         link(mark, editorView) {
           return LinkView.create(mark, editorView);
         },
+        code(_mark, editorView) {
+          const dom = editorView.dom.ownerDocument.createElement("code");
+          dom.setAttribute("spellcheck", "false");
+          return { dom };
+        },
       },
       state: initialState,
       dispatchTransaction: createTransactionDispatcher({

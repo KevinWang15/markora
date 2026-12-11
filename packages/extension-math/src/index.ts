@@ -1015,9 +1015,30 @@ export function createMathExtension(options?: MathExtensionOptions) {
         },
         getNodes(kind) {
           const normalizedKind = kind === undefined ? undefined : assertKind(kind);
+          const controllersByPosition = new Map<number, MathNodeViewController>();
+          for (const controller of controllers) {
+            const position = controller.getPosition();
+            if (position !== null && controller.isCurrent()) {
+              controllersByPosition.set(position, controller);
+            }
+          }
+          const fallbackRender = renderer
+            ? Object.freeze({ ...sourceRenderSnapshot, enabled: true })
+            : sourceRenderSnapshot;
           return Object.freeze(baseNodes()
             .filter((node) => normalizedKind === undefined || node.kind === normalizedKind)
-            .map(decorate));
+            .map((node) => {
+              const controller = controllersByPosition.get(node.position);
+              const matched = controller
+                && controller.kind === node.kind
+                && controller.source === node.source
+                ? controller
+                : null;
+              return Object.freeze({
+                ...node,
+                render: matched ? publicRenderSnapshot(matched.getRenderSnapshot()) : fallbackRender,
+              });
+            }));
         },
         getRenderState(target) {
           const normalized = normalizeMathNodeTarget(target);
