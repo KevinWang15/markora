@@ -262,6 +262,9 @@ export function createMarkdownEditorExtensionAssembly(
     serialize: (doc: Parameters<typeof options.codec.serialize>[0]) => (
       options.codec.serialize(doc)
     ),
+    serializeWithSourceMap: (doc: Parameters<typeof options.codec.serialize>[0]) => (
+      options.codec.serializeWithSourceMap(doc)
+    ),
   });
   const instances: RuntimeInstance[] = [];
   const handlesByDefinition = new Map<AnyMarkdownEditorExtension, UntypedMarkdownEditorExtensionHandle>();

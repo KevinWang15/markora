@@ -66,6 +66,7 @@ describe("public editor extensions", () => {
       "parse",
       "schema",
       "serialize",
+      "serializeWithSourceMap",
     ]);
     expect(capturedCodec).not.toHaveProperty("managedBlocks");
     expect(capturedCodec).not.toHaveProperty("parser");

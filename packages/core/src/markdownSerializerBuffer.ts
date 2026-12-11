@@ -39,15 +39,26 @@ type SerializerRuntime = MarkdownSerializerState & {
  * This adapter mirrors only the output-writing methods; block/mark rendering and
  * escaping remain upstream. The `out` property stays readable/writable for custom
  * serializers. Differential tests guard the compatibility boundary. */
+const bufferedLengths = new WeakMap<MarkdownSerializerState, () => number>();
+
+/** O(1) current output length without flattening the buffered chunks array. */
+export function getBufferedOutputLength(state: MarkdownSerializerState): number {
+  const read = bufferedLengths.get(state);
+  return read ? read() : (state as SerializerRuntime).out.length;
+}
+
 export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): void {
   const runtime = state as SerializerRuntime;
   let chunks: string[] = runtime.out ? [runtime.out] : [];
+  let totalLength = runtime.out.length;
   let lastChar = runtime.out.length > 0 ? runtime.out.charCodeAt(runtime.out.length - 1) : -1;
   let prevChar = runtime.out.length > 1 ? runtime.out.charCodeAt(runtime.out.length - 2) : -1;
+  bufferedLengths.set(state, () => totalLength);
   const append = (text: string) => {
     const len = text.length;
     if (len === 0) return;
     chunks.push(text);
+    totalLength += len;
     if (len === 1) {
       prevChar = lastChar;
       lastChar = text.charCodeAt(0);
@@ -62,11 +73,13 @@ export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): 
     get() {
       const output = chunks.join("");
       chunks = output ? [output] : [];
+      totalLength = output.length;
       return output;
     },
     set(output: string) {
       chunks = output ? [output] : [];
       const len = output.length;
+      totalLength = len;
       lastChar = len > 0 ? output.charCodeAt(len - 1) : -1;
       prevChar = len > 1 ? output.charCodeAt(len - 2) : -1;
     },
@@ -97,6 +110,7 @@ export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): 
       if (!escape && text.charCodeAt(0) === 91 && lastChar === 33 && prevChar !== 92) {
         const last = chunks.pop()!;
         chunks.push(last.slice(0, -1) + "\\!");
+        totalLength += 1;
         prevChar = 92;
         lastChar = 33;
       }
@@ -111,6 +125,7 @@ export function bufferMarkdownSerializerOutput(state: MarkdownSerializerState): 
       if (!escape && line.charCodeAt(0) === 91 && lastChar === 33 && prevChar !== 92) {
         const last = chunks.pop()!;
         chunks.push(last.slice(0, -1) + "\\!");
+        totalLength += 1;
         prevChar = 92;
         lastChar = 33;
       }

@@ -1,6 +1,6 @@
 {
   "name": "markora",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "A hackable, Typora-style Markdown editor toolkit built to embed anywhere on the web.",
   "type": "module",
   "license": "MIT",

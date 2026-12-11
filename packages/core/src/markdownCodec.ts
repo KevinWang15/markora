@@ -44,6 +44,7 @@ import {
   type OpaqueMarkdownKind,
 } from "./opaqueMarkdown";
 import { createMarkdownEditorSourceEnvironment } from "./markdownSource";
+import { serializeStateWithSourceMap, type MarkdownSourceMap } from "./markdownSourceMap";
 import {
   normalizeMarkdownEditorResources,
   sanitizeResourceUrl,
@@ -207,6 +208,17 @@ class MarkoraMarkdownSerializer extends MarkdownSerializer {
     );
     state.renderContent(content);
     return state.out;
+  }
+
+  serializeWithSourceMap(content: ProseMirrorNode, options: { tightLists?: boolean } = {}): MarkdownSourceMap {
+    const state = createMarkdownSerializerState(
+      this.nodes,
+      this.marks,
+      { ...this.options, ...options },
+      this.linkify,
+      this.unescapeAll,
+    );
+    return serializeStateWithSourceMap(state, content);
   }
 }
 
@@ -702,6 +714,7 @@ export type MarkdownEditorCodec = Readonly<{
   serializer: MarkdownSerializer;
   parse(markdown: string): ProseMirrorNode | null;
   serialize(doc: ProseMirrorNode): string;
+  serializeWithSourceMap(doc: ProseMirrorNode): MarkdownSourceMap;
   createImportedContentSanitizerPlugin(): Plugin;
   createTableCellContentFromMarkdown(text: string): Fragment;
   managedBlocks: ReadonlySet<string>;
@@ -1539,6 +1552,9 @@ function createImportedContentSanitizerPlugin() {
     parse: parseMarkdown,
     serialize(doc: ProseMirrorNode) {
       return markdownSerializer.serialize(doc);
+    },
+    serializeWithSourceMap(doc: ProseMirrorNode) {
+      return markdownSerializer.serializeWithSourceMap(doc);
     },
     createImportedContentSanitizerPlugin,
     createTableCellContentFromMarkdown,

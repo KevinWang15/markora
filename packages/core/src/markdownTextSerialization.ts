@@ -1,5 +1,6 @@
 import type Token from "markdown-it/lib/token.mjs";
 import { bufferMarkdownSerializerOutput } from "./markdownSerializerBuffer";
+import { serializeStateWithSourceMap, type MarkdownSourceMap } from "./markdownSourceMap";
 import {
   MarkdownSerializer,
   MarkdownSerializerState,
@@ -391,5 +392,15 @@ export class EntitySafeMarkdownSerializer extends MarkdownSerializer {
     );
     state.renderContent(content);
     return state.out;
+  }
+
+  serializeWithSourceMap(content: ProseMirrorNode, options: { tightLists?: boolean } = {}): MarkdownSourceMap {
+    const state = createEntitySafeMarkdownSerializerState(
+      this.nodes,
+      this.marks,
+      { ...this.options, ...options },
+      this.unescapeAll,
+    );
+    return serializeStateWithSourceMap(state, content);
   }
 }

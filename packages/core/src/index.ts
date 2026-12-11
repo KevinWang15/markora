@@ -33,6 +33,8 @@ export type {
   MarkdownEditorVirtualizationOptions,
   UpdateEditorOptions,
 } from "./createEditor";
+export { mapMarkdownOffsetBetweenSources } from "./markdownSourceMap";
+export type { MarkdownSourceMap, MarkdownSourceMapSpan } from "./markdownSourceMap";
 export {
   getMarkdownEditorTransactionOrigin,
   setMarkdownEditorTransactionOrigin,

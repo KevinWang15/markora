@@ -18,6 +18,7 @@ import type {
   Transaction,
 } from "prosemirror-state";
 import type { EditorView, NodeViewConstructor } from "prosemirror-view";
+import type { MarkdownSourceMap } from "./markdownSourceMap";
 import type { MarkdownEditor } from "./editorApi";
 import {
   readRegisteredMarkdownEditorExtensionDefinition,
@@ -112,6 +113,7 @@ export type MarkdownEditorCodec = Readonly<{
   schema: Schema;
   parse(markdown: string): ProseMirrorNode | null;
   serialize(doc: ProseMirrorNode): string;
+  serializeWithSourceMap(doc: ProseMirrorNode): MarkdownSourceMap;
 }>;
 
 export type MarkdownEditorNamespacedIdFactory = Readonly<{

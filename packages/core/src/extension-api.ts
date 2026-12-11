@@ -9,6 +9,8 @@ export {
   readMarkdownEditorOpaqueTokenSource,
 } from "./extensionApi";
 export { sliceMarkdownEditorOriginalSourceLines } from "./markdownSource";
+export { mapMarkdownOffsetBetweenSources } from "./markdownSourceMap";
+export type { MarkdownSourceMap, MarkdownSourceMapSpan } from "./markdownSourceMap";
 export type {
   AnyMarkdownEditorExtension,
   MarkdownEditorClipboardContribution,

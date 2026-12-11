@@ -1474,6 +1474,10 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
         ? changeEmitter.getMarkdown(view.state.doc)
         : finalMarkdown;
     },
+    getMarkdownWithSourceMap() {
+      assertActive("serialize Markdown with a source map");
+      return runReportedExtensionOperation(() => codec.serializeWithSourceMap(view.state.doc));
+    },
     refreshResources() {
       assertActive("refresh resources");
       ImageView.refresh();

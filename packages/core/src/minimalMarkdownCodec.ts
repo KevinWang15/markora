@@ -520,6 +520,7 @@ export function createMinimalMarkdownCodec(
     serializer,
     parse,
     serialize: (doc: ProseMirrorNode) => serializer.serialize(doc),
+    serializeWithSourceMap: (doc: ProseMirrorNode) => serializer.serializeWithSourceMap(doc),
     createImportedContentSanitizerPlugin() {
       return new Plugin({
         props: {

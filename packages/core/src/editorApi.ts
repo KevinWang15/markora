@@ -12,6 +12,7 @@ import type {
   MarkdownEditorUnsubscribe,
 } from "./editorEvents";
 import type { OpaqueMarkdownEditRequest } from "./opaqueMarkdown";
+import type { MarkdownSourceMap } from "./markdownSourceMap";
 import type { MarkdownEditorChangeContext } from "./transactionOrigin";
 import type { EditorUiFactory } from "./uiTypes";
 import type {
@@ -237,6 +238,7 @@ export type MarkdownEditor = {
   blur: () => void;
   focus: (selection?: MarkdownEditorSelectionTarget) => void;
   getMarkdown: () => string;
+  getMarkdownWithSourceMap: () => MarkdownSourceMap;
   flushChange: () => void;
   /** Reload images after host resource context changes; preserves document and history. */
   refreshResources: () => void;
