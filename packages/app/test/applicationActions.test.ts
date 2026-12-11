@@ -6,7 +6,7 @@ function bindings(undo: ApplicationActionBindings["undo"]): ApplicationActionBin
   return {
     undo, redo: disabled, new: disabled, newWindow: disabled, open: disabled, openFolder: disabled, quickOpen: disabled, commandPalette: disabled,
     save: disabled, saveAs: disabled, exportHtml: disabled, exportPdf: disabled, math: disabled,
-    search: disabled, source: disabled, sidebar: disabled, focus: disabled, typewriter: disabled,
+    search: disabled, source: disabled, sidebar: disabled, toolbar: disabled, focus: disabled, typewriter: disabled,
     splitRight: disabled, splitDown: disabled, toggleZoomPane: disabled, focusNextPane: disabled, focusPreviousPane: disabled,
     link: disabled, table: disabled, horizontalRule: disabled, paragraph: disabled,
     heading1: disabled, heading2: disabled, heading3: disabled, heading4: disabled, heading5: disabled, heading6: disabled,
@@ -71,10 +71,12 @@ describe("application command routing", () => {
     expect(matchApplicationShortcut({ ...event, key: "-", code: "Minus", shiftKey: false }, true)).toBe("zoomOut");
     expect(matchApplicationShortcut({ ...event, key: "_", code: "Minus", shiftKey: true }, true)).toBe("zoomOut");
     expect(matchApplicationShortcut({ ...event, key: "-", code: "NumpadSubtract", shiftKey: false }, true)).toBe("zoomOut");
-    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: true }, true)).toBe("zoomReset");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, true)).toBe("zoomReset");
     expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, false)).toBe("zoomReset");
     expect(matchApplicationShortcut({ ...event, key: "0", code: "Numpad0", shiftKey: false }, true)).toBe("zoomReset");
-    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: false }, true)).toBe("paragraph");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", shiftKey: true }, true)).toBe("zoomReset");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", altKey: true, shiftKey: false }, true)).toBe("paragraph");
+    expect(matchApplicationShortcut({ ...event, key: "0", code: "Digit0", altKey: true, shiftKey: false }, false)).toBeNull();
     expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, true)).toBe("heading2");
     expect(matchApplicationShortcut({ ...event, key: "2", code: "Digit2", shiftKey: false }, false)).toBeNull();
     expect(matchApplicationShortcut({ ...event, key: "t", code: "KeyT", shiftKey: false }, true)).toBe("table");

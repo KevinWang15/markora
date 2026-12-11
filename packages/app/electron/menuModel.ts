@@ -156,7 +156,7 @@ export function buildApplicationMenuTemplate(
         }),
       ),
       item("paragraph.normal", "Paragraph", { kind: "setParagraph" }, {
-        accelerator: "CmdOrCtrl+0",
+        accelerator: "CmdOrCtrl+Alt+0",
         enabled: state.canFormat,
       }),
       { type: "separator" },
@@ -229,6 +229,13 @@ export function buildApplicationMenuTemplate(
     label: "View",
     submenu: [
       item("view.sidebar", "Toggle Sidebar", { kind: "toggleSidebar" }, { accelerator: "CmdOrCtrl+Shift+\\" }),
+      {
+        id: "view.toolbar",
+        label: "Toolbar",
+        type: "checkbox",
+        checked: state.showToolbar,
+        click: () => send({ kind: "toggleToolbar" }),
+      },
       item("view.source", "Source Mode", { kind: "toggleSourceMode" }, { accelerator: "CmdOrCtrl+/" }),
       item("view.focus", "Focus Mode", { kind: "toggleFocusMode" }, { accelerator: "CmdOrCtrl+Shift+F" }),
       {
@@ -247,7 +254,7 @@ export function buildApplicationMenuTemplate(
       { type: "separator" },
       item("view.zoomIn", "Zoom In", { kind: "zoomIn" }, { accelerator: "CmdOrCtrl+=" }),
       item("view.zoomOut", "Zoom Out", { kind: "zoomOut" }, { accelerator: "CmdOrCtrl+-" }),
-      item("view.zoomReset", "Actual Size", { kind: "zoomReset" }, { accelerator: "CmdOrCtrl+Shift+0" }),
+      item("view.zoomReset", "Actual Size", { kind: "zoomReset" }, { accelerator: "CmdOrCtrl+0" }),
       { type: "separator" },
       item("view.commandPalette", "Quick Actions…", { kind: "commandPalette" }, { accelerator: "CmdOrCtrl+Shift+P" }),
       item("view.shortcuts", "Keyboard Shortcuts", { kind: "showShortcuts" }, { accelerator: "CmdOrCtrl+Shift+/" }),

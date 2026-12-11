@@ -144,6 +144,7 @@ export type NativeMenuState = Readonly<{
   canFormat: boolean;
   canInsertMath: boolean;
   canInsertLink: boolean;
+  showToolbar: boolean;
   typewriterMode: boolean;
   theme: string;
   themes: readonly NativeThemeOption[];
@@ -188,6 +189,7 @@ export type NativeMenuCommand =
   | Readonly<{ kind: "insertMath" }>
   | Readonly<{ kind: "insertLink" }>
   | Readonly<{ kind: "toggleSidebar" }>
+  | Readonly<{ kind: "toggleToolbar" }>
   | Readonly<{ kind: "toggleSourceMode" }>
   | Readonly<{ kind: "toggleFocusMode" }>
   | Readonly<{ kind: "toggleTypewriterMode" }>

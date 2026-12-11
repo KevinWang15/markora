@@ -42,7 +42,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
     ]],
     ["Paragraph", [
       ["Headings 1–6", `${join(mod, "1")}…6`],
-      ["Normal paragraph", join(mod, "0")],
+      ["Normal paragraph", join(mod, isMac ? "⌥" : "Alt", "0")],
       ["Blockquote", join(mod, shift, "Q")],
       ["Code block", join(mod, shift, "K")],
       ["Bullet list", join(mod, shift, "]")],
@@ -57,7 +57,7 @@ export function shortcutGroups(isMac: boolean): readonly (readonly [string, read
       ["Toggle sidebar", join(mod, shift, "\\")],
       ["Focus mode", join(mod, shift, "F")],
       ["Zoom / font size", `${join(mod, "=")}  ${join(mod, "−")}  ${join(mod, "Wheel")}`],
-      ["Reset font size", join(mod, shift, "0")],
+      ["Reset font size", join(mod, "0")],
       ["Keyboard shortcuts", join(mod, shift, "/")],
     ]],
   ];

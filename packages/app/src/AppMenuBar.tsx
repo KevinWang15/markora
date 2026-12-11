@@ -117,7 +117,7 @@ function buildMenus(
           enabled: actions.canFormat,
           run: () => actions.setHeading(level),
         })),
-        { type: "action", id: "paragraph.normal", label: "Paragraph", shortcut: "Ctrl+0", enabled: actions.canFormat, run: actions.setParagraph },
+        { type: "action", id: "paragraph.normal", label: "Paragraph", shortcut: "Ctrl+Alt+0", enabled: actions.canFormat, run: actions.setParagraph },
         { type: "separator" },
         { type: "action", id: "paragraph.blockquote", label: "Blockquote", shortcut: "Ctrl+Shift+Q", enabled: actions.canFormat, run: actions.toggleBlockquote },
         { type: "action", id: "paragraph.codeBlock", label: "Code Block", shortcut: "Ctrl+Shift+K", enabled: actions.canFormat, run: actions.setCodeBlock },
@@ -165,6 +165,7 @@ function buildMenus(
       label: "View",
       items: [
         { type: "action", id: "view.sidebar", label: "Toggle Sidebar", shortcut: "Ctrl+Shift+\\", run: actions.toggleSidebar },
+        { type: "action", id: "view.toolbar", label: "Toolbar", checked: actions.showToolbar, run: actions.toggleToolbar },
         { type: "action", id: "view.source", label: "Source Mode", shortcut: "Ctrl+/", run: actions.toggleSourceMode },
         { type: "action", id: "view.focus", label: "Focus Mode", shortcut: "Ctrl+Shift+F", run: actions.toggleFocusMode },
         { type: "action", id: "view.typewriter", label: "Typewriter Mode", checked: actions.typewriterMode, run: actions.toggleTypewriterMode },
@@ -177,7 +178,7 @@ function buildMenus(
         { type: "separator" },
         { type: "action", id: "view.zoomIn", label: "Zoom In", shortcut: "Ctrl+=", run: actions.zoomIn },
         { type: "action", id: "view.zoomOut", label: "Zoom Out", shortcut: "Ctrl+-", run: actions.zoomOut },
-        { type: "action", id: "view.zoomReset", label: "Actual Size", shortcut: "Ctrl+Shift+0", run: actions.zoomReset },
+        { type: "action", id: "view.zoomReset", label: "Actual Size", shortcut: "Ctrl+0", run: actions.zoomReset },
         { type: "separator" },
         ...(actions.commandPalette
           ? [{ type: "action" as const, id: "view.commandPalette", label: "Quick Actions…", shortcut: "Ctrl+Shift+P", run: actions.commandPalette }]

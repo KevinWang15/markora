@@ -18,7 +18,7 @@ function makeActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuAc
     toggleBulletList: vi.fn(), toggleOrderedList: vi.fn(), toggleTaskList: vi.fn(),
     insertAlert: vi.fn(), insertTable: vi.fn(), insertHorizontalRule: vi.fn(), insertFrontmatter: vi.fn(),
     insertMath: vi.fn(), canInsertMath: true, insertLink: vi.fn(), canInsertLink: true,
-    toggleSidebar: vi.fn(), toggleSourceMode: vi.fn(), toggleFocusMode: vi.fn(),
+    toggleSidebar: vi.fn(), showToolbar: true, toggleToolbar: vi.fn(), toggleSourceMode: vi.fn(), toggleFocusMode: vi.fn(),
     typewriterMode: false, toggleTypewriterMode: vi.fn(),
     splitRight: vi.fn(), splitDown: vi.fn(), toggleZoomPane: vi.fn(),
     focusNextPane: vi.fn(), focusPreviousPane: vi.fn(),
@@ -53,6 +53,13 @@ it("opens menus, switches on hover, invokes nested submenu actions, and closes o
   fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Alert" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Warning" }));
   expect(actions.insertAlert).toHaveBeenCalledWith("warning");
+
+  // View -> Toolbar checkbox toggles cleanly.
+  fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
+  const toolbarItem = screen.getByRole("menuitemcheckbox", { name: "Toolbar" });
+  expect(toolbarItem.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toolbarItem);
+  expect(actions.toggleToolbar).toHaveBeenCalledTimes(1);
 
   // Themes radio selection + Escape dismissal.
   fireEvent.click(screen.getByRole("menuitem", { name: "Themes" }));

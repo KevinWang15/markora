@@ -145,6 +145,8 @@ export type DesktopMenuActions = Readonly<{
   insertLink: () => void;
   canInsertLink: boolean;
   toggleSidebar: () => void;
+  showToolbar: boolean;
+  toggleToolbar: () => void;
   toggleSourceMode: () => void;
   toggleFocusMode: () => void;
   typewriterMode: boolean;
@@ -294,6 +296,7 @@ function dispatchMenuCommand(command: NativeMenuCommand) {
     case "insertMath": actions.insertMath(); break;
     case "insertLink": actions.insertLink(); break;
     case "toggleSidebar": actions.toggleSidebar(); break;
+    case "toggleToolbar": actions.toggleToolbar(); break;
     case "toggleSourceMode": actions.toggleSourceMode(); break;
     case "toggleFocusMode": actions.toggleFocusMode(); break;
     case "toggleTypewriterMode": actions.toggleTypewriterMode(); break;
@@ -897,6 +900,7 @@ export const desktop = {
       canFormat: actions.canFormat,
       canInsertMath: actions.canInsertMath,
       canInsertLink: actions.canInsertLink,
+      showToolbar: actions.showToolbar,
       typewriterMode: actions.typewriterMode,
       theme: actions.theme,
       themes: actions.themes,

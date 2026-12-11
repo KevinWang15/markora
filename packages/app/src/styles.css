@@ -3345,6 +3345,10 @@ button {
   z-index: 80;
 }
 
+.markora-app[data-toolbar-hidden="true"] {
+  --app-tabbar-height: var(--app-subheader-height);
+}
+
 .app-tabs {
   align-items: stretch;
   background: var(--app-surface-soft);

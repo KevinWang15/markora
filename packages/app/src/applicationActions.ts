@@ -17,6 +17,7 @@ export type ApplicationActionId =
   | "search"
   | "source"
   | "sidebar"
+  | "toolbar"
   | "focus"
   | "typewriter"
   | "splitRight"
@@ -130,6 +131,7 @@ export function matchApplicationShortcut(
     if (key === "\\" || event.code === "Backslash") return "splitDown";
     if (event.key === "ArrowRight") return "focusNextPane";
     if (event.key === "ArrowLeft") return "focusPreviousPane";
+    if (ownsHistory && (key === "0" || event.code === "Digit0")) return "paragraph";
     return null;
   }
   if (event.key === "Tab" && event.ctrlKey) return event.shiftKey ? "previousTab" : "nextTab";
@@ -166,7 +168,7 @@ export function matchApplicationShortcut(
   if (event.code === "Backslash" || key === "\\") return "splitRight";
   if (event.code === "Equal" || event.code === "NumpadAdd") return "zoomIn";
   if (event.code === "Minus" || event.code === "NumpadSubtract") return "zoomOut";
-  if (event.code === "Numpad0") return "zoomReset";
+  if (event.code === "Digit0" || event.code === "Numpad0") return "zoomReset";
   switch (key) {
     case "=":
     case "+":
@@ -174,8 +176,7 @@ export function matchApplicationShortcut(
     case "-":
       return "zoomOut";
     case "0":
-      if (!ownsHistory) return "zoomReset";
-      break;
+      return "zoomReset";
     case "k":
       return "link";
     case "p":
@@ -198,8 +199,6 @@ export function matchApplicationShortcut(
   }
   if (ownsHistory) {
     switch (key) {
-      case "0":
-        return "paragraph";
       case "1":
         return "heading1";
       case "2":

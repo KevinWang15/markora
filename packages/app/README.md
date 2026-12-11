@@ -11,7 +11,7 @@ Markora App is the installable, local-first desktop edition of Markora — a hac
 - **Find in Folder** (`Ctrl+Shift+H`, or right-click a folder): literal search across Markdown files with match-case / whole-word options, results grouped by file; picking a line opens it in a tab and selects that occurrence
 - Syntax-highlighted whole-document source mode with `Ctrl+/` or `Cmd+/`
 - Folder workspace tree, quick file switcher (`Ctrl+P`), outline navigation that follows the section in view, recent documents, and word, character, selection and reading-time counts
-- Focus mode (`Ctrl+Shift+F`) with active-paragraph dimming, typewriter mode, editor zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+Shift+0`), and a keyboard shortcut reference (`Ctrl+Shift+/`)
+- Focus mode (`Ctrl+Shift+F`) with active-paragraph dimming, typewriter mode, editor zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`), and a keyboard shortcut reference (`Ctrl+Shift+/`)
 - Preferences (`Ctrl+,`) for typography, page width, line height, auto-pairing, spell check, typewriter mode, and optional auto-save
 - Automatic detection of external file edits with one-click reload from disk
 - YAML front matter, GitHub alerts, sanitized HTML block previews, math, diagrams, footnotes, `[TOC]`, in-app link insertion (`Ctrl+K`), and a compact find-and-replace panel

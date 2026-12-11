@@ -15,7 +15,7 @@ function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuAc
     toggleBulletList: vi.fn(), toggleOrderedList: vi.fn(), toggleTaskList: vi.fn(),
     insertAlert: vi.fn(), insertTable: vi.fn(), insertHorizontalRule: vi.fn(), insertFrontmatter: vi.fn(),
     insertMath: vi.fn(), canInsertMath: true, insertLink: vi.fn(), canInsertLink: true,
-    toggleSidebar: vi.fn(), toggleSourceMode: vi.fn(), toggleFocusMode: vi.fn(),
+    toggleSidebar: vi.fn(), showToolbar: true, toggleToolbar: vi.fn(), toggleSourceMode: vi.fn(), toggleFocusMode: vi.fn(),
     typewriterMode: false, toggleTypewriterMode: vi.fn(),
     splitRight: vi.fn(), splitDown: vi.fn(), toggleZoomPane: vi.fn(),
     focusNextPane: vi.fn(), focusPreviousPane: vi.fn(),
@@ -30,7 +30,7 @@ function menuActions(overrides: Partial<DesktopMenuActions> = {}): DesktopMenuAc
 function menuState(overrides: Partial<NativeMenuState> = {}): NativeMenuState {
   return {
     canExport: true, canUndo: true, canRedo: false, canFormat: true,
-    canInsertMath: true, canInsertLink: true, typewriterMode: false,
+    canInsertMath: true, canInsertLink: true, showToolbar: true, typewriterMode: false,
     theme: "newsprint",
     themes: [{ id: "newsprint", label: "Newsprint" }, { id: "night", label: "Night" }],
     ...overrides,

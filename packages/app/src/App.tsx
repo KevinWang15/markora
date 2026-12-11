@@ -161,6 +161,7 @@ const RECENTS_KEY = "markora-app.recent-documents";
 const WORKSPACE_FOLDER_KEY = "markora-app.workspace-folder";
 const SIDEBAR_WIDTH_KEY = "markora-app.sidebar-width";
 const SIDEBAR_OPEN_KEY = "markora-app.sidebar-open";
+const TOOLBAR_OPEN_KEY = "markora-app.toolbar-open";
 const USER_THEME_KEY = "markora-app.user-theme";
 const DISMISSED_UPDATE_KEY = "markora-app.dismissed-update";
 const SIDEBAR_DEFAULT_WIDTH = 265;
@@ -201,6 +202,15 @@ function readStoredSidebarWidth() {
 function readStoredSidebarOpen() {
   try {
     const stored = localStorage.getItem(SIDEBAR_OPEN_KEY);
+    return stored === null ? true : stored !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function readStoredToolbarOpen() {
+  try {
+    const stored = localStorage.getItem(TOOLBAR_OPEN_KEY);
     return stored === null ? true : stored !== "false";
   } catch {
     return true;
@@ -407,6 +417,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     windowInit.kind === "transfer" ? false : readStoredSidebarOpen(),
   );
+  const [showToolbar, setShowToolbar] = useState(readStoredToolbarOpen);
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [sidebarCollapsing, setSidebarCollapsing] = useState(false);
@@ -703,7 +714,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
 
   useEffect(() => {
     reportGeometryNow();
-  }, [paneState, sidebarOpen, sidebarWidth, focusMode, reportGeometryNow]);
+  }, [paneState, sidebarOpen, sidebarWidth, focusMode, showToolbar, reportGeometryNow]);
 
   // ── Pane & Tab Helpers ──────────────────────────────────────────────────────────
   const getActiveHandle = () => paneHandlesRef.current.get(paneStateRef.current.activePaneId) ?? null;
@@ -2076,6 +2087,15 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     try { localStorage.setItem(SIDEBAR_OPEN_KEY, String(sidebarOpen)); } catch { /* ignore */ }
   }, [sidebarOpen]);
 
+  const didMountToolbarRef = useRef(false);
+  useEffect(() => {
+    if (!didMountToolbarRef.current) {
+      didMountToolbarRef.current = true;
+      return;
+    }
+    try { localStorage.setItem(TOOLBAR_OPEN_KEY, String(showToolbar)); } catch { /* ignore */ }
+  }, [showToolbar]);
+
   const startSidebarResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -2301,6 +2321,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     search: { enabled: canInteract, run: () => getActiveHandle()?.openSearch() },
     source: { enabled: canInteract, run: () => getActiveHandle()?.toggleSourceMode() },
     sidebar: { enabled: canInteract, run: () => setSidebarOpen((open) => !open) },
+    toolbar: { enabled: canInteract, run: () => setShowToolbar((open) => !open) },
     focus: { enabled: canInteract, run: () => setFocusMode((on) => !on) },
     typewriter: { enabled: canInteract, run: () => setPreferences((current) => ({ ...current, typewriterMode: !current.typewriterMode })) },
     splitRight: { enabled: canInteract, run: () => splitPane(paneStateRef.current.activePaneId, "columns") },
@@ -2416,6 +2437,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       insertHorizontalRule: () => { actions.run("horizontalRule"); },
       insertFrontmatter: () => { getActiveHandle()?.insertFrontmatter(); },
       toggleSidebar: () => { actions.run("sidebar"); },
+      showToolbar,
+      toggleToolbar: () => { actions.run("toolbar"); },
       toggleSourceMode: () => { actions.run("source"); },
       toggleFocusMode: () => { actions.run("focus"); },
       typewriterMode: preferences.typewriterMode,
@@ -2460,6 +2483,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       handleReloadUserThemes,
       runUpdateCheck,
       preferences.typewriterMode,
+      showToolbar,
       canUndo,
       canRedo,
       canFormat,
@@ -2660,6 +2684,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       { id: "export.latex", category: "Export", title: "Export as LaTeX (.tex)…", keywords: "pandoc tex", enabled: desktop.isNative && canExport, run: () => { getActiveHandle()?.exportPandoc("latex"); } },
       // View
       { id: "view.sidebar", category: "View", title: sidebarOpen ? "Hide sidebar" : "Show sidebar", shortcut: `${mod}${shift}\\`, run: () => { actions.run("sidebar"); } },
+      { id: "view.toolbar", category: "View", title: showToolbar ? "Hide toolbar" : "Show toolbar", run: () => { actions.run("toolbar"); } },
       { id: "view.source", category: "View", title: sourceMode ? "Switch to rich writing view" : "Switch to Markdown source mode", shortcut: `${mod}/`, run: () => { actions.run("source"); } },
       { id: "view.focus", category: "View", title: focusMode ? "Exit Focus mode" : "Enter Focus mode", shortcut: `${mod}${shift}F`, run: () => { actions.run("focus"); } },
       { id: "view.typewriter", category: "View", title: preferences.typewriterMode ? "Turn off Typewriter mode" : "Turn on Typewriter mode", run: () => { actions.run("typewriter"); } },
@@ -2668,7 +2693,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       { id: "view.zoomPane", category: "View", title: "Maximize or restore active pane", enabled: isSplitLayout(paneState.root), run: () => { actions.run("toggleZoomPane"); } },
       { id: "view.zoomIn", category: "View", title: "Increase font size", keywords: "zoom bigger larger", shortcut: `${mod}=`, run: () => { actions.run("zoomIn"); } },
       { id: "view.zoomOut", category: "View", title: "Decrease font size", keywords: "zoom smaller", shortcut: `${mod}-`, run: () => { actions.run("zoomOut"); } },
-      { id: "view.zoomReset", category: "View", title: "Reset font size to 100%", keywords: "actual size zoom", shortcut: `${mod}${shift}0`, run: () => { actions.run("zoomReset"); } },
+      { id: "view.zoomReset", category: "View", title: "Reset font size to 100%", keywords: "actual size zoom", shortcut: `${mod}0`, run: () => { actions.run("zoomReset"); } },
       // Insert
       { id: "insert.table", category: "Insert", title: "Insert table", shortcut: `${mod}T`, enabled: canFormat, run: () => { actions.run("table"); } },
       { id: "insert.image", category: "Insert", title: "Insert image…", keywords: "photo picture", enabled: canFormat, run: () => { void getActiveHandle()?.insertImage(); } },
@@ -2709,6 +2734,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     preferences.typewriterMode,
     runUpdateCheck,
     selectTheme,
+    showToolbar,
     sidebarOpen,
     sourceMode,
   ]);
@@ -2729,6 +2755,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       data-theme={theme.id}
       data-user-theme={activeUserTheme?.id}
       data-focus-mode={focusMode || undefined}
+      data-toolbar-hidden={!showToolbar || undefined}
       data-focus-dim={preferences.focusDim || undefined}
       data-typewriter={preferences.typewriterMode || undefined}
       data-sidebar-resizing={sidebarResizing || undefined}
@@ -2988,7 +3015,8 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
         )}
 
         <main className="app-main">
-          <div className="app-toolbar" role="toolbar" aria-label="Document tools">
+          {showToolbar && (
+            <div className="app-toolbar" role="toolbar" aria-label="Document tools">
             <div className="app-toolbar-group app-file-tools">
               <ToolbarButton icon={FilePlus2} label="New document" onClick={() => { actions.run("new"); }} shortcut="Ctrl+N" />
               <ToolbarButton icon={FolderOpen} label="Open document" onClick={() => { actions.run("open"); }} shortcut="Ctrl+O" />
@@ -3046,6 +3074,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
               />
             </div>
           </div>
+          )}
 
           <div className="app-pane-stage" ref={stageRef}>
             {mountedPaneIds.map((paneId) => {

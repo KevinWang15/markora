@@ -430,6 +430,7 @@ function syncApplicationMenu(state: NativeMenuState) {
     }
     if (state.canInsertMath !== prev.canInsertMath) setEnabled("insert.math", state.canInsertMath);
     if (state.canInsertLink !== prev.canInsertLink) setEnabled("insert.link", state.canInsertLink);
+    if (state.showToolbar !== prev.showToolbar) setChecked("view.toolbar", state.showToolbar);
     if (state.typewriterMode !== prev.typewriterMode) setChecked("view.typewriter", state.typewriterMode);
     if (state.theme !== prev.theme) {
       setChecked(`theme.${prev.theme}`, false);

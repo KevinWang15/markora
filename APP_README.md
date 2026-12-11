@@ -44,7 +44,7 @@ Markora keeps your documents as plain `.md` files in ordinary folders on disk �
   - **Focus mode (`Ctrl/Cmd+Shift+F`)** hides the sidebar, titlebar chrome, and toolbar while gently dimming surrounding paragraphs; **Typewriter mode** keeps the active line vertically centered.
   - **Built-in themes**: `System`, `Light`, `Dark`, `GitHub`, `Newsprint`, `Sepia`, `Night`, and `High contrast`.
   - **Custom CSS themes**: open Markora's `themes/` folder from **Preferences → Editor & Files** and drop in any `.css` stylesheet (a `rose-pine.css.example` starter is created automatically). Markora watches the folder and hot-reloads edits live.
-  - **Typography controls**: switch font family (`Theme`, `Serif`, `Sans`, `Mono`), page width (`Narrow`, `Balanced`, `Wide`, `Full`), line height, and editor zoom (`Ctrl/Cmd+=`, `Ctrl/Cmd+-`, `Ctrl/Cmd+Shift+0`, or `Ctrl/Cmd+Wheel`).
+  - **Typography controls**: switch font family (`Theme`, `Serif`, `Sans`, `Mono`), page width (`Narrow`, `Balanced`, `Wide`, `Full`), line height, and editor zoom (`Ctrl/Cmd+=`, `Ctrl/Cmd+-`, `Ctrl/Cmd+0`, or `Ctrl/Cmd+Wheel`).
 - **Non-base64 image handling & Custom CLI uploader**:
   - **Local path** (default): inserts relative paths inside the document folder (or `file://` URLs for external files) and saves pasted screenshots beside your note instead of bloating Markdown with base64 strings.
   - **Copy to `.assets`**: automatically copies inserted images into `<document>.assets/`.
@@ -108,7 +108,7 @@ Grab the latest prebuilt release from [GitHub Releases](https://github.com/Kevin
 | Find / Find & Replace / Find in Folder | `Ctrl+F` / `Ctrl+H` / `Ctrl+Shift+H` | `⌘F` / `⌥⌘F` / `⌘⇧H` |
 | Toggle Rich ↔ Markdown Source | `Ctrl+/` | `⌘/` |
 | Focus mode / Toggle sidebar | `Ctrl+Shift+F` / `Ctrl+Shift+B` | `⌘⇧F` / `⌘⇧B` |
-| Zoom in / out / reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+Shift+0` | `⌘=` / `⌘-` / `⌘⇧0` |
+| Zoom in / out / reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | `⌘=` / `⌘-` / `⌘0` |
 | Insert slash block / Display math / Link | `/` / `Ctrl+Shift+M` / `Ctrl+K` | `/` / `⌘⇧M` / `⌘K` |
 | Preferences / Keyboard Shortcuts | `Ctrl+,` / `Ctrl+Shift+/` | `⌘,` / `⌘⇧/` |
 
