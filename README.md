@@ -31,6 +31,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - Inert, exact-source atoms for conservatively recognized front matter, display math, HTML, comments, and directives
 - Inline marks for bold, italic, code, strike, and links
 - Exact source-text code-fence shells with viewport-lazy CodeMirror editing and lazy-loaded built-in grammars
+- Opt-in top-level block virtualization (`virtualization: true`) for 60 FPS editing and scrolling on multi-megabyte documents
 - Headless command/state APIs plus optional, localizable overlays from `markora-ui`
 - Deliberate rich, Markdown, plain-text, table-matrix, and file-transfer clipboard behavior
 - Rectangular table selection, matrix clipboard, row/column reordering, dimension controls, and GFM fidelity diagnostics
@@ -49,10 +50,10 @@ Opaque HTML is shown as text and never executed inside the editor, but serialize
 ## Install
 
 ```bash
-npm install markora@^0.1.10
+npm install markora@^0.1.11
 ```
 
-This checkout prepares `markora@0.1.10` and `markora-extension-components@0.0.4`, plus initial releases of the migrated frontmatter, TOC, HTML, math, and footnotes extensions. Extensions, local renderers, and optional UI are separate packages, not bundled into core. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
+This checkout prepares `markora@0.1.11` and `markora-extension-components@0.0.4`, plus initial releases of the migrated frontmatter, TOC, HTML, math, and footnotes extensions. Extensions, local renderers, and optional UI are separate packages, not bundled into core. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
 
 ### Official optional syntax
 
@@ -351,7 +352,7 @@ The shared-atom release prepares the following separate packages on `https://reg
 
 | Package | Version | Core peer dependency |
 | --- | --- | --- |
-| `markora` | `0.1.10` | — |
+| `markora` | `0.1.11` | — |
 | `markora-extension-components` | `0.0.4` | `^0.1.2` |
 | `markora-extension-frontmatter` | `0.0.1` | `^0.1.2` |
 | `markora-extension-toc` | `0.0.1` | `^0.1.2` |
@@ -378,7 +379,7 @@ done
 
 # Only after all release gates pass and the artifact is approved:
 npm login --registry=https://registry.npmjs.org/
-npm publish ./artifacts/npm/markora-0.1.10.tgz --access public --tag latest --registry=https://registry.npmjs.org/
+npm publish ./artifacts/npm/markora-0.1.11.tgz --access public --tag latest --registry=https://registry.npmjs.org/
 npm publish ./artifacts/npm/markora-extension-components-0.0.4.tgz --access public --tag latest --registry=https://registry.npmjs.org/
 
 # Optional first releases, only when those packages are intended for publication:
@@ -404,6 +405,7 @@ Each extension's `prepack` hook builds it, checks public types, runs its tests, 
 - change callbacks and state/selection/update events expose `user`, `command`, `external`, `reset`, or namespaced extension origins
 - built-in code block languages cover JavaScript, TypeScript, JSON, CSS, HTML, XML, Markdown, Python, C/C++, Java, Rust, and shell
 - `editor.state.can.*` and `editor.state.isActive.*` expose host-friendly capability and activity checks
+- pass `virtualization: true` (or `{ minBlocks, overscanPx }`) to `createEditor()` for opt-in top-level block virtualization on long documents — off-screen blocks collapse to height-preserving placeholders while keeping the full ProseMirror document model, undo/redo, selection jumps, and `beforeprint` printing intact (excluded from `markora/minimal`)
 
 When a host changes the base directory, authentication context, or other state
 used by `resources.resolveUrl` or `resources.loadImage`, call

@@ -255,7 +255,7 @@
   margin-block-start: 0;
 }
 
-.mdw-host .ProseMirror:not([data-mdw-virtualized="true"]) > :is(
+.mdw-host .ProseMirror.mdw-large-doc:not([data-mdw-virtualized="true"]) > :is(
   p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, pre,
   .mdw-table-scroll, .mdw-code-block, .mdw-opaque-block
 ) {

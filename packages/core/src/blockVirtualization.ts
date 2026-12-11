@@ -1,7 +1,11 @@
 import { DOMSerializer, type Node as ProseMirrorNode, type Schema } from "prosemirror-model";
 import { Plugin, PluginKey, type EditorState, type Selection, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from "prosemirror-view";
-import { setBuiltinMarkdownEditorTransactionOrigin, setMarkdownEditorTransactionEmitChange } from "./transactionOrigin";
+import {
+  setBuiltinMarkdownEditorTransactionOrigin,
+  setMarkdownEditorSilentViewTransaction,
+  setMarkdownEditorTransactionEmitChange,
+} from "./transactionOrigin";
 
 export type MarkdownEditorVirtualizationOptions = Readonly<{
   /** Minimum top-level block count before off-screen virtualization activates. Default: 120. */
@@ -29,6 +33,7 @@ type PosInterval = Readonly<{
 type VirtualMeta = Readonly<{
   viewportRange?: BlockRange;
   forceMaterializeAll?: boolean;
+  flushPending?: boolean;
 }>;
 
 type VirtualState = Readonly<{
@@ -36,6 +41,10 @@ type VirtualState = Readonly<{
   forceMaterializeAll: boolean;
   viewportRange: BlockRange;
   liveRanges: readonly BlockRange[];
+  /** Target liveRanges deferred to pass 2 so no single ProseMirror update flips
+   *  more than MAX_CONSECUTIVE_TRANSITIONS adjacent blocks (preventing ViewTreeUpdater's
+   *  5-sibling lookahead window from cascading DOM recreation across untouched blocks). */
+  pendingLiveRanges: readonly BlockRange[] | null;
   livePosIntervals: readonly PosInterval[];
   liveCount: number;
   decorations: DecorationSet;
@@ -46,6 +55,7 @@ const DEFAULT_OVERSCAN_PX = 1200;
 const INITIAL_WINDOW_PX = 2400;
 const SELECTION_MARGIN_BLOCKS = 6;
 const LARGE_SELECTION_THRESHOLD = 40;
+const MAX_CONSECUTIVE_TRANSITIONS = 3;
 const LIVE_DECO_SPEC = Object.freeze({ mdwVLive: true });
 
 export function normalizeVirtualizationOptions(
@@ -192,6 +202,131 @@ function rangesContain(ranges: readonly BlockRange[], target: BlockRange): boole
     if (target.start >= r.start && target.end <= r.end) return true;
   }
   return false;
+}
+
+function isIndexInRanges(index: number, ranges: readonly BlockRange[]): boolean {
+  for (let i = 0; i < ranges.length; i += 1) {
+    const r = ranges[i]!;
+    if (index >= r.start && index <= r.end) return true;
+    if (index < r.start) return false;
+  }
+  return false;
+}
+
+function getMustBeLiveIndices(doc: ProseMirrorNode, selection: Selection): Set<number> {
+  const count = doc.childCount;
+  const set = new Set<number>();
+  if (count <= 0) return set;
+  set.add(clampBlockIndex(selection.$from.index(0), count));
+  set.add(clampBlockIndex(selection.$to.index(0), count));
+  return set;
+}
+
+function mapIntervalsToBlockRanges(
+  doc: ProseMirrorNode,
+  intervals: readonly PosInterval[],
+  tr: Transaction,
+): BlockRange[] {
+  const count = doc.childCount;
+  if (count === 0 || intervals.length === 0) return [];
+  const maxPos = doc.content.size;
+  const mapped: BlockRange[] = [];
+  for (let i = 0; i < intervals.length; i += 1) {
+    const iv = intervals[i]!;
+    const from = Math.max(0, Math.min(maxPos, tr.mapping.map(iv.from, -1)));
+    const to = Math.max(from, Math.min(maxPos, tr.mapping.map(iv.to, 1)));
+    const start = clampBlockIndex(doc.resolve(from).index(0), count);
+    const endPos = to > from ? to - 1 : to;
+    const end = clampBlockIndex(doc.resolve(endPos).index(0), count);
+    mapped.push({ start: Math.min(start, end), end: Math.max(start, end) });
+  }
+  return mergeBlockRanges(mapped, count);
+}
+
+/**
+ * ProseMirror's ViewTreeUpdater.findNodeMatch only scans 5 siblings ahead.
+ * If >= 5 consecutive top-level blocks return `false` from NodeView.update()
+ * in a single update (live <-> hollow transitions), ViewTreeUpdater loses
+ * alignment and destroys/recreates every subsequent sibling in the document
+ * (causing visible math, diagrams, and code blocks to flash).
+ *
+ * Splitting transitions so at most MAX_CONSECUTIVE_TRANSITIONS (3) adjacent
+ * blocks flip per pass guarantees every flip run is followed by an unchanged
+ * anchor block within lookahead distance, completing cleanly in 2 passes with
+ * zero collateral DOM destruction.
+ */
+function splitTransitionRanges(
+  prevRanges: readonly BlockRange[],
+  targetRanges: readonly BlockRange[],
+  mustBeLive: ReadonlySet<number>,
+  childCount: number,
+): Readonly<{ stepRanges: BlockRange[]; hasPending: boolean }> {
+  if (childCount <= 0) {
+    return { stepRanges: [], hasPending: false };
+  }
+
+  const union = mergeBlockRanges([...prevRanges, ...targetRanges], childCount);
+  const stepIndices: number[] = [];
+  let hasPending = false;
+
+  for (const u of union) {
+    let consecutiveFlips = 0;
+    for (let i = u.start; i <= u.end; i += 1) {
+      const wasLive = isIndexInRanges(i, prevRanges);
+      const wantLive = isIndexInRanges(i, targetRanges);
+
+      if (wasLive === wantLive) {
+        consecutiveFlips = 0;
+        if (wantLive) stepIndices.push(i);
+        continue;
+      }
+
+      if (consecutiveFlips < MAX_CONSECUTIVE_TRANSITIONS) {
+        consecutiveFlips += 1;
+        if (wantLive) stepIndices.push(i);
+        continue;
+      }
+
+      if (wantLive && mustBeLive.has(i)) {
+        if (i > u.start && !mustBeLive.has(i - 1)) {
+          const prevWasLive = isIndexInRanges(i - 1, prevRanges);
+          if (prevWasLive) {
+            stepIndices.push(i - 1);
+          } else if (stepIndices.length > 0 && stepIndices[stepIndices.length - 1] === i - 1) {
+            stepIndices.pop();
+          }
+          hasPending = true;
+          consecutiveFlips = 1;
+          stepIndices.push(i);
+          continue;
+        }
+        stepIndices.push(i);
+        consecutiveFlips += 1;
+        continue;
+      }
+
+      hasPending = true;
+      consecutiveFlips = 0;
+      if (wasLive) stepIndices.push(i);
+    }
+  }
+
+  if (!hasPending) {
+    return { stepRanges: [...targetRanges], hasPending: false };
+  }
+
+  stepIndices.sort((a, b) => a - b);
+  const stepRanges: BlockRange[] = [];
+  for (let k = 0; k < stepIndices.length; k += 1) {
+    const idx = stepIndices[k]!;
+    const last = stepRanges[stepRanges.length - 1];
+    if (last && idx <= last.end + 1) {
+      if (idx > last.end) stepRanges[stepRanges.length - 1] = { start: last.start, end: idx };
+    } else {
+      stepRanges.push({ start: idx, end: idx });
+    }
+  }
+  return { stepRanges, hasPending: true };
 }
 
 function buildDecorationsForRanges(
@@ -432,12 +567,38 @@ export function createBlockVirtualization(options: {
   const heightCache = new WeakMap<ProseMirrorNode, number>();
   const triggerMarginPx = Math.max(200, Math.floor(config.overscanPx * 0.35));
 
+  function createStateFromLiveRanges(
+    doc: ProseMirrorNode,
+    viewportRange: BlockRange,
+    liveRanges: readonly BlockRange[],
+    pendingLiveRanges: readonly BlockRange[] | null,
+    forceMaterializeAll: boolean,
+  ): VirtualState {
+    const count = doc.childCount;
+    const clampedViewport: BlockRange = {
+      start: clampBlockIndex(viewportRange.start, count),
+      end: clampBlockIndex(viewportRange.end, count),
+    };
+    const built = buildDecorationsForRanges(doc, liveRanges);
+    return {
+      active: true,
+      forceMaterializeAll,
+      viewportRange: clampedViewport,
+      liveRanges,
+      pendingLiveRanges,
+      livePosIntervals: built.livePosIntervals,
+      liveCount: built.liveCount,
+      decorations: built.decorations,
+    };
+  }
+
   function createState(
     doc: ProseMirrorNode,
     selection: Selection,
     viewportRange: BlockRange,
     wasActive: boolean,
     forceMaterializeAll: boolean,
+    prevLiveRanges?: readonly BlockRange[] | null,
   ): VirtualState {
     const count = doc.childCount;
     const active = count >= config.minBlocks || (wasActive && count > 0);
@@ -447,6 +608,7 @@ export function createBlockVirtualization(options: {
         forceMaterializeAll: false,
         viewportRange: { start: 0, end: Math.max(0, count - 1) },
         liveRanges: [],
+        pendingLiveRanges: null,
         livePosIntervals: [],
         liveCount: 0,
         decorations: DecorationSet.empty,
@@ -454,22 +616,17 @@ export function createBlockVirtualization(options: {
     }
 
     // If a previously-virtualized document shrunk below minBlocks or print is active,
-    // materialize every block cleanly so no block remains hollow. Preserve viewportRange
-    // during print so afterprint immediately restores the prior window.
+    // materialize every block cleanly in one pass so no block remains hollow. Preserve
+    // viewportRange during print so afterprint immediately restores the prior window.
     if (forceMaterializeAll || count < config.minBlocks) {
       const fullRange: BlockRange = { start: 0, end: count - 1 };
-      const built = buildDecorationsForRanges(doc, [fullRange]);
-      return {
-        active: true,
+      return createStateFromLiveRanges(
+        doc,
+        forceMaterializeAll ? viewportRange : fullRange,
+        [fullRange],
+        null,
         forceMaterializeAll,
-        viewportRange: forceMaterializeAll
-          ? { start: clampBlockIndex(viewportRange.start, count), end: clampBlockIndex(viewportRange.end, count) }
-          : fullRange,
-        liveRanges: [fullRange],
-        livePosIntervals: built.livePosIntervals,
-        liveCount: built.liveCount,
-        decorations: built.decorations,
-      };
+      );
     }
 
     const clampedViewport: BlockRange = {
@@ -477,17 +634,21 @@ export function createBlockVirtualization(options: {
       end: clampBlockIndex(viewportRange.end, count),
     };
     const selRanges = selectionBlockRanges(doc, selection);
-    const liveRanges = mergeBlockRanges([clampedViewport, ...selRanges], count);
-    const built = buildDecorationsForRanges(doc, liveRanges);
-    return {
-      active: true,
-      forceMaterializeAll: false,
-      viewportRange: clampedViewport,
-      liveRanges,
-      livePosIntervals: built.livePosIntervals,
-      liveCount: built.liveCount,
-      decorations: built.decorations,
-    };
+    const targetLiveRanges = mergeBlockRanges([clampedViewport, ...selRanges], count);
+
+    if (prevLiveRanges && prevLiveRanges.length > 0) {
+      const { stepRanges, hasPending } = splitTransitionRanges(
+        prevLiveRanges,
+        targetLiveRanges,
+        getMustBeLiveIndices(doc, selection),
+        count,
+      );
+      if (hasPending) {
+        return createStateFromLiveRanges(doc, clampedViewport, stepRanges, targetLiveRanges, false);
+      }
+    }
+
+    return createStateFromLiveRanges(doc, clampedViewport, targetLiveRanges, null, false);
   }
 
   const plugin = new Plugin<VirtualState>({
@@ -524,12 +685,31 @@ export function createBlockVirtualization(options: {
           return createState(newState.doc, newState.selection, initialViewport, false, nextForceAll);
         }
 
+        if (meta?.flushPending) {
+          if (!prev.pendingLiveRanges || count < config.minBlocks || prev.forceMaterializeAll) {
+            return prev.pendingLiveRanges ? { ...prev, pendingLiveRanges: null } : prev;
+          }
+          const targetRanges = mergeBlockRanges(
+            [...prev.pendingLiveRanges, ...selectionBlockRanges(newState.doc, newState.selection)],
+            count,
+          );
+          return createStateFromLiveRanges(newState.doc, prev.viewportRange, targetRanges, null, false);
+        }
+
         if (meta) {
           const nextViewport = meta.viewportRange ?? prev.viewportRange;
-          const nextState = createState(newState.doc, newState.selection, nextViewport, true, nextForceAll);
+          const nextState = createState(
+            newState.doc,
+            newState.selection,
+            nextViewport,
+            true,
+            nextForceAll,
+            tr.docChanged ? null : prev.liveRanges,
+          );
           if (
             !tr.docChanged
             && prev.forceMaterializeAll === nextState.forceMaterializeAll
+            && prev.pendingLiveRanges === nextState.pendingLiveRanges
             && blockRangesEqual(prev.liveRanges, nextState.liveRanges)
           ) {
             return prev;
@@ -540,10 +720,17 @@ export function createBlockVirtualization(options: {
         const selRanges = selectionBlockRanges(newState.doc, newState.selection);
         const selCovered = selRanges.every((r) => rangesContain(prev.liveRanges, r));
 
-        // O(1) hot path for ordinary typing inside an already-materialized block!
+        // O(1) hot path for ordinary cursor movement inside an already-materialized block!
         if (!tr.docChanged) {
           if (selCovered) return prev;
-          return createState(newState.doc, newState.selection, prev.viewportRange, true, prev.forceMaterializeAll);
+          return createState(
+            newState.doc,
+            newState.selection,
+            prev.viewportRange,
+            true,
+            prev.forceMaterializeAll,
+            prev.liveRanges,
+          );
         }
 
         if (count === oldState.doc.childCount && selCovered && !prev.forceMaterializeAll && count >= config.minBlocks) {
@@ -559,6 +746,48 @@ export function createBlockVirtualization(options: {
               decorations: mappedDecos,
             };
           }
+        }
+
+        // Preserve all previously-live blocks across structural edits (Enter, Backspace,
+        // Undo, Paste) by mapping their positions through `tr.mapping` instead of dropping
+        // distant ranges simultaneously with the edit (which could trigger ViewTreeUpdater
+        // cascade recreation on untouched visible blocks). Skip this path on whole-document
+        // replacements (e.g. resetMarkdown) where mapped ranges would span the entire doc.
+        if (!prev.forceMaterializeAll && count >= config.minBlocks && prev.livePosIntervals.length > 0) {
+          const mappedRanges = mapIntervalsToBlockRanges(newState.doc, prev.livePosIntervals, tr);
+          let mappedCount = 0;
+          for (let i = 0; i < mappedRanges.length; i += 1) {
+            mappedCount += mappedRanges[i]!.end - mappedRanges[i]!.start + 1;
+          }
+          const maxExpectedLive = prev.liveCount + Math.abs(count - oldState.doc.childCount) + 64;
+          if (mappedCount <= maxExpectedLive) {
+            const nextLive = mergeBlockRanges([...mappedRanges, ...selRanges], count);
+            const countDelta = count - oldState.doc.childCount;
+            const nextViewport: BlockRange = {
+              start: clampBlockIndex(prev.viewportRange.start, count),
+              end: clampBlockIndex(prev.viewportRange.end + Math.max(0, countDelta), count),
+            };
+            const { stepRanges, hasPending } = splitTransitionRanges(
+              mappedRanges,
+              nextLive,
+              getMustBeLiveIndices(newState.doc, newState.selection),
+              count,
+            );
+            return createStateFromLiveRanges(
+              newState.doc,
+              nextViewport,
+              hasPending ? stepRanges : nextLive,
+              hasPending ? nextLive : null,
+              false,
+            );
+          }
+          const resetViewport = estimateInitialViewportRange(
+            newState.doc,
+            newState.selection,
+            heightCache,
+            Math.max(INITIAL_WINDOW_PX, config.overscanPx * 2 + 800),
+          );
+          return createState(newState.doc, newState.selection, resetViewport, true, false);
         }
 
         return createState(newState.doc, newState.selection, prev.viewportRange, true, prev.forceMaterializeAll);
@@ -579,6 +808,33 @@ export function createBlockVirtualization(options: {
       let resizeObserver: ResizeObserver | null = null;
       let rafId = 0;
       let destroyed = false;
+      let pendingFlushQueued = false;
+
+      const dispatchVirtualMeta = (meta: VirtualMeta) => {
+        const tr = editorView.state.tr
+          .setMeta(pluginKey, meta)
+          .setMeta("addToHistory", false);
+        setBuiltinMarkdownEditorTransactionOrigin(tr, "command");
+        setMarkdownEditorTransactionEmitChange(tr, false);
+        setMarkdownEditorSilentViewTransaction(tr);
+        editorView.dispatch(tr);
+      };
+
+      const flushPendingPass = () => {
+        if (destroyed || editorView.isDestroyed || editorView.composing) return;
+        const vState = pluginKey.getState(editorView.state);
+        if (!vState?.pendingLiveRanges) return;
+        dispatchVirtualMeta({ flushPending: true });
+      };
+
+      const schedulePendingFlush = () => {
+        if (destroyed || pendingFlushQueued) return;
+        pendingFlushQueued = true;
+        Promise.resolve().then(() => {
+          pendingFlushQueued = false;
+          flushPendingPass();
+        });
+      };
 
       const ensureScrollListeners = () => {
         if (destroyed || scrollTarget) return;
@@ -660,24 +916,39 @@ export function createBlockVirtualization(options: {
           }
         }
 
-        // Only capture an anchor for post-dispatch scroll adjustment when new blocks are
-        // materializing ABOVE the viewport (scrolling upward), where estimated heights
-        // could differ from actual rendered heights and shift visible content.
-        const materializingAbove = nextRange.start < vState.viewportRange.start;
+        // Capture a scroll-compensation anchor whenever newly materializing blocks lie
+        // above our visible reference block (e.g. scrolling upward OR jumping across a
+        // long document to a search match / heading where surrounding blocks were hollow).
+        // Prefer an already-visible selection block as the anchor so a jumped-to cursor
+        // or search hit stays pinned to the exact pixel while neighboring blocks mount.
         let visibleIdx = -1;
-        let anchorTopBefore: number | null = null;
-        if (materializingAbove) {
+        const selHeadIdx = clampBlockIndex(editorView.state.selection.$head.index(0), docCount);
+        const selHeadEl = elements[selHeadIdx] as HTMLElement | undefined;
+        if (selHeadEl) {
+          const selRect = selHeadEl.getBoundingClientRect();
+          if (selRect.bottom >= vpTop && selRect.top <= vpBottom) {
+            visibleIdx = selHeadIdx;
+          }
+        }
+        if (visibleIdx < 0) {
           visibleIdx = findFirstBlockBelowY(elements, vpTop);
+        }
+
+        const aboveEnd = Math.min(visibleIdx - 1, nextRange.end);
+        const materializingAbove =
+          (nextRange.start < vState.viewportRange.start)
+          || (nextRange.start <= aboveEnd && !rangesContain(vState.liveRanges, { start: nextRange.start, end: aboveEnd }));
+
+        let anchorTopBefore: number | null = null;
+        if (materializingAbove && visibleIdx >= 0) {
           const anchorEl = elements[visibleIdx] as HTMLElement | undefined;
           anchorTopBefore = anchorEl ? anchorEl.getBoundingClientRect().top : null;
         }
 
-        const tr = editorView.state.tr
-          .setMeta(pluginKey, { viewportRange: nextRange } satisfies VirtualMeta)
-          .setMeta("addToHistory", false);
-        setBuiltinMarkdownEditorTransactionOrigin(tr, "external");
-        setMarkdownEditorTransactionEmitChange(tr, false);
-        editorView.dispatch(tr);
+        dispatchVirtualMeta({ viewportRange: nextRange });
+        // Complete pass 2 synchronously inside the same animation frame (before browser
+        // paint) so scroll compensation measures the fully materialized viewport.
+        flushPendingPass();
 
         if (anchorTopBefore !== null && visibleIdx >= 0 && !editorView.isDestroyed) {
           const nextElements = getBlockElements(editorView);
@@ -716,23 +987,14 @@ export function createBlockVirtualization(options: {
         if (destroyed || editorView.isDestroyed) return;
         const vState = pluginKey.getState(editorView.state);
         if (!vState?.active || vState.forceMaterializeAll) return;
-        const tr = editorView.state.tr
-          .setMeta(pluginKey, { forceMaterializeAll: true } satisfies VirtualMeta)
-          .setMeta("addToHistory", false);
-        setBuiltinMarkdownEditorTransactionOrigin(tr, "external");
-        setMarkdownEditorTransactionEmitChange(tr, false);
-        editorView.dispatch(tr);
+        dispatchVirtualMeta({ forceMaterializeAll: true });
       };
       const onAfterPrint = () => {
         if (destroyed || editorView.isDestroyed) return;
         const vState = pluginKey.getState(editorView.state);
         if (!vState?.forceMaterializeAll) return;
-        const tr = editorView.state.tr
-          .setMeta(pluginKey, { forceMaterializeAll: false } satisfies VirtualMeta)
-          .setMeta("addToHistory", false);
-        setBuiltinMarkdownEditorTransactionOrigin(tr, "external");
-        setMarkdownEditorTransactionEmitChange(tr, false);
-        editorView.dispatch(tr);
+        dispatchVirtualMeta({ forceMaterializeAll: false });
+        flushPendingPass();
         scheduleSync(true);
       };
 
@@ -746,8 +1008,11 @@ export function createBlockVirtualization(options: {
       return {
         update(view, prevState) {
           syncAttribute();
+          const vState = pluginKey.getState(view.state);
+          if (vState?.pendingLiveRanges) {
+            schedulePendingFlush();
+          }
           if (view.state.doc !== prevState.doc || !view.state.selection.eq(prevState.selection)) {
-            const vState = pluginKey.getState(view.state);
             if (vState?.active) {
               scheduleSync(false);
             }

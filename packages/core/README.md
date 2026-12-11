@@ -11,6 +11,7 @@ A hackable, Typora-style Markdown editor — built to embed anywhere on the web.
 - Headings, blockquotes, lists, task items, images, code fences, and pipe tables
 - Inline marks for bold, italic, code, strike, and links
 - Exact, lightweight source-text code-fence shells with viewport-lazy CodeMirror editing
+- Opt-in top-level block virtualization (`virtualization: true`) for smooth editing and scrolling in long documents
 - Lazy-loaded CodeMirror runtime and built-in languages with host-extensible loaders
 - Toolbar-friendly commands for formatting, links, images, mature table workflows, clipboard modes, and undo/redo
 - Per-editor URL/image/navigation/upload policy plus managed navigation around tables and code blocks
@@ -29,7 +30,7 @@ Opaque HTML is displayed as text and never executed inside the editor. Serialize
 ## Install
 
 ```bash
-npm install markora@^0.1.2
+npm install markora@^0.1.11
 ```
 
 This README describes the 0.1 API. The package includes the root editor, `markora/minimal`, `markora/extension-api`, `markora/themes`, and their stylesheets. Companion extensions, renderers, and UI are separate workspace packages, not bundled into `markora` or published by the core release command.
@@ -709,6 +710,24 @@ The creation options cover common embedded-editor states:
 - `attributes?: Readonly<Record<string, string>>` applies host attributes to the inner editor DOM.
 - `ariaLabel?: string` and `ariaLabelledBy?: string` provide accessible naming. Prefer `ariaLabelledBy` when the host renders a visible label.
 - `resources?: MarkdownEditorResourceOptions` sets the immutable per-editor URL, image, navigation, and upload policy described above.
+- `virtualization?: boolean | MarkdownEditorVirtualizationOptions` enables opt-in top-level block virtualization for long documents (default: `false`; available on the root `markora` entry, excluded from `markora/minimal`).
+
+### Long-document virtualization
+
+For multi-megabyte documents or hosts that load thousands of top-level blocks, pass `virtualization: true` (or tune thresholds with `{ minBlocks, overscanPx }`):
+
+```ts
+const editor = createEditor({
+  element: hostElement,
+  markdown: largeMarkdown,
+  virtualization: {
+    minBlocks: 120,   // activate once top-level block count reaches minBlocks (default: 120)
+    overscanPx: 1200, // viewport overscan margin in pixels above/below (default: 1200)
+  },
+});
+```
+
+When active, off-screen top-level blocks render as lightweight height-preserving placeholders while the full ProseMirror document stays in memory. Markora automatically tracks either the nearest scrollable ancestor container or `window` scroll (including Shadow DOM hosts), preserves upward scroll anchors as blocks materialize, materializes target ranges synchronously on selection jumps (`Ctrl+End`, programmatic `setSelection`, find/outline jumps), and expands all blocks cleanly on `beforeprint`/`afterprint`. Keep `virtualization: false` (the default) if host code expects every off-screen block to remain mounted in `.ProseMirror` DOM at all times.
 
 Markora supplies textbox-role and multiline defaults. The inner editor's contenteditable/read-only and placeholder attributes are managed values and take precedence over conflicting entries in `attributes`.
 
@@ -736,7 +755,7 @@ editor.updateOptions({
 
 The method accepts `editable`, `placeholder`, `attributes`, `ariaLabel`, `ariaLabelledBy`, `onChange`, `onTransaction`, and `onEditOpaqueMarkdown`. Nullable fields clear their current value. Changing `onChange` first flushes pending output once through the previous listener, then installs the new listener. Callback and presentation changes do not rebuild EditorState or emit an `update` event.
 
-`element`, `markdown`, `initialSelection`, the autofocus action, `ui`, `typing`, `shortcuts`, `codeBlockLanguages`, `resources`, `extensionPreset`, and `extensions` are creation-only. Use `commands.reconcileMarkdown()` for ordinary host snapshots or `commands.resetMarkdown()` for an explicit state replacement.
+`element`, `markdown`, `initialSelection`, the autofocus action, `ui`, `typing`, `shortcuts`, `codeBlockLanguages`, `resources`, `virtualization`, `extensionPreset`, and `extensions` are creation-only. Use `commands.reconcileMarkdown()` for ordinary host snapshots or `commands.resetMarkdown()` for an explicit state replacement.
 
 ## Typed events
 

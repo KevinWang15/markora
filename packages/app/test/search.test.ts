@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createEditor } from "markora";
 import { findTextMatches, findRichMatches } from "../src/search";
 import { createSearchExtension } from "../src/searchExtension";
+import { scrollRichMatchIntoView } from "../src/useDocumentSearch";
 const options = { query: "cat", caseSensitive: false, wholeWord: false };
 
 describe("document search", () => {
@@ -27,5 +28,36 @@ describe("document search", () => {
       editor.commands.undo();
       expect(editor.view.state.doc.textContent).toBe("cat and catKeep bold.");
     } finally { editor.destroy(); }
+  });
+  it("scrolls back to a single match even when focus stays outside the editor", () => {
+    const search = createSearchExtension();
+    const viewport = document.createElement("div");
+    const host = document.createElement("div");
+    viewport.append(host);
+    document.body.append(viewport);
+    const editor = createEditor({ element: host, markdown: "Intro paragraph\n\nNeedle match here\n\nOutro paragraph", extensions: [search] });
+    try {
+      const handle = editor.extensions.get(search);
+      handle.commands.configure({ query: "Needle match", caseSensitive: false, wholeWord: false });
+      const [match] = handle.state.getMatches().matches;
+      expect(match).toBeDefined();
+      expect(handle.commands.select(0)).toBe(true);
+
+      const currentEl = editor.view.dom.querySelector<HTMLElement>(".app-search-current");
+      expect(currentEl).not.toBeNull();
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 100_000 });
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 600 });
+      viewport.scrollTop = 50_000;
+      viewport.getBoundingClientRect = () => new DOMRect(0, 100, 900, 600);
+      // Simulate the match being far above the scrolled-away viewport.
+      currentEl!.getBoundingClientRect = () => new DOMRect(80, -12_000, 140, 24);
+
+      scrollRichMatchIntoView(editor, viewport, match!);
+      // Target midpoint (-11988) vs viewport midpoint (400) => delta = -12388 => scrollTop = 37612.
+      expect(viewport.scrollTop).toBe(37_612);
+    } finally {
+      editor.destroy();
+      viewport.remove();
+    }
   });
 });

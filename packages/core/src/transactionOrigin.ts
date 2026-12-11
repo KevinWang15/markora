@@ -20,6 +20,7 @@ const transactionOriginKey = new PluginKey<MarkdownEditorChangeOrigin>(
   "markoraTransactionOrigin",
 );
 const externalUpdateTransactions = new WeakSet<Transaction>();
+const silentViewTransactions = new WeakSet<Transaction>();
 const transactionEmitChanges = new WeakMap<Transaction, boolean>();
 
 const builtinOrigins: readonly MarkdownEditorBuiltinChangeOrigin[] = [
@@ -139,4 +140,21 @@ export function getMarkdownEditorTransactionEmitChange(
   transaction: Transaction,
 ): boolean | undefined {
   return transactionEmitChanges.get(transaction);
+}
+
+/** @internal Marks an internal view-only transaction (such as a virtualization
+ * window update) that changes neither document content nor selection and should
+ * not trigger host/extension state invalidation listeners. */
+export function setMarkdownEditorSilentViewTransaction(
+  transaction: Transaction,
+): Transaction {
+  silentViewTransactions.add(transaction);
+  return transaction;
+}
+
+/** @internal */
+export function isMarkdownEditorSilentViewTransaction(
+  transaction: Transaction,
+): boolean {
+  return silentViewTransactions.has(transaction);
 }

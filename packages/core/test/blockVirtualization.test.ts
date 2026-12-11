@@ -177,4 +177,102 @@ describe("top-level block virtualization", () => {
     editor.destroy();
     expect(host.childNodes.length).toBe(0);
   });
+
+  it("gates large-document content-visibility class at 120 top-level blocks", () => {
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown: "# Short\n\nJust two paragraphs.",
+    }));
+
+    expect(editor.view.dom.classList.contains("mdw-large-doc")).toBe(false);
+
+    editor.commands.resetMarkdown(createLongMarkdown(30)); // 151 blocks
+    expect(editor.view.dom.classList.contains("mdw-large-doc")).toBe(true);
+
+    editor.commands.resetMarkdown("# Back to short");
+    expect(editor.view.dom.classList.contains("mdw-large-doc")).toBe(false);
+  });
+
+  it("preserves untouched live block DOM nodes across structural edits and large window transitions", async () => {
+    const markdown = createLongMarkdown(50); // 251 top-level blocks
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown,
+      virtualization: { minBlocks: 40, overscanPx: 400 },
+    }));
+
+    // Jump selection to the last section (Section 50) so blocks near the end materialize
+    // while initial blocks at the top become eligible to unmount.
+    let targetHeadingPos = -1;
+    let targetParagraphPos = -1;
+    let nextBlockPos = -1;
+    editor.view.state.doc.descendants((node, pos) => {
+      if (node.type.name === "heading" && node.textContent === "Section 50") {
+        targetHeadingPos = pos;
+        return false;
+      }
+      if (targetHeadingPos > 0 && targetParagraphPos < 0 && node.type.name === "paragraph") {
+        targetParagraphPos = pos;
+        return false;
+      }
+      if (targetParagraphPos > 0 && nextBlockPos < 0 && pos > targetParagraphPos && node.isBlock) {
+        nextBlockPos = pos;
+        return false;
+      }
+      return true;
+    });
+    expect(targetParagraphPos).toBeGreaterThan(0);
+
+    editor.focus({ anchor: targetParagraphPos + 1 });
+    await Promise.resolve(); // flush pass 2 microtask
+
+    const untouchedHeadingDom = editor.view.nodeDOM(targetHeadingPos);
+    const untouchedParagraphDom = editor.view.nodeDOM(targetParagraphPos);
+    expect(untouchedHeadingDom).toBeInstanceOf(HTMLHeadingElement);
+    expect(untouchedParagraphDom).toBeInstanceOf(HTMLParagraphElement);
+
+    // Perform structural edits (insert new block, undo) right after the untouched paragraph.
+    const insertPos = editor.view.state.doc.content.size;
+    const pNode = editor.view.state.schema.nodes.paragraph!.create(
+      null,
+      editor.view.state.schema.text("Appended paragraph"),
+    );
+    editor.view.dispatch(editor.view.state.tr.insert(insertPos, pNode));
+    await Promise.resolve();
+
+    // Untouched sibling DOM nodes MUST keep exact DOM identity (no flash/recreation)!
+    expect(editor.view.nodeDOM(targetHeadingPos)).toBe(untouchedHeadingDom);
+    expect(editor.view.nodeDOM(targetParagraphPos)).toBe(untouchedParagraphDom);
+
+    editor.commands.undo();
+    await Promise.resolve();
+
+    expect(editor.view.nodeDOM(targetHeadingPos)).toBe(untouchedHeadingDom);
+    expect(editor.view.nodeDOM(targetParagraphPos)).toBe(untouchedParagraphDom);
+  });
+
+  it("does not emit external state invalidation events during internal virtualization updates", async () => {
+    const markdown = createLongMarkdown(50);
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown,
+      virtualization: { minBlocks: 40, overscanPx: 300 },
+    }));
+
+    const externalEvents: string[] = [];
+    const unsubscribe = editor.subscribe("state", (event) => {
+      if (event.origin === "external" || event.origin === "reset") {
+        externalEvents.push(event.origin);
+      }
+    });
+
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      window.dispatchEvent(new Event("afterprint"));
+      await Promise.resolve();
+      expect(externalEvents).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
 });

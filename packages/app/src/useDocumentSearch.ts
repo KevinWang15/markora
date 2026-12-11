@@ -3,16 +3,100 @@ import type { MarkdownEditor } from "markora";
 import type { DocumentController } from "./DocumentController";
 import type { SourceEditorHandle } from "./SourceEditor";
 import type { createSearchExtension } from "./searchExtension";
-import { findTextMatches, type SearchOptions, type SearchResults } from "./search";
+import { findTextMatches, type SearchMatch, type SearchOptions, type SearchResults } from "./search";
 
 const EMPTY_SEARCH: SearchResults = { matches: [], truncated: false };
 
+/** Scroll a rich-mode search match into view even while DOM focus remains in the
+ * Find bar (where ProseMirror's built-in `scrollToSelection()` is a no-op). */
+export function scrollRichMatchIntoView(
+  editor: MarkdownEditor,
+  viewport: HTMLElement | null,
+  match: SearchMatch,
+) {
+  if (!viewport || editor.isDestroyed) return;
+  const { view } = editor;
+
+  let targetEl: HTMLElement | null = view.dom.querySelector<HTMLElement>(".app-search-current");
+  let targetRect: Readonly<{ top: number; bottom: number; left: number; right: number }> | null = null;
+
+  if (targetEl) {
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      targetRect = rect;
+    } else {
+      targetEl = null;
+    }
+  }
+
+  if (!targetRect) {
+    try {
+      const coords = view.coordsAtPos(match.from);
+      if (coords.bottom > coords.top || coords.right > coords.left) {
+        targetRect = coords;
+      }
+    } catch {
+      // Fall through to block DOM fallback below.
+    }
+  }
+
+  if (!targetRect) {
+    const doc = view.state.doc;
+    const clampedPos = Math.max(0, Math.min(match.from, doc.content.size));
+    const $pos = doc.resolve(clampedPos);
+    const blockDom = $pos.depth >= 1 ? view.nodeDOM($pos.before(1)) : null;
+    if (blockDom instanceof HTMLElement) {
+      const rect = blockDom.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        targetEl = blockDom;
+        targetRect = rect;
+      }
+    }
+  }
+
+  if (!targetRect) return;
+
+  const vpRect = viewport.getBoundingClientRect();
+  if (vpRect.height <= 0) return;
+
+  // Keep a generous top safe margin so matches never hide underneath the floating Find bar.
+  const topMargin = Math.min(120, vpRect.height * 0.3);
+  const bottomMargin = Math.min(80, vpRect.height * 0.25);
+  const outsideComfortBand =
+    targetRect.top < vpRect.top + topMargin || targetRect.bottom > vpRect.bottom - bottomMargin;
+
+  if (outsideComfortBand) {
+    const targetMidY = (targetRect.top + targetRect.bottom) / 2;
+    const vpMidY = vpRect.top + vpRect.height / 2;
+    const delta = targetMidY - vpMidY;
+    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    viewport.scrollTop = Math.max(0, Math.min(maxScroll, viewport.scrollTop + delta));
+  }
+
+  if (targetEl) {
+    let ancestor = targetEl.parentElement;
+    while (ancestor && ancestor !== viewport) {
+      if (ancestor.scrollWidth > ancestor.clientWidth + 1) {
+        const ancRect = ancestor.getBoundingClientRect();
+        const elRect = targetEl.getBoundingClientRect();
+        if (elRect.left < ancRect.left + 16 || elRect.right > ancRect.right - 16) {
+          const deltaX = (elRect.left + elRect.right) / 2 - (ancRect.left + ancRect.right) / 2;
+          ancestor.scrollLeft = Math.max(0, ancestor.scrollLeft + deltaX);
+        }
+        break;
+      }
+      ancestor = ancestor.parentElement;
+    }
+  }
+}
+
 /** Search state belongs to the document; adapters apply it to the active view. */
-export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sourceMode,
+export function useDocumentSearch({ controller, editorRef, sourceEditorRef, viewportRef, sourceMode,
   sourceModeRef, searchExtension, markdown, documentRevision, savingCopy }: {
   controller: DocumentController;
   editorRef: RefObject<MarkdownEditor | null>;
   sourceEditorRef: RefObject<SourceEditorHandle | null>;
+  viewportRef: RefObject<HTMLDivElement | null>;
   sourceMode: boolean;
   sourceModeRef: RefObject<boolean>;
   searchExtension: ReturnType<typeof createSearchExtension>;
@@ -50,8 +134,12 @@ export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sour
     if (!result.matches.length) return;
     const index = Math.min(revealRequest.index, result.matches.length - 1);
     setSearchIndex(index);
-    if (sourceModeRef.current) sourceEditorRef.current?.selectMatch(result.matches[index]);
-    else handle?.commands.select(index);
+    if (sourceModeRef.current) {
+      sourceEditorRef.current?.selectMatch(result.matches[index]);
+    } else {
+      handle?.commands.select(index);
+      if (editorRef.current) scrollRichMatchIntoView(editorRef.current, viewportRef.current, result.matches[index]);
+    }
   }, [revealRequest, searchOpen, searchOptions, sourceMatches, documentRevision]);
 
   const revealMatch = useCallback((options: SearchOptions, index: number) => {
@@ -77,8 +165,12 @@ export function useDocumentSearch({ controller, editorRef, sourceEditorRef, sour
     if (!result.matches.length) return;
     const index = (searchIndex < 0 ? direction > 0 ? 0 : result.matches.length - 1 : searchIndex + direction + result.matches.length) % result.matches.length;
     setSearchIndex(index);
-    if (sourceModeRef.current) sourceEditorRef.current?.selectMatch(result.matches[index]);
-    else handle?.commands.select(index);
+    if (sourceModeRef.current) {
+      sourceEditorRef.current?.selectMatch(result.matches[index]);
+    } else {
+      handle?.commands.select(index);
+      if (editorRef.current) scrollRichMatchIntoView(editorRef.current, viewportRef.current, result.matches[index]);
+    }
   };
   const replaceMatches = (all: boolean) => {
     if (savingCopy || sourceEditorRef.current?.isComposing() || editorRef.current?.view.composing) return;

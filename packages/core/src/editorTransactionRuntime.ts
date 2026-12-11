@@ -5,6 +5,7 @@ import { throwCollectedErrors } from "./runtimeErrors";
 import {
   getMarkdownEditorTransactionEmitChange,
   getMarkdownEditorTransactionOrigin,
+  isMarkdownEditorSilentViewTransaction,
   setBuiltinMarkdownEditorTransactionOrigin,
   type MarkdownEditorChangeContext,
   type MarkdownEditorChangeOrigin,
@@ -44,7 +45,12 @@ export function createTransactionDispatcher(options: {
       errors.push(error);
     }
 
-    if (options.isActive() && !view.isDestroyed) {
+    const changed = !previous.doc.eq(next.doc);
+    const silent = isMarkdownEditorSilentViewTransaction(transaction)
+      && !changed
+      && previous.selection.eq(next.selection);
+
+    if (options.isActive() && !view.isDestroyed && !silent) {
       try {
         options.onTransaction(transaction, view, context);
       } catch (error) {
@@ -52,7 +58,6 @@ export function createTransactionDispatcher(options: {
       }
     }
 
-    const changed = !previous.doc.eq(next.doc);
     if (options.isActive() && !view.isDestroyed && view.state.doc.eq(next.doc)) {
       if (changed && shouldEmitChange) {
         try {
@@ -61,7 +66,9 @@ export function createTransactionDispatcher(options: {
           errors.push(error);
         }
       }
-      options.emitStateEvents(previous, next, changed, origin);
+      if (!silent) {
+        options.emitStateEvents(previous, next, changed, origin);
+      }
     }
     throwCollectedErrors("Multiple Markora callbacks failed for one transaction.", errors);
   };

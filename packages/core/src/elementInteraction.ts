@@ -107,8 +107,11 @@ export function createElementNavigationPlugin(managedBlocks: ReadonlySet<string>
     },
   },
   view(editorView) {
+    const LARGE_DOCUMENT_BLOCK_THRESHOLD = 120;
     let hasNodeSelection = editorView.state.selection instanceof NodeSelection;
+    let isLargeDocument = editorView.state.doc.childCount >= LARGE_DOCUMENT_BLOCK_THRESHOLD;
     editorView.dom.classList.toggle("mdw-has-node-selection", hasNodeSelection);
+    editorView.dom.classList.toggle("mdw-large-doc", isLargeDocument);
     return {
       update(view) {
         const next = view.state.selection instanceof NodeSelection;
@@ -116,9 +119,14 @@ export function createElementNavigationPlugin(managedBlocks: ReadonlySet<string>
           hasNodeSelection = next;
           view.dom.classList.toggle("mdw-has-node-selection", next);
         }
+        const nextLarge = view.state.doc.childCount >= LARGE_DOCUMENT_BLOCK_THRESHOLD;
+        if (nextLarge !== isLargeDocument) {
+          isLargeDocument = nextLarge;
+          view.dom.classList.toggle("mdw-large-doc", nextLarge);
+        }
       },
       destroy() {
-        editorView.dom.classList.remove("mdw-has-node-selection");
+        editorView.dom.classList.remove("mdw-has-node-selection", "mdw-large-doc");
       },
     };
   } });

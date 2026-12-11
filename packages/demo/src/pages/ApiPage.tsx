@@ -248,6 +248,11 @@ type MarkdownEditorTypingOptions = Readonly<{
   wrapSelection?: boolean;
 }>;
 
+type MarkdownEditorVirtualizationOptions = Readonly<{
+  minBlocks?: number;
+  overscanPx?: number;
+}>;
+
 type CreateEditorOptions = {
   element: HTMLElement;
   markdown?: string;
@@ -271,6 +276,7 @@ type CreateEditorOptions = {
   extensions?: readonly AnyMarkdownEditorExtension[];
   messages?: MarkdownEditorMessageOverrides;
   resources?: MarkdownEditorResourceOptions;
+  virtualization?: boolean | MarkdownEditorVirtualizationOptions;
   ui?: EditorUiFactory;
   codeBlockLanguages?: CodeBlockLanguageRegistry;
 };`;
@@ -558,6 +564,7 @@ export function ApiPage() {
             <li><code>onTransaction</code> lets hosts observe transaction dispatch attempts and their origin without forcing serialization.</li>
             <li><code>onEditOpaqueMarkdown</code> opens a host-owned source editor for inert unsupported syntax.</li>
             <li><code>resources</code> configures stored URL policy, resolution/open/load hooks, image privacy, and optional file uploads. It is creation-only because it defines document validity.</li>
+            <li><code>virtualization</code> opts into top-level block virtualization for long documents (<code>true</code> or <code>{"{ minBlocks, overscanPx }"}</code>; default <code>false</code>, root entry only).</li>
             <li><code>typing</code> opts into generated-delimiter pairing and selection wrapping; <code>shortcuts</code> remaps or disables stable built-in and qualified extension keymap IDs.</li>
             <li><code>extensionPreset</code> selects a base graph; <code>extensions</code> adds creation-time package definitions. Persist the resolved manifest with Markdown.</li>
             <li><code>messages</code> replaces creation-time core copy and accessible labels for localization.</li>

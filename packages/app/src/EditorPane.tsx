@@ -438,6 +438,7 @@ export const EditorPane = memo(function EditorPane({
     controller,
     editorRef,
     sourceEditorRef,
+    viewportRef,
     sourceMode,
     sourceModeRef,
     searchExtension,
@@ -1203,14 +1204,32 @@ export const EditorPane = memo(function EditorPane({
       applyingHistoryRef.current = true;
       try {
         if (!sourceModeRef.current) {
-          if (typeof entry.source === "string") {
+          const targetDoc =
+            typeof entry.source === "string"
+              ? editor.extensions.get(documentBridge).state.parse(entry.source)
+              : entry.source;
+          if (!targetDoc) {
             editor.commands.resetMarkdown(markdown);
           } else {
-            editor.view.dispatch(
-              editor.view.state.tr
-                .replaceWith(0, editor.view.state.doc.content.size, entry.source.content)
-                .setMeta("addToHistory", false),
-            );
+            const oldDoc = editor.view.state.doc;
+            const tr = editor.view.state.tr.setMeta("addToHistory", false);
+            const diffStart = oldDoc.content.findDiffStart(targetDoc.content);
+            if (diffStart !== null) {
+              const diffEnd = oldDoc.content.findDiffEnd(targetDoc.content);
+              if (diffEnd) {
+                const from = Math.min(diffStart, diffEnd.a, diffEnd.b);
+                const toA = Math.max(from, diffEnd.a);
+                const toB = Math.max(from, diffEnd.b);
+                tr.replace(from, toA, targetDoc.slice(from, toB));
+              }
+              if (!tr.doc.eq(targetDoc)) {
+                tr.replaceWith(0, tr.doc.content.size, targetDoc.content);
+              }
+            }
+            if (entry.mode === "rich" && entry.richSelection) {
+              tr.setSelection(entry.richSelection.resolve(tr.doc)).scrollIntoView();
+            }
+            editor.view.dispatch(tr);
           }
           sourceSession.setRichBaseline(markdown);
         }
@@ -1219,11 +1238,6 @@ export const EditorPane = memo(function EditorPane({
           sourceEditorRef.current?.setMarkdown(markdown, entry.mode === "source" ? entry.selection : undefined);
           sourceEditorRef.current?.focus();
         } else {
-          if (entry.mode === "rich" && entry.richSelection) {
-            editor.view.dispatch(
-              editor.view.state.tr.setSelection(entry.richSelection.resolve(editor.view.state.doc)),
-            );
-          }
           editor.focus();
         }
         lastUiSignatureRef.current = "";
