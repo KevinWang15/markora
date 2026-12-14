@@ -198,7 +198,12 @@
   table-layout: fixed;
 }
 
+/* Local scroll surfaces establish a minmax(0, 1fr) grid track so wide tables,
+   CodeMirror lines, and opaque blocks scroll internally instead of inflating
+   outer CSS Grid / Flexbox auto tracks via min-content width. */
 .mdw-host .mdw-table-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-inline-size: 100%;
   overflow: auto;
   margin-block: var(--mdw-block-spacing, 0.75rem);
@@ -684,6 +689,8 @@
 }
 
 .mdw-host .mdw-code-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin-block-start: var(--mdw-block-spacing, 0.75rem);
   border: var(--mdw-border-width, 1px) solid var(--mdw-color-border, #d8dee4);
   border-radius: var(--mdw-code-block-radius, 12px);
@@ -695,6 +702,8 @@
 }
 
 .mdw-host .mdw-opaque-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   margin-block-start: var(--mdw-block-spacing, 0.75rem);
   overflow: hidden;

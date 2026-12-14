@@ -93,3 +93,58 @@ for (const theme of ["github", "night"]) {
     } finally { await cdp?.detach(); }
   });
 }
+
+test("@required wide code blocks and tables do not inflate outer auto-track CSS grids", async ({ labPage }) => {
+  await labPage.setViewportSize({ width: 1280, height: 900 });
+  const id = "grid-intrinsic-containment";
+  const longLine = `gpui_platform = { git = "https://example.invalid/${"segment/".repeat(22)}repo", features = ["wayland", "x11"] }`;
+  const markdown = [
+    "Paragraph prose that must wrap within the host grid column rather than stretching to match the code block.",
+    "",
+    "```toml",
+    "[dependencies]",
+    longLine,
+    "```",
+    "",
+    tableMarkdown,
+  ].join("\n");
+
+  await mountEditor(labPage, { id, editable: false, markdown });
+
+  const frame = labPage.locator(`[data-e2e-frame="${id}"]`);
+  await frame.evaluate((element) => {
+    element.style.display = "grid";
+    element.style.width = "480px";
+    element.style.boxSizing = "border-box";
+    element.style.padding = "0";
+    element.style.border = "0";
+    element.style.overflowY = "auto";
+  });
+
+  const editor = editorLocator(labPage, id);
+  const cmScroller = editor.locator(".mdw-code-block .cm-scroller");
+  const tableScroller = editor.locator(".mdw-table-scroll");
+  await expect(cmScroller).toBeVisible();
+  await expect(tableScroller).toBeVisible();
+
+  const metrics = await frame.evaluate((element) => {
+    const paragraph = element.querySelector<HTMLElement>(".ProseMirror > p")!;
+    const cm = element.querySelector<HTMLElement>(".mdw-code-block .cm-scroller")!;
+    const table = element.querySelector<HTMLElement>(".mdw-table-scroll")!;
+    return {
+      frameClientWidth: element.clientWidth,
+      frameScrollWidth: element.scrollWidth,
+      frameTrack: getComputedStyle(element).gridTemplateColumns,
+      paragraphWidth: Math.round(paragraph.getBoundingClientRect().width),
+      cmClientWidth: cm.clientWidth,
+      cmScrollWidth: cm.scrollWidth,
+      tableClientWidth: table.clientWidth,
+      tableScrollWidth: table.scrollWidth,
+    };
+  });
+
+  expect(metrics.frameScrollWidth).toBeLessThanOrEqual(metrics.frameClientWidth + 1);
+  expect(metrics.paragraphWidth).toBeLessThanOrEqual(metrics.frameClientWidth + 1);
+  expect(metrics.cmScrollWidth).toBeGreaterThan(metrics.cmClientWidth + 100);
+  expect(metrics.tableScrollWidth).toBeGreaterThan(metrics.tableClientWidth + 100);
+});

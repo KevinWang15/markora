@@ -126,4 +126,15 @@ describe("public theme styles", () => {
     expect(coreStyles).toContain("list-style-type: decimal;");
     expect(coreStyles).toContain('.mdw-host .ProseMirror li[data-task="true"]');
   });
+
+  it("bounds internally scrollable block widgets to minmax(0, 1fr) so they do not inflate outer CSS grids", () => {
+    for (const selector of [".mdw-host .mdw-table-scroll", ".mdw-host .mdw-code-block", ".mdw-host .mdw-opaque-block"]) {
+      const ruleStart = coreStyles.indexOf(`${selector} {`);
+      expect(ruleStart, `missing rule for ${selector}`).toBeGreaterThan(-1);
+      const ruleEnd = coreStyles.indexOf("}", ruleStart);
+      const block = coreStyles.slice(ruleStart, ruleEnd);
+      expect(block, `${selector} must establish a grid`).toContain("display: grid;");
+      expect(block, `${selector} must bound min-content via minmax(0, 1fr)`).toContain("grid-template-columns: minmax(0, 1fr);");
+    }
+  });
 });
