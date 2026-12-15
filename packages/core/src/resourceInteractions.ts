@@ -46,13 +46,22 @@ export function handleResourceClick(
 
   const node = target as Node;
   const win = node.ownerDocument?.defaultView as BrowserWindow | null;
-  if (!win || !(target instanceof win.HTMLElement)) {
+  if (!win) {
     return false;
   }
 
-  const anchor = target.closest("a");
-  const imageWrapper = target.closest<HTMLElement>(".mdw-image");
-  const image = target.closest("img");
+  const element = target instanceof win.Element
+    ? target
+    : target instanceof win.Node
+      ? target.parentElement
+      : null;
+  if (!element) {
+    return false;
+  }
+
+  const anchor = element.closest("a");
+  const imageWrapper = element.closest<HTMLElement>(".mdw-image");
+  const image = element.closest("img");
   const kind: MarkdownEditorResourceKind | null =
     imageWrapper || image ? "image" : anchor ? "link" : null;
 
@@ -71,7 +80,7 @@ export function handleResourceClick(
   const { onError, resources } = options;
   const isModifierClick = event.metaKey || event.ctrlKey;
   const isEditableImageSourceChip =
-    kind === "image" && view.editable && Boolean(target.closest(".mdw-image-source"));
+    kind === "image" && view.editable && Boolean(element.closest(".mdw-image-source"));
   const shouldOfferOnClick = Boolean(resources.onClick) && (!isEditableImageSourceChip || isModifierClick);
 
   if (!shouldOfferOnClick && !isModifierClick) {

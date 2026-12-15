@@ -175,6 +175,7 @@ The same final sanitizer runs after Markdown parsing, rich paste (including exte
 | `maxDataUrlBytes` | 1,048,576 | 1,048,576 |
 | `maxDataUrlCharacters` | 1,398,358 | 1,398,358 |
 | Image privacy | — | `crossOrigin: null`, `referrerPolicy: "no-referrer"` |
+| Link navigation | `target: null`, `rel: null` (defaults `rel` to `"noopener noreferrer"` when `target: "_blank"`) | — |
 
 `data:` must appear in `allowedProtocols` and its exact MIME type must appear in `allowedDataMimeTypes`; URL-policy MIME entries do not accept wildcards. A data URL accepts a bare MIME type and at most one `;base64` marker, so charset and other metadata parameters are rejected. `maxDataUrlBytes` counts the decoded base64 or percent-decoded UTF-8 payload, while `maxDataUrlCharacters` bounds work before decoding. Both are positive, independent, inclusive limits; a host that permits larger data must review and raise both.
 
@@ -222,7 +223,7 @@ const editor = createEditor({
 
 `resolveUrl({ kind, purpose, url })` is synchronous. It receives the sanitized stored URL and a purpose of `"load"` or `"open"`, and returns a candidate runtime URL or `null` to deny the action. The returned string is sanitized again against the same kind-specific policy and is never written back to Markdown.
 
-Every link renders with the URL it opens: its anchor's `href` is the stored URL resolved with purpose `"open"`, so the browser's own link behavior (a click while read only, middle-click, "Open in new tab", the status bar) goes where modifier-click opening goes. A denied link renders as an anchor without `href`; Markdown, the clipboard and the document keep the stored URL. `editor.refreshResources()` re-resolves rendered links as it reloads images.
+Every link renders with the URL it opens: its anchor's `href` is the stored URL resolved with purpose `"open"`, plus any host-configured `resources.links.target` and `resources.links.rel` attributes for navigable document URLs (omitted for fragment-only `#...`, `mailto:`, and `tel:` links), so the browser's own link behavior (a click while read only, middle-click, "Open in new tab", the status bar) goes where modifier-click opening goes. Setting `resources.links.target: "_blank"` automatically sets `rel="noopener noreferrer"` unless `rel` is explicitly overridden (or `null`). A denied link renders as an anchor without `href`, `target`, or `rel`, and without link styling; Markdown, the clipboard and the document keep the stored URL. `editor.refreshResources()` re-resolves rendered links as it reloads images.
 
 Ctrl/Cmd-click on a link or image resolves it with purpose `"open"`. `openUrl` then runs synchronously with the original `MouseEvent`, resource kind, stored URL, and resolved URL, preserving the browser user-activation window. Without the hook, Markora uses `window.open(url, "_blank", "noopener,noreferrer")`. A denied or rejected URL is still consumed and is not passed to browser navigation.
 

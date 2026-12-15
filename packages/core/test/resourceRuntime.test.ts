@@ -307,6 +307,106 @@ describe.each(runtimes)("$name resource opening", ({ createEditor }) => {
     expect(editor.getMarkdown()).toBe("[Docs](/docs \"Guide\") and [Gone](/gone)");
   });
 
+  it("applies resources.links.target and rel to navigable links only and clears them when denied", async () => {
+    let allowDocs = true;
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: "[Docs](/docs) [External](https://example.test/a) [Section](#intro) [Mail](mailto:a@example.test) [Phone](tel:+12345) [Denied](/denied)",
+      resources: {
+        links: { target: "_blank" },
+        resolveUrl: ({ url }) => {
+          if (url === "/denied") return null;
+          if (url === "/docs" && !allowDocs) return null;
+          return url;
+        },
+      },
+    }));
+
+    const summary = () => [...editor.view.dom.querySelectorAll("a")].map((anchor) => ({
+      href: anchor.getAttribute("href"),
+      rel: anchor.getAttribute("rel"),
+      target: anchor.getAttribute("target"),
+      text: anchor.textContent,
+    }));
+
+    expect(summary()).toEqual([
+      { href: "/docs", rel: "noopener noreferrer", target: "_blank", text: "Docs" },
+      { href: "https://example.test/a", rel: "noopener noreferrer", target: "_blank", text: "External" },
+      { href: "#intro", rel: null, target: null, text: "Section" },
+      { href: "mailto:a@example.test", rel: null, target: null, text: "Mail" },
+      { href: "tel:+12345", rel: null, target: null, text: "Phone" },
+      { href: null, rel: null, target: null, text: "Denied" },
+    ]);
+    expect(editor.getMarkdown()).toBe(
+      "[Docs](/docs) [External](https://example.test/a) [Section](#intro) [Mail](mailto:a@example.test) [Phone](tel:+12345) [Denied](/denied)",
+    );
+
+    const doc = editor.view.state.doc;
+    allowDocs = false;
+    editor.refreshResources();
+    await flushPromises();
+    expect(summary()[0]).toEqual({ href: null, rel: null, target: null, text: "Docs" });
+    expect(editor.view.state.doc).toBe(doc);
+  });
+
+  it("supports explicit resources.links.rel overrides and rejects invalid link navigation policy values", () => {
+    const customRel = track(createEditor({
+      element: createHost(),
+      markdown: "[Docs](https://example.test/a)",
+      resources: { links: { target: "_blank", rel: "noopener nofollow" } },
+    }));
+    const customAnchor = customRel.view.dom.querySelector("a")!;
+    expect(customAnchor.getAttribute("target")).toBe("_blank");
+    expect(customAnchor.getAttribute("rel")).toBe("noopener nofollow");
+
+    const omittedRel = track(createEditor({
+      element: createHost(),
+      markdown: "[Docs](https://example.test/a)",
+      resources: { links: { target: "_blank", rel: null } },
+    }));
+    const omittedAnchor = omittedRel.view.dom.querySelector("a")!;
+    expect(omittedAnchor.getAttribute("target")).toBe("_blank");
+    expect(omittedAnchor.getAttribute("rel")).toBeNull();
+
+    expect(() => createEditor({
+      element: createHost(),
+      resources: { links: { target: "custom-frame" as never } },
+    })).toThrow(RangeError);
+    expect(() => createEditor({
+      element: createHost(),
+      resources: { links: { rel: "noopener\nmalicious" } },
+    })).toThrow(RangeError);
+    expect(() => createEditor({
+      element: createHost(),
+      resources: { links: { rel: 42 as never } },
+    })).toThrow(TypeError);
+  });
+
+  it("handles clicks whose target is a non-HTMLElement child (such as inline SVG) inside a link", () => {
+    const onClick = vi.fn(() => true);
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: "[Docs](https://example.test/docs)",
+      resources: { onClick },
+    }));
+    const anchor = editor.view.dom.querySelector("a")!;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    anchor.append(svg);
+
+    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(clickEvent, "target", { configurable: true, value: svg });
+    editor.view.someProp("handleDOMEvents", (handlers) => handlers.click?.(editor.view, clickEvent));
+
+    expect(clickEvent.defaultPrevented).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "link",
+      url: "https://example.test/docs",
+    }));
+  });
+
   it("renders a link without href when resolving it fails, and reports the failure", () => {
     const failure = new Error("resolver failed");
     let fail = false;

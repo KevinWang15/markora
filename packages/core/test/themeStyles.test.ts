@@ -137,4 +137,9 @@ describe("public theme styles", () => {
       expect(block, `${selector} must bound min-content via minmax(0, 1fr)`).toContain("grid-template-columns: minmax(0, 1fr);");
     }
   });
+
+  it("scopes prose link styling to navigable anchors with href so policy-denied links do not masquerade as clickable", () => {
+    expect(coreStyles).toContain(".mdw-host .ProseMirror a[href] {");
+    expect(coreStyles).not.toContain(".mdw-host .ProseMirror a {");
+  });
 });

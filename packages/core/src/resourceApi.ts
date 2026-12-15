@@ -11,6 +11,22 @@ export type MarkdownEditorUrlPolicy = {
   maxDataUrlCharacters?: number;
 };
 
+export type MarkdownEditorLinkTarget = "_blank" | "_self" | "_parent" | "_top";
+
+export type MarkdownEditorLinkPolicy = MarkdownEditorUrlPolicy & {
+  /**
+   * Optional HTML `rel` attribute applied to rendered navigable links.
+   * Defaults to `"noopener noreferrer"` when `target` is `"_blank"` and `rel` is omitted;
+   * pass `null` to omit `rel` explicitly.
+   */
+  rel?: string | null;
+  /**
+   * Optional HTML `target` attribute applied to rendered navigable links (skipped for
+   * fragment-only `#...`, `mailto:`, and `tel:` links and for policy-denied links).
+   */
+  target?: MarkdownEditorLinkTarget | null;
+};
+
 export type MarkdownEditorImagePolicy = MarkdownEditorUrlPolicy & {
   crossOrigin?: "anonymous" | "use-credentials" | null;
   referrerPolicy?: ReferrerPolicy;
@@ -98,7 +114,7 @@ export type MarkdownEditorAssetUploadOptions = {
 export type MarkdownEditorResourceOptions = {
   assets?: MarkdownEditorAssetUploadOptions;
   images?: MarkdownEditorImagePolicy;
-  links?: MarkdownEditorUrlPolicy;
+  links?: MarkdownEditorLinkPolicy;
   loadImage?: (
     request: MarkdownEditorImageLoadRequest,
   ) => MarkdownEditorImageLoadResult | null | PromiseLike<MarkdownEditorImageLoadResult | null>;

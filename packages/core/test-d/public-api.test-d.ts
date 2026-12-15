@@ -24,6 +24,8 @@ import {
   type MarkdownEditorEventMap,
   type MarkdownEditorExtensionOrigin,
   type MarkdownEditorHeadingLevel,
+  type MarkdownEditorLinkPolicy,
+  type MarkdownEditorLinkTarget,
   type MarkdownEditorMark,
   type MarkdownEditorMarkdownUpdateOptions,
   type MarkdownEditorMessageOverrides,
@@ -91,7 +93,7 @@ const options: CreateEditorOptions = {
   placeholder: "Start writing",
   virtualization,
   resources: {
-    links: { allowedProtocols: ["https:", "acme:"], allowRelative: false },
+    links: { allowedProtocols: ["https:", "acme:"], allowRelative: false, target: "_blank", rel: "noopener noreferrer" } satisfies MarkdownEditorLinkPolicy,
     images: {
       allowedDataMimeTypes: ["image/png"],
       allowedProtocols: ["https:", "data:"],
@@ -140,6 +142,8 @@ const options: CreateEditorOptions = {
   shortcuts,
   typing,
 };
+const linkTarget: MarkdownEditorLinkTarget = "_blank";
+void linkTarget;
 void defaultMessages;
 const editor = createEditor(options);
 const typedEditor: MarkdownEditor = editor;

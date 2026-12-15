@@ -2,6 +2,8 @@ import type {
   MarkdownEditorAssetUploadOptions,
   MarkdownEditorImageLoadResult,
   MarkdownEditorImagePolicy,
+  MarkdownEditorLinkPolicy,
+  MarkdownEditorLinkTarget,
   MarkdownEditorResourceKind,
   MarkdownEditorResourceOptions,
   MarkdownEditorResourcePurpose,
@@ -28,6 +30,8 @@ const PROTOCOL_PATTERN = /^[a-z][a-z\d+.-]*:$/u;
 const MIME_PATTERN = /^[a-z\d!#$&^_.+-]+\/[a-z\d!#$&^_.+-]+$/u;
 const MIME_WILDCARD_PATTERN = /^(?:\*\/\*|[a-z\d!#$&^_.+-]+\/\*)$/u;
 const FORBIDDEN_PROTOCOLS = new Set(["javascript:", "vbscript:"]);
+const LINK_TARGETS = new Set<MarkdownEditorLinkTarget>(["_blank", "_self", "_parent", "_top"]);
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/u;
 const REFERRER_POLICIES = new Set<ReferrerPolicy>([
   "",
   "no-referrer",
@@ -49,6 +53,11 @@ export type NormalizedMarkdownEditorUrlPolicy = Readonly<{
   maxDataUrlCharacters: number;
 }>;
 
+export type NormalizedMarkdownEditorLinkPolicy = NormalizedMarkdownEditorUrlPolicy & Readonly<{
+  rel: string | null;
+  target: MarkdownEditorLinkTarget | null;
+}>;
+
 export type NormalizedMarkdownEditorImagePolicy = NormalizedMarkdownEditorUrlPolicy & Readonly<{
   crossOrigin: "anonymous" | "use-credentials" | null;
   referrerPolicy: ReferrerPolicy;
@@ -64,7 +73,7 @@ export type NormalizedMarkdownEditorAssetOptions = Readonly<{
 export type NormalizedMarkdownEditorResources = Readonly<{
   assets: NormalizedMarkdownEditorAssetOptions | null;
   images: NormalizedMarkdownEditorImagePolicy;
-  links: NormalizedMarkdownEditorUrlPolicy;
+  links: NormalizedMarkdownEditorLinkPolicy;
   loadImage: MarkdownEditorResourceOptions["loadImage"];
   onClick: MarkdownEditorResourceOptions["onClick"];
   openUrl: MarkdownEditorResourceOptions["openUrl"];
@@ -184,6 +193,35 @@ function normalizeUrlPolicy(
   });
 }
 
+function normalizeLinkPolicy(value: MarkdownEditorLinkPolicy | undefined): NormalizedMarkdownEditorLinkPolicy {
+  const urlPolicy = normalizeUrlPolicy(value, {
+    allowedDataMimeTypes: [],
+    allowedProtocols: DEFAULT_LINK_PROTOCOLS,
+  }, "resources.links");
+  const target = value?.target ?? null;
+
+  if (target !== null && (typeof target !== "string" || !LINK_TARGETS.has(target as MarkdownEditorLinkTarget))) {
+    throw new RangeError('resources.links.target must be "_blank", "_self", "_parent", "_top", or null.');
+  }
+
+  let rel: string | null;
+  if (value?.rel === undefined) {
+    rel = target === "_blank" ? "noopener noreferrer" : null;
+  } else if (value.rel === null) {
+    rel = null;
+  } else if (typeof value.rel !== "string") {
+    throw new TypeError("resources.links.rel must be a string or null.");
+  } else {
+    const trimmed = value.rel.trim();
+    if (CONTROL_CHARACTER_PATTERN.test(trimmed)) {
+      throw new RangeError("resources.links.rel cannot contain control characters.");
+    }
+    rel = trimmed || null;
+  }
+
+  return Object.freeze({ ...urlPolicy, rel, target });
+}
+
 function normalizeImagePolicy(value: MarkdownEditorImagePolicy | undefined) {
   const urlPolicy = normalizeUrlPolicy(value, {
     allowedDataMimeTypes: DEFAULT_IMAGE_DATA_MIME_TYPES,
@@ -248,10 +286,7 @@ export function normalizeMarkdownEditorResources(
   return Object.freeze({
     assets: normalizeAssetOptions(value?.assets),
     images: normalizeImagePolicy(value?.images),
-    links: normalizeUrlPolicy(value?.links, {
-      allowedDataMimeTypes: [],
-      allowedProtocols: DEFAULT_LINK_PROTOCOLS,
-    }, "resources.links"),
+    links: normalizeLinkPolicy(value?.links),
     loadImage: value?.loadImage,
     onClick: value?.onClick,
     openUrl: value?.openUrl,

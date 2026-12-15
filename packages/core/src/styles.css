@@ -387,7 +387,7 @@
   box-shadow: var(--mdw-task-checked-shadow, 0 0 0 1px rgba(37, 99, 235, 0.08), 0 2px 4px rgba(37, 99, 235, 0.22));
 }
 
-.mdw-host .ProseMirror a {
+.mdw-host .ProseMirror a[href] {
   color: var(--mdw-color-accent, #0969da);
   text-decoration: underline;
 }
