@@ -138,8 +138,9 @@ describe("public theme styles", () => {
     }
   });
 
-  it("scopes prose link styling to navigable anchors with href so policy-denied links do not masquerade as clickable", () => {
-    expect(coreStyles).toContain(".mdw-host .ProseMirror a[href] {");
+  it("scopes prose link styling to navigable anchors outside atom widgets without increasing specificity", () => {
+    expect(coreStyles).toContain(".mdw-host .ProseMirror a:where([href]:not(.mdw-atom *)) {");
     expect(coreStyles).not.toContain(".mdw-host .ProseMirror a {");
+    expect(coreStyles).not.toContain(".mdw-host .ProseMirror a[href] {");
   });
 });

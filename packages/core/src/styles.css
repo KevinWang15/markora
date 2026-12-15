@@ -387,7 +387,9 @@
   box-shadow: var(--mdw-task-checked-shadow, 0 0 0 1px rgba(37, 99, 235, 0.08), 0 2px 4px rgba(37, 99, 235, 0.22));
 }
 
-.mdw-host .ProseMirror a[href] {
+/* Prose links style navigable anchors outside `.mdw-atom` widgets (e.g. custom components),
+   using `:where(...)` so predicate guards add zero specificity over host rules. */
+.mdw-host .ProseMirror a:where([href]:not(.mdw-atom *)) {
   color: var(--mdw-color-accent, #0969da);
   text-decoration: underline;
 }
