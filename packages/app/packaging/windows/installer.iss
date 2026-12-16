@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.5.4"
+  #define AppVersion "0.5.6"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\release\win-x64"
