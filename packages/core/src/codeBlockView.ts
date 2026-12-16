@@ -161,6 +161,53 @@ function getOwnerWindow(view: EditorView): BrowserWindow {
   return ownerWindow;
 }
 
+function isUnboundedVerticalContainer(element: HTMLElement, ownerWindow: BrowserWindow) {
+  return (
+    element.clientHeight > 0
+    && ownerWindow.innerHeight > 0
+    && element.scrollHeight <= element.clientHeight + 1
+    && element.clientHeight > ownerWindow.innerHeight
+  );
+}
+
+function findCodeBlockIntersectionRoot(editorDom: HTMLElement): HTMLElement | null {
+  if (!editorDom.isConnected) {
+    return null;
+  }
+
+  const ownerDocument = editorDom.ownerDocument;
+  const ownerWindow = ownerDocument.defaultView as BrowserWindow | null;
+
+  if (!ownerWindow || typeof ownerWindow.getComputedStyle !== "function") {
+    return null;
+  }
+
+  let fallbackRoot: HTMLElement | null = null;
+  let current = editorDom.parentElement;
+
+  while (
+    current
+    && current !== ownerDocument.body
+    && current !== ownerDocument.documentElement
+  ) {
+    const overflowY = ownerWindow.getComputedStyle(current).overflowY;
+
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+      if (current.scrollHeight > current.clientHeight + 1) {
+        return current;
+      }
+
+      if (!fallbackRoot && !isUnboundedVerticalContainer(current, ownerWindow)) {
+        fallbackRoot = current;
+      }
+    }
+
+    current = current.parentElement;
+  }
+
+  return fallbackRoot;
+}
+
 function isNodeLike(value: unknown): value is Node {
   return Boolean(
     value
@@ -301,6 +348,7 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
   } = options;
   const instances = new Set<CodeBlockView>();
   const instancesByDom = new Map<HTMLElement, CodeBlockView>();
+  const observedInstances = new Set<CodeBlockView>();
   const activeInstances = new Map<ManagedCodeBlockInstance, number>();
   const loadingInstances = new Map<ManagedCodeBlockInstance, number>();
   const nearViewportInstances = new Set<ManagedCodeBlockInstance>();
@@ -311,6 +359,9 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
   let compositionResumeQueued = false;
   let directLoadingInstance: ManagedCodeBlockInstance | null = null;
   let intersectionObserver: IntersectionObserver | null = null;
+  let intersectionObserverRoot: HTMLElement | null = null;
+  let intersectionRootCheckedConnected = false;
+  let intersectionResizeWindow: BrowserWindow | null = null;
   let delegatedView: EditorView | null = null;
   let pointerDocument: Document | null = null;
   let pointerInstance: CodeBlockView | null = null;
@@ -622,48 +673,164 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
     detachPointerRelease();
   };
 
-  const observeInstance = (instance: CodeBlockView) => {
-    const ownerWindow = getOwnerWindow(instance.outerViewForManager);
+  const handleIntersectionResize = () => {
+    if (delegatedView && !delegatedView.isDestroyed && observedInstances.size > 0) {
+      reconcileIntersectionRoot(delegatedView);
+    }
+  };
+
+  const attachIntersectionResize = (ownerWindow: BrowserWindow) => {
+    if (intersectionResizeWindow === ownerWindow) {
+      return;
+    }
+
+    intersectionResizeWindow?.removeEventListener("resize", handleIntersectionResize);
+    intersectionResizeWindow = ownerWindow;
+    ownerWindow.addEventListener("resize", handleIntersectionResize, { passive: true });
+  };
+
+  const detachIntersectionResize = () => {
+    if (!intersectionResizeWindow) {
+      return;
+    }
+
+    intersectionResizeWindow.removeEventListener("resize", handleIntersectionResize);
+    intersectionResizeWindow = null;
+  };
+
+  const createIntersectionObserver = (
+    ownerWindow: BrowserWindow,
+    IntersectionObserverConstructor: typeof IntersectionObserver,
+    root: HTMLElement | null,
+  ) => {
+    const observer = new IntersectionObserverConstructor((entries) => {
+      if (observer !== intersectionObserver) {
+        return;
+      }
+
+      if (
+        delegatedView
+        && !delegatedView.isDestroyed
+        && (
+          (!intersectionRootCheckedConnected && delegatedView.dom.isConnected)
+          || (
+            intersectionObserverRoot !== null
+            && (
+              !intersectionObserverRoot.isConnected
+              || isUnboundedVerticalContainer(intersectionObserverRoot, ownerWindow)
+            )
+          )
+        )
+      ) {
+        if (reconcileIntersectionRoot(delegatedView)) {
+          return;
+        }
+      }
+
+      const now = typeof ownerWindow.performance?.now === "function"
+        ? ownerWindow.performance.now()
+        : Date.now();
+      for (const entry of entries) {
+        instancesByDom.get(entry.target as HTMLElement)?.setNearViewport(entry.isIntersecting, false);
+      }
+      const rapidChurn = lastIntersectionBatchMs > 0 && (now - lastIntersectionBatchMs) < VIEWPORT_PUMP_DEBOUNCE_MS;
+      lastIntersectionBatchMs = now;
+      if (rapidChurn) {
+        scheduleViewportPump(ownerWindow);
+      } else {
+        cancelViewportPump();
+        pumpViewportActivations();
+      }
+    }, {
+      root,
+      rootMargin: CODE_BLOCK_VIEWPORT_MARGIN,
+      threshold: 0,
+    });
+
+    return observer;
+  };
+
+  const rebindIntersectionObserver = (view: EditorView, nextRoot: HTMLElement | null) => {
+    const ownerWindow = getOwnerWindow(view);
     const IntersectionObserverConstructor = ownerWindow.IntersectionObserver;
 
     if (typeof IntersectionObserverConstructor !== "function") {
       return;
     }
 
-    if (!intersectionObserver) {
-      intersectionObserver = new IntersectionObserverConstructor((entries) => {
-        const now = typeof ownerWindow.performance?.now === "function"
-          ? ownerWindow.performance.now()
-          : Date.now();
-        for (const entry of entries) {
-          instancesByDom.get(entry.target as HTMLElement)?.setNearViewport(entry.isIntersecting, false);
-        }
-        const rapidChurn = lastIntersectionBatchMs > 0 && (now - lastIntersectionBatchMs) < VIEWPORT_PUMP_DEBOUNCE_MS;
-        lastIntersectionBatchMs = now;
-        if (rapidChurn) {
-          scheduleViewportPump(ownerWindow);
-        } else {
-          cancelViewportPump();
-          pumpViewportActivations();
-        }
-      }, {
-        root: null,
-        rootMargin: CODE_BLOCK_VIEWPORT_MARGIN,
-        threshold: 0,
-      });
+    cancelViewportPump();
+    lastIntersectionBatchMs = 0;
+    intersectionObserver?.disconnect();
+    intersectionObserverRoot = nextRoot;
+    intersectionRootCheckedConnected = view.dom.isConnected;
+    intersectionObserver = createIntersectionObserver(
+      ownerWindow,
+      IntersectionObserverConstructor,
+      nextRoot,
+    );
+    attachIntersectionResize(ownerWindow);
+
+    for (const entry of observedInstances) {
+      intersectionObserver.observe(entry.dom);
+    }
+  };
+
+  const reconcileIntersectionRoot = (view: EditorView) => {
+    const nextRoot = findCodeBlockIntersectionRoot(view.dom);
+    intersectionRootCheckedConnected = view.dom.isConnected;
+
+    if (intersectionObserver && nextRoot === intersectionObserverRoot) {
+      return false;
     }
 
-    intersectionObserver.observe(instance.dom);
+    rebindIntersectionObserver(view, nextRoot);
+    return true;
+  };
+
+  const observeInstance = (instance: CodeBlockView) => {
+    const view = instance.outerViewForManager;
+    const ownerWindow = getOwnerWindow(view);
+    const IntersectionObserverConstructor = ownerWindow.IntersectionObserver;
+
+    if (typeof IntersectionObserverConstructor !== "function") {
+      return;
+    }
+
+    const needsRootCheck = (
+      !intersectionObserver
+      || (!intersectionRootCheckedConnected && view.dom.isConnected)
+      || (
+        intersectionObserverRoot !== null
+        && (
+          !intersectionObserverRoot.isConnected
+          || isUnboundedVerticalContainer(intersectionObserverRoot, ownerWindow)
+        )
+      )
+    );
+
+    observedInstances.add(instance);
+
+    if (needsRootCheck) {
+      if (reconcileIntersectionRoot(view)) {
+        return;
+      }
+    }
+
+    intersectionObserver?.observe(instance.dom);
   };
 
   const unobserveInstance = (instance: CodeBlockView) => {
+    observedInstances.delete(instance);
     intersectionObserver?.unobserve(instance.dom);
 
-    if (instances.size === 0) {
+    if (observedInstances.size === 0) {
       cancelViewportPump();
       lastIntersectionBatchMs = 0;
       intersectionObserver?.disconnect();
       intersectionObserver = null;
+      intersectionObserverRoot = null;
+      intersectionRootCheckedConnected = false;
+      detachIntersectionResize();
     }
   };
 

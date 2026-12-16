@@ -12,6 +12,7 @@ type ControlledObserver = IntersectionObserver & {
 };
 
 export type ControlledIntersectionObservers = {
+  activeRoots(): (Element | Document | null)[];
   emitAll(isIntersecting: boolean): void;
   emitFor(target: Element, isIntersecting: boolean): void;
   observedElements(): Element[];
@@ -93,6 +94,11 @@ export function installControlledIntersectionObservers(
   });
 
   return {
+    activeRoots() {
+      return [...observers]
+        .filter((observer) => observer.observed.size > 0)
+        .map((observer) => observer.root);
+    },
     emitAll(isIntersecting) {
       for (const observer of observers) {
         for (const target of observer.observed) {

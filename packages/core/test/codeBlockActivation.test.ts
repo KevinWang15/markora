@@ -672,4 +672,71 @@ describe("lazy code-block activation", () => {
     expect(shells[1]?.dataset.mdwCodeBlockState).toBe("inactive");
     expect(shells[0]?.querySelector<HTMLElement>(".mdw-code-block-static-highlight")?.hidden).toBe(false);
   });
+
+  it("binds IntersectionObserver root to the enclosing vertical scroll container and rebinds on responsive resize", () => {
+    const observers = installObservers();
+    const outerPane = document.createElement("div");
+    const innerPane = document.createElement("div");
+    const host = document.createElement("div");
+    innerPane.style.overflowY = "auto";
+    outerPane.append(innerPane);
+    innerPane.append(host);
+    document.body.append(outerPane);
+
+    const editor = track(createEditor({
+      editable: false,
+      element: host,
+      markdown: ["```ts", "const x = 1;", "```"].join("\n"),
+    }));
+    const shell = editor.view.dom.querySelector<HTMLElement>(".mdw-code-block")!;
+
+    expect(observers.activeRoots()).toEqual([innerPane]);
+    expect(observers.observedElements()).toEqual([shell]);
+
+    // Simulate a responsive layout switch (e.g. split-scroll desktop -> single-scroll mobile).
+    innerPane.style.overflowY = "visible";
+    outerPane.style.overflowY = "auto";
+    window.dispatchEvent(new Event("resize"));
+
+    expect(observers.activeRoots()).toEqual([outerPane]);
+    expect(observers.observedElements()).toEqual([shell]);
+
+    // Removing the last scroll container falls back to the window viewport (`null`).
+    outerPane.style.overflowY = "visible";
+    window.dispatchEvent(new Event("resize"));
+
+    expect(observers.activeRoots()).toEqual([null]);
+    expect(observers.observedElements()).toEqual([shell]);
+  });
+
+  it("skips non-scrolling horizontal wrappers in favor of a vertically scrolling ancestor and upgrades detached mounts", () => {
+    const observers = installObservers();
+    const outerScroll = document.createElement("div");
+    const horizontalCard = document.createElement("div");
+    const host = document.createElement("div");
+    outerScroll.style.overflowY = "auto";
+    horizontalCard.style.overflow = "auto";
+    Object.defineProperty(outerScroll, "clientHeight", { configurable: true, value: 600 });
+    Object.defineProperty(outerScroll, "scrollHeight", { configurable: true, value: 2400 });
+    Object.defineProperty(horizontalCard, "clientHeight", { configurable: true, value: 2400 });
+    Object.defineProperty(horizontalCard, "scrollHeight", { configurable: true, value: 2400 });
+    outerScroll.append(horizontalCard);
+    horizontalCard.append(host);
+
+    // Mount while detached first (root starts as null), then connect into the scroll hierarchy.
+    const editor = track(createEditor({
+      editable: false,
+      element: host,
+      markdown: ["```ts", "const y = 2;", "```"].join("\n"),
+    }));
+    const shell = editor.view.dom.querySelector<HTMLElement>(".mdw-code-block")!;
+    expect(observers.activeRoots()).toEqual([null]);
+
+    document.body.append(outerScroll);
+    observers.emitFor(shell, true);
+
+    // Rebinds to outerScroll (skipping the unbounded horizontalCard wrapper) on first connected callback.
+    expect(observers.activeRoots()).toEqual([outerScroll]);
+    expect(observers.observedElements()).toEqual([shell]);
+  });
 });
