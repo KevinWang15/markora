@@ -340,7 +340,18 @@ export function createCodeBlockLanguageResolver(languageRegistry?: CodeBlockLang
     return count;
   }
 
-  return { getPendingSubscriberCount, subscribe };
+  function peek(language: string): Extension | null {
+    const resolvedKey = resolveRegistryKey(registry, language);
+
+    if (!resolvedKey) {
+      return null;
+    }
+
+    const cached = cache.get(resolvedKey);
+    return cached?.status === "resolved" ? cached.extension : null;
+  }
+
+  return { getPendingSubscriberCount, peek, subscribe };
 }
 
 function isPromiseLike(value: Extension | Promise<Extension>): value is Promise<Extension> {

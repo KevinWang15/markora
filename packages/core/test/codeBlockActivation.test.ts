@@ -1,3 +1,4 @@
+import { syntaxTree } from "@codemirror/language";
 import { EditorView as CodeMirrorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Node as ProseMirrorNode } from "prosemirror-model";
@@ -586,5 +587,89 @@ describe("lazy code-block activation", () => {
     observers.emitAll(true);
     await waitForCodeBlockState(editor, "active", 8);
     expect(editor.view.dom.querySelectorAll(".cm-editor")).toHaveLength(8);
+  });
+
+  it("preserves syntax highlighting in the static shell on deactivation and installs cached languages synchronously on reactivation", async () => {
+    const observers = installObservers();
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: ["before", "", "```ts", "export const answer = 42;", "```"].join("\n"),
+    }));
+    const shell = editor.view.dom.querySelector<HTMLElement>(".mdw-code-block")!;
+    const staticPre = shell.querySelector<HTMLElement>(".mdw-code-block-static-pre")!;
+    const staticCode = shell.querySelector<HTMLElement>(".mdw-code-block-static-code")!;
+    const staticHighlight = shell.querySelector<HTMLElement>(".mdw-code-block-static-highlight")!;
+
+    observers.emitFor(shell, true);
+    await waitForCodeBlockState(editor, "active");
+    await vi.waitFor(() => {
+      const cm = CodeMirrorView.findFromDOM(shell.querySelector<HTMLElement>(".cm-editor")!)!;
+      expect(syntaxTree(cm.state).length).toBeGreaterThan(0);
+      expect(shell.querySelectorAll(".cm-line span").length).toBeGreaterThan(0);
+    });
+
+    // Scrolling off-screen deactivates CodeMirror after 400ms but keeps syntax-highlighted spans in staticView.
+    observers.emitFor(shell, false);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await waitForCodeBlockState(editor, "inactive");
+    expect(shell.querySelector(".cm-editor")).toBeNull();
+    expect(staticPre.dataset.mdwStaticHighlighted).toBe("true");
+    expect(staticHighlight.hidden).toBe(false);
+    expect(staticHighlight.querySelectorAll("span").length).toBeGreaterThan(0);
+    expect(staticHighlight.textContent).toBe("export const answer = 42;");
+    expect(staticCode.textContent).toBe("export const answer = 42;");
+    expect(staticCode.querySelectorAll("span")).toHaveLength(0);
+
+    // Editing while inactive invalidates stale passive highlights rather than leaving mismatched tokens.
+    editor.updateOptions({ editable: true });
+    replaceCodeBlock(editor, "plain text only", "text");
+    expect(staticPre.dataset.mdwStaticHighlighted).toBeUndefined();
+    expect(staticHighlight.hidden).toBe(true);
+    expect(staticHighlight.childNodes).toHaveLength(0);
+
+    // Switch back to ts and scroll back in: cached ts grammar attaches synchronously on CodeMirror construction.
+    replaceCodeBlock(editor, "const next = 7;", "ts");
+    editor.updateOptions({ editable: false });
+    observers.emitFor(shell, true);
+    await waitForCodeBlockState(editor, "active");
+    const reactivatedCm = CodeMirrorView.findFromDOM(shell.querySelector<HTMLElement>(".cm-editor")!)!;
+    expect(syntaxTree(reactivatedCm.state).length).toBe("const next = 7;".length);
+  });
+
+  it("evicts offscreen active blocks immediately for newly visible blocks and passively highlights overflow blocks", async () => {
+    const observers = installObservers();
+    const fences = Array.from({ length: 10 }, (_, index) => (
+      ["```ts", `export const item_${index} = ${index};`, "```"].join("\n")
+    ));
+    const editor = track(createEditor({
+      editable: false,
+      element: createHost(),
+      markdown: ["before", ...fences].join("\n\n"),
+    }));
+    const shells = [...editor.view.dom.querySelectorAll<HTMLElement>(".mdw-code-block")];
+
+    // All 10 visible at once: 8 mount CodeMirror and the remaining 2 still receive passive syntax highlights.
+    observers.emitAll(true);
+    await waitForCodeBlockState(editor, "active", 8);
+    await vi.waitFor(() => {
+      for (const overflowShell of shells.slice(8)) {
+        const highlight = overflowShell.querySelector<HTMLElement>(".mdw-code-block-static-highlight")!;
+        expect(highlight.hidden).toBe(false);
+        expect(highlight.querySelectorAll("span").length).toBeGreaterThan(0);
+      }
+    });
+    expect(editor.view.dom.querySelectorAll(".cm-editor")).toHaveLength(8);
+
+    // Scroll first 2 off-screen (still within 400ms grace period) and verify blocks 8 and 9 activate immediately.
+    observers.emitFor(shells[0]!, false);
+    observers.emitFor(shells[1]!, false);
+    await vi.waitFor(() => {
+      expect(shells[8]?.dataset.mdwCodeBlockState).toBe("active");
+      expect(shells[9]?.dataset.mdwCodeBlockState).toBe("active");
+    }, { timeout: 250 });
+    expect(shells[0]?.dataset.mdwCodeBlockState).toBe("inactive");
+    expect(shells[1]?.dataset.mdwCodeBlockState).toBe("inactive");
+    expect(shells[0]?.querySelector<HTMLElement>(".mdw-code-block-static-highlight")?.hidden).toBe(false);
   });
 });

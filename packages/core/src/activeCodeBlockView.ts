@@ -15,7 +15,17 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { defaultKeymap, indentWithTab } from "@codemirror/commands";
-import { indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import {
+  ensureSyntaxTree,
+  indentOnInput,
+  Language,
+  LanguageSupport,
+  syntaxHighlighting,
+  syntaxTree,
+} from "@codemirror/language";
+import { highlightTree } from "@lezer/highlight";
+
+type SyntaxTree = ReturnType<typeof syntaxTree>;
 import { Fragment, type Node as ProseMirrorNode, type Schema } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -49,11 +59,114 @@ import {
   createInputRuleUndoTransaction,
 } from "./editorPlugins";
 
+export type StaticCodeBlockHighlightRun = Readonly<{
+  className: string;
+  text: string;
+}>;
+
+export type StaticCodeBlockHighlight = Readonly<{
+  language: string;
+  runs: readonly StaticCodeBlockHighlightRun[];
+  text: string;
+}>;
+
+const MAX_STATIC_HIGHLIGHT_CHARS = 50_000;
+
+function extractLanguage(extension: Extension): Language | null {
+  if (extension instanceof Language) {
+    return extension;
+  }
+
+  if (extension instanceof LanguageSupport) {
+    return extension.language;
+  }
+
+  if (Array.isArray(extension)) {
+    for (const item of extension) {
+      const found = extractLanguage(item);
+      if (found) {
+        return found;
+      }
+    }
+  }
+
+  return null;
+}
+
+function buildStaticHighlightFromTree(
+  tree: SyntaxTree,
+  language: string,
+  docText: string,
+): StaticCodeBlockHighlight | null {
+  if (!docText || tree.length === 0) {
+    return null;
+  }
+
+  const runs: StaticCodeBlockHighlightRun[] = [];
+  let cursor = 0;
+  let hasStyledToken = false;
+
+  highlightTree(tree, markdownEditorCodeHighlightStyle, (from, to, classes) => {
+    if (from > cursor) {
+      runs.push({ className: "", text: docText.slice(cursor, from) });
+    }
+
+    if (to > from) {
+      runs.push({ className: classes, text: docText.slice(from, to) });
+      if (classes) {
+        hasStyledToken = true;
+      }
+    }
+
+    cursor = Math.max(cursor, to);
+  });
+
+  if (!hasStyledToken) {
+    return null;
+  }
+
+  if (cursor < docText.length) {
+    runs.push({ className: "", text: docText.slice(cursor) });
+  }
+
+  return {
+    language,
+    runs,
+    text: docText,
+  };
+}
+
+function highlightCodeWithExtension(
+  extension: Extension,
+  language: string,
+  docText: string,
+): StaticCodeBlockHighlight | null {
+  if (!docText || docText.length > MAX_STATIC_HIGHLIGHT_CHARS) {
+    return null;
+  }
+
+  const parsedLanguage = extractLanguage(extension);
+
+  if (!parsedLanguage) {
+    return null;
+  }
+
+  try {
+    const tree = parsedLanguage.parser.parse(docText);
+    return buildStaticHighlightFromTree(tree, language, docText);
+  } catch {
+    return null;
+  }
+}
+
 type CodeBlockViewInstance = {
   readonly composing: boolean;
   dom: HTMLElement;
   readonly hasFocus: boolean;
+  captureStaticHighlight: () => StaticCodeBlockHighlight | null;
   getGeneratedAutoPairs: () => readonly MarkdownEditorCodeAutoPairSnapshot[];
+  getScrollLeft: () => number;
+  setScrollLeft: (scrollLeft: number) => void;
   update: (node: ProseMirrorNode, historyAction?: MarkdownEditorHistoryAction | null) => boolean;
   setEditable: (editable: boolean) => void;
   selectNode: () => void;
@@ -79,6 +192,7 @@ type CodeBlockViewConstructor = new (
 ) => CodeBlockViewInstance;
 
 type CodeBlockViewClass = CodeBlockViewConstructor & {
+  highlightCached: (language: string, text: string) => StaticCodeBlockHighlight | null;
   setEditable: (editable: boolean) => void;
 };
 
@@ -92,6 +206,7 @@ type CreateCodeBlockViewClassOptions = {
   typing: NormalizedMarkdownEditorTypingOptions;
   moveBeforeManagedBlock: (view: EditorView, blockPos: number) => boolean;
   onDestroyError?: (error: unknown) => void;
+  onLanguageResolved?: (language: string) => void;
   onLanguageLoadError?: (
     error: unknown,
     language: string,
@@ -407,6 +522,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
     nestedClipboard,
     moveBeforeManagedBlock,
     onDestroyError,
+    onLanguageResolved,
     onLanguageLoadError,
     setManagedBlockBoundarySelection,
     shortcuts,
@@ -582,6 +698,16 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
   }
 
   class CodeBlockView {
+    static highlightCached(language: string, text: string): StaticCodeBlockHighlight | null {
+      const normalized = normalizeCodeBlockLanguage(language);
+      if (!normalized || !text) {
+        return null;
+      }
+
+      const cached = languageResolver.peek(normalized);
+      return cached ? highlightCodeWithExtension(cached, normalized, text) : null;
+    }
+
     static setEditable(editable: boolean) {
       for (const instance of [...instances]) {
         instance.applyEditable(editable);
@@ -633,12 +759,35 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         this.dom.append(this.languageBadge, editorHost);
       }
 
+      const initialLanguage = normalizeCodeBlockLanguage(this.getLanguageLabel());
+      const cachedLanguageExtension = initialLanguage
+        ? languageResolver.peek(initialLanguage)
+        : null;
+      let initialState: CodeMirrorState;
+
+      if (cachedLanguageExtension) {
+        try {
+          initialState = CodeMirrorState.create({
+            doc: node.textContent,
+            extensions: this.getExtensions(cachedLanguageExtension),
+          });
+          this.activeLanguage = initialLanguage;
+        } catch {
+          initialState = CodeMirrorState.create({
+            doc: node.textContent,
+            extensions: this.getExtensions([]),
+          });
+        }
+      } else {
+        initialState = CodeMirrorState.create({
+          doc: node.textContent,
+          extensions: this.getExtensions([]),
+        });
+      }
+
       this.cm = new CodeMirrorView({
         root: this.getEditorRoot(),
-        state: CodeMirrorState.create({
-          doc: node.textContent,
-          extensions: this.getExtensions(),
-        }),
+        state: initialState,
         parent: editorHost,
       });
       const restoredAutoPairs = generatedAutoPairs.filter((value) => (
@@ -665,6 +814,32 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         }
 
         throw error;
+      }
+    }
+
+    captureStaticHighlight(): StaticCodeBlockHighlight | null {
+      if (this.destroyed || !this.activeLanguage) {
+        return null;
+      }
+
+      const state = this.cm.state;
+      const docText = state.doc.toString();
+
+      if (!docText || docText.length > MAX_STATIC_HIGHLIGHT_CHARS) {
+        return null;
+      }
+
+      const tree = ensureSyntaxTree(state, docText.length, 50) ?? syntaxTree(state);
+      return buildStaticHighlightFromTree(tree, this.activeLanguage, docText);
+    }
+
+    getScrollLeft() {
+      return this.cm.scrollDOM.scrollLeft;
+    }
+
+    setScrollLeft(scrollLeft: number) {
+      if (scrollLeft > 0) {
+        this.cm.scrollDOM.scrollLeft = scrollLeft;
       }
     }
 
@@ -1145,6 +1320,9 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         this.cm.dispatch({
           effects: this.languageCompartment.reconfigure(extension),
         });
+        if (normalized) {
+          onLanguageResolved?.(normalized);
+        }
       } catch (error) {
         if (recoverOnFailure) {
           this.recoverFromLanguageLoadFailure(error, normalized, loadVersion);
@@ -1665,7 +1843,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
       return true;
     }
 
-    private getExtensions(): Extension[] {
+    private getExtensions(initialLanguageExtension: Extension = []): Extension[] {
       return [
         lineNumbers(),
         drawSelection(),
@@ -1705,7 +1883,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         )),
         indentOnInput(),
         syntaxHighlighting(markdownEditorCodeHighlightStyle),
-        this.languageCompartment.of([]),
+        this.languageCompartment.of(initialLanguageExtension),
         this.editableCompartment.of(this.getEditableExtensions(this.editable)),
         ...codeAutoPairExtensions,
         codeMirrorKeymap.of([

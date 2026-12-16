@@ -876,6 +876,7 @@
 }
 
 .mdw-host .mdw-code-block-static-pre {
+  position: relative;
   min-width: max-content;
   min-height: var(--mdw-code-line-min-block-size, 1.65em);
   margin: 0;
@@ -887,13 +888,42 @@
   white-space: pre;
 }
 
+.mdw-host .mdw-code-block-static-highlight {
+  position: absolute;
+  inset-block-start: var(--mdw-code-padding-block, 0.875rem);
+  inset-inline-start: var(--mdw-code-padding-inline, 0.875rem);
+  padding: 0;
+  background: transparent;
+  color: var(--mdw-color-text, #24292f);
+  font: inherit;
+  line-height: inherit;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mdw-host .mdw-code-block-static-highlight[hidden] {
+  display: none;
+}
+
 .mdw-host .mdw-code-block-static-code {
+  position: relative;
   padding: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   line-height: inherit;
   white-space: pre;
+}
+
+.mdw-host .mdw-code-block-static-pre[data-mdw-static-highlighted="true"] > .mdw-code-block-static-code {
+  color: transparent;
+  caret-color: var(--mdw-color-caret, #1f2328);
+}
+
+.mdw-host .mdw-code-block-static-pre[data-mdw-static-highlighted="true"] > .mdw-code-block-static-code::selection {
+  background: var(--mdw-color-selection, rgba(9, 105, 218, 0.18));
+  color: transparent;
 }
 
 .mdw-host .mdw-code-block-active {
@@ -952,6 +982,10 @@
   min-height: var(--mdw-code-line-min-block-size, 1.65em);
   padding-block: var(--mdw-code-padding-block, 0.875rem);
   padding-inline: var(--mdw-code-padding-inline, 0.875rem) 0;
+}
+
+.mdw-host .cm-line {
+  padding-inline: 0;
 }
 
 .mdw-host .cm-gutter {
@@ -1208,6 +1242,14 @@
     color: HighlightText;
     box-shadow: none;
     forced-color-adjust: none;
+  }
+
+  .mdw-host .mdw-code-block-static-highlight {
+    display: none;
+  }
+
+  .mdw-host .mdw-code-block-static-pre[data-mdw-static-highlighted="true"] > .mdw-code-block-static-code {
+    color: inherit;
   }
 
   .mdw-host .cm-editor.cm-focused .cm-selectionBackground,

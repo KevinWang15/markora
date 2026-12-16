@@ -3,6 +3,11 @@ import { type Node as ProseMirrorNode, type Schema } from "prosemirror-model";
 import { NodeSelection, TextSelection, type Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { CodeBlockLanguageRegistry } from "./codeBlockLanguages";
+import type { StaticCodeBlockHighlight } from "./activeCodeBlockView";
+
+function normalizeCodeBlockLanguage(language: string) {
+  return language.trim().toLowerCase();
+}
 import {
   defaultMarkdownEditorMessages,
   type MarkdownEditorMessages,
@@ -23,7 +28,10 @@ type ActiveCodeBlockView = {
   readonly composing: boolean;
   readonly dom: HTMLElement;
   readonly hasFocus: boolean;
+  captureStaticHighlight(): StaticCodeBlockHighlight | null;
   getGeneratedAutoPairs(): readonly MarkdownEditorCodeAutoPairSnapshot[];
+  getScrollLeft(): number;
+  setScrollLeft(scrollLeft: number): void;
   destroy(): void;
   setEditable(editable: boolean): void;
   setSelection(anchor: number, head: number): void;
@@ -31,7 +39,7 @@ type ActiveCodeBlockView = {
   update(node: ProseMirrorNode, historyAction?: MarkdownEditorHistoryAction | null): boolean;
 };
 
-type ActiveCodeBlockViewClass = new (
+type ActiveCodeBlockViewClass = (new (
   node: ProseMirrorNode,
   outerView: EditorView,
   getPos: () => number,
@@ -41,7 +49,9 @@ type ActiveCodeBlockViewClass = new (
     languageBadge: HTMLElement;
   },
   generatedAutoPairs?: readonly MarkdownEditorCodeAutoPairSnapshot[],
-) => ActiveCodeBlockView;
+) => ActiveCodeBlockView) & {
+  highlightCached(language: string, text: string): StaticCodeBlockHighlight | null;
+};
 
 type CodeBlockViewInstance = {
   contentDOM: HTMLElement;
@@ -118,6 +128,7 @@ type ManagedCodeBlockInstance = {
   canDeactivate(): boolean;
   deactivateForCapacity(): void;
   handleCompositeActivity(type: "compositionend" | "focusout"): void;
+  refreshStaticHighlightFromCache(): void;
   setNearViewport(nearViewport: boolean): void;
 };
 
@@ -336,6 +347,13 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
           moveBeforeManagedBlock,
           nestedClipboard,
           onDestroyError,
+          onLanguageResolved: () => {
+            for (const entry of nearViewportInstances) {
+              if (!entry.isActive) {
+                entry.refreshStaticHighlightFromCache();
+              }
+            }
+          },
           onLanguageLoadError,
           schema,
           setManagedBlockBoundarySelection,
@@ -356,13 +374,33 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
     }
 
     for (const instance of nearViewportInstances) {
-      if (activeInstances.size + loadingInstances.size >= MAX_ACTIVE_CODE_BLOCKS) {
-        return;
+      if (instance.isActive || instance.isLoading) {
+        continue;
       }
 
-      if (!instance.isActive && !instance.isLoading) {
-        instance.activateForViewport();
+      if (activeInstances.size + loadingInstances.size >= MAX_ACTIVE_CODE_BLOCKS) {
+        // Evict an off-screen block immediately rather than starving a newly visible
+        // block for the 400ms deactivation grace window.
+        const offscreenCandidate = [...activeInstances.keys()].find((entry) => (
+          !entry.isNearViewport && entry.canDeactivate()
+        ));
+
+        if (!offscreenCandidate) {
+          // Pool is genuinely full of on-screen blocks; still keep remaining visible
+          // passive shells syntax-highlighted from any already-cached language.
+          instance.refreshStaticHighlightFromCache();
+          continue;
+        }
+
+        offscreenCandidate.deactivateForCapacity();
+
+        if (activeInstances.size + loadingInstances.size >= MAX_ACTIVE_CODE_BLOCKS) {
+          instance.refreshStaticHighlightFromCache();
+          continue;
+        }
       }
+
+      instance.activateForViewport();
     }
   };
 
@@ -395,6 +433,8 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
 
       while (activeInstances.size > MAX_ACTIVE_CODE_BLOCKS) {
         const candidate = [...activeInstances.keys()].find((entry) => (
+          entry !== instance && !entry.isNearViewport && entry.canDeactivate()
+        )) ?? [...activeInstances.keys()].find((entry) => (
           entry !== instance && entry.canDeactivate()
         ));
 
@@ -645,8 +685,11 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
     private readonly languageBadge: HTMLElement;
     private readonly onEditLanguage: ((target: CodeBlockLanguageEditTarget) => boolean) | null;
     private readonly staticGutter: HTMLElement;
+    private readonly staticHighlight: HTMLElement;
+    private readonly staticPre: HTMLElement;
     private readonly staticView: HTMLElement;
     private activeView: ActiveCodeBlockView | null = null;
+    private staticHighlightMeta: { language: string; text: string } | null = null;
     private activationVersion = 0;
     private activateAfterComposition = false;
     private deactivateHandle: number | null = null;
@@ -704,13 +747,18 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       this.staticGutter.contentEditable = "false";
       this.staticGutter.setAttribute("aria-hidden", "true");
 
-      const staticPre = ownerDocument.createElement("pre");
-      staticPre.className = "mdw-code-block-static-pre";
+      this.staticPre = ownerDocument.createElement("pre");
+      this.staticPre.className = "mdw-code-block-static-pre";
+      this.staticHighlight = ownerDocument.createElement("code");
+      this.staticHighlight.className = "mdw-code-block-static-highlight";
+      this.staticHighlight.contentEditable = "false";
+      this.staticHighlight.setAttribute("aria-hidden", "true");
+      this.staticHighlight.hidden = true;
       this.contentDOM = ownerDocument.createElement("code");
       this.contentDOM.className = "mdw-code-block-static-code";
       this.contentDOM.setAttribute("spellcheck", "false");
-      staticPre.append(this.contentDOM);
-      this.staticView.append(this.staticGutter, staticPre);
+      this.staticPre.append(this.staticHighlight, this.contentDOM);
+      this.staticView.append(this.staticGutter, this.staticPre);
 
       this.activeHost = ownerDocument.createElement("div");
       this.activeHost.className = "mdw-code-block-active";
@@ -779,6 +827,7 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       // the passive shell is actually needed again.
       if (!this.activeView) {
         this.refreshStaticGutter();
+        this.reconcileStaticHighlight();
       }
       const selectionInside = this.isOuterSelectionInsideCodeBlock();
       const selectionIsRange = selectionInside && !this.outerView.state.selection.empty;
@@ -1155,6 +1204,9 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       if (nearViewport) {
         this.cancelDeactivation();
         nearViewportInstances.add(this);
+        if (!this.activeView) {
+          this.refreshStaticHighlightFromCache();
+        }
         if (pumpNow) pumpViewportActivations();
       } else {
         nearViewportInstances.delete(this);
@@ -1343,6 +1395,7 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
         let activeView: ActiveCodeBlockView | null = null;
 
         try {
+          const previousScrollLeft = this.staticView.scrollLeft;
           this.staticView.hidden = true;
           this.activeHost.hidden = false;
           activeView = new ActiveView(this.node, this.outerView, this.getPos, {
@@ -1350,6 +1403,9 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
             editorHost: this.activeHost,
             languageBadge: this.languageBadge,
           }, this.generatedAutoPairs);
+          if (previousScrollLeft > 0) {
+            activeView.setScrollLeft(previousScrollLeft);
+          }
           this.generatedAutoPairs = Object.freeze([]);
           this.activeView = activeView;
           this.setState("active");
@@ -1659,18 +1715,141 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       this.deactivateHandle = null;
     }
 
+    refreshStaticHighlightFromCache() {
+      if (this.destroyed || this.activeView || !activeViewClass) {
+        return;
+      }
+
+      const normalizedLanguage = normalizeCodeBlockLanguage(this.getLanguageLabel());
+      const docText = this.node.textContent;
+
+      if (!normalizedLanguage || !docText) {
+        this.clearStaticHighlight();
+        return;
+      }
+
+      if (
+        this.staticHighlightMeta
+        && this.staticHighlightMeta.language === normalizedLanguage
+        && this.staticHighlightMeta.text === docText
+      ) {
+        return;
+      }
+
+      const highlight = activeViewClass.highlightCached(normalizedLanguage, docText);
+      if (highlight) {
+        this.applyStaticHighlight(highlight);
+      } else if (this.staticHighlightMeta) {
+        this.clearStaticHighlight();
+      }
+    }
+
+    private reconcileStaticHighlight() {
+      if (!this.staticHighlightMeta) {
+        if (this.nearViewport) {
+          this.refreshStaticHighlightFromCache();
+        }
+        return;
+      }
+
+      const normalizedLanguage = normalizeCodeBlockLanguage(this.getLanguageLabel());
+      const docText = this.node.textContent;
+
+      if (
+        this.staticHighlightMeta.language === normalizedLanguage
+        && this.staticHighlightMeta.text === docText
+      ) {
+        return;
+      }
+
+      this.clearStaticHighlight();
+      if (this.nearViewport) {
+        this.refreshStaticHighlightFromCache();
+      }
+    }
+
+    private applyStaticHighlight(highlight: StaticCodeBlockHighlight) {
+      if (
+        this.staticHighlightMeta
+        && this.staticHighlightMeta.language === highlight.language
+        && this.staticHighlightMeta.text === highlight.text
+      ) {
+        return;
+      }
+
+      const ownerDocument = this.outerView.dom.ownerDocument;
+      const fragment = ownerDocument.createDocumentFragment();
+
+      for (const run of highlight.runs) {
+        if (!run.className) {
+          fragment.append(ownerDocument.createTextNode(run.text));
+        } else {
+          const span = ownerDocument.createElement("span");
+          span.className = run.className;
+          span.textContent = run.text;
+          fragment.append(span);
+        }
+      }
+
+      this.staticHighlight.replaceChildren(fragment);
+      this.staticHighlight.hidden = false;
+      this.staticPre.setAttribute("data-mdw-static-highlighted", "true");
+      this.staticHighlightMeta = {
+        language: highlight.language,
+        text: highlight.text,
+      };
+    }
+
+    private clearStaticHighlight() {
+      if (!this.staticHighlightMeta && this.staticHighlight.hidden) {
+        return;
+      }
+
+      this.staticHighlight.replaceChildren();
+      this.staticHighlight.hidden = true;
+      this.staticPre.removeAttribute("data-mdw-static-highlighted");
+      this.staticHighlightMeta = null;
+    }
+
     private deactivate() {
       if (!this.canDeactivate()) {
         return;
       }
+
+      const normalizedLanguage = normalizeCodeBlockLanguage(this.getLanguageLabel());
+      const docText = this.node.textContent;
+      const previousScrollLeft = this.activeView?.getScrollLeft() ?? 0;
+      const alreadyFresh = Boolean(
+        this.staticHighlightMeta
+        && this.staticHighlightMeta.language === normalizedLanguage
+        && this.staticHighlightMeta.text === docText,
+      );
+      const capturedHighlight = alreadyFresh
+        ? null
+        : (this.activeView?.captureStaticHighlight() ?? null);
 
       this.activationVersion += 1;
       this.focusOnActivation = false;
       this.cancelFocusRetry();
       this.destroyActiveView();
       this.refreshStaticGutter();
+
+      if (
+        capturedHighlight
+        && capturedHighlight.language === normalizedLanguage
+        && capturedHighlight.text === docText
+      ) {
+        this.applyStaticHighlight(capturedHighlight);
+      } else if (!alreadyFresh) {
+        this.clearStaticHighlight();
+        this.refreshStaticHighlightFromCache();
+      }
+
       this.staticView.hidden = false;
       this.activeHost.hidden = true;
+      if (previousScrollLeft > 0) {
+        this.staticView.scrollLeft = previousScrollLeft;
+      }
       this.setState("inactive");
     }
 
