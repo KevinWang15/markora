@@ -2136,6 +2136,18 @@ export function createInputRobustnessPlugin(ownerWindow: BrowserWindow) {
         if (!wasFocused) {
           view.dom.classList.add("mdw-pointer-drag-pending");
         }
+        if (view.state.selection.$from.parent.type.name === "code_block") {
+          // Move ProseMirror's selection out of the code block before focusing
+          // view.dom; otherwise ProseMirror's focus handler runs selectionToDOM()
+          // on the stale code-block selection and bounces focus/scroll back into
+          // CodeMirror before the click can commit the new caret.
+          const clamped = Math.max(0, Math.min(intent.position, view.state.doc.content.size));
+          view.dispatch(
+            view.state.tr
+              .setSelection(TextSelection.near(view.state.doc.resolve(clamped)))
+              .setMeta("addToHistory", false),
+          );
+        }
         view.focus();
         pointerCaretDrag = {
           ...intent,

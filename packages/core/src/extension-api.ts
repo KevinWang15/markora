@@ -41,6 +41,7 @@ export type {
   MarkdownEditorExtensionStaticDefinition,
   MarkdownEditorExtensionStorageContext,
   MarkdownEditorExtensionWithoutStorageDefinition,
+  MarkdownEditorHistoryContribution,
   MarkdownEditorInputRuleContribution,
   MarkdownEditorJsonValue,
   MarkdownEditorKeymapContribution,
@@ -107,3 +108,12 @@ export type {
 } from "prosemirror-view";
 export { createMarkdownRenderScheduler } from "./renderScheduler";
 export type { MarkdownRenderTask, MarkdownRenderSchedulerOptions } from "./renderScheduler";
+export {
+  allowMarkdownEditorExternalTransaction,
+  getMarkdownEditorTransactionOrigin,
+  setMarkdownEditorTransactionOrigin,
+} from "./transactionOrigin";
+export {
+  codeBlockRemoteCursorsPluginKey,
+  type CodeBlockRemoteCursor,
+} from "./codeBlockRemoteCursors";

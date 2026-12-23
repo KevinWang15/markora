@@ -21,6 +21,9 @@ const ExamplesPage = lazy(async () => ({
 const ComponentsPage = lazy(async () => ({
   default: (await import("./pages/ComponentsPage")).ComponentsPage,
 }));
+const CollabPage = lazy(async () => ({
+  default: (await import("./pages/CollabPage")).CollabPage,
+}));
 
 const loadEditorPlayground = () => import("./components/EditorPlayground");
 const EditorPlayground = lazy(async () => ({
@@ -417,6 +420,7 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
                 <Route path="/docs/getting-started" element={<GettingStartedPage />} />
                 <Route path="/docs/markdown" element={<MarkdownCompatibilityPage />} />
                 <Route path="/docs/components" element={<ComponentsPage />} />
+                <Route path="/docs/collab" element={<CollabPage />} />
                 <Route path="/docs/api" element={<ApiPage />} />
                 <Route path="/docs/examples" element={<ExamplesPage />} />
                 <Route path="/demo" element={<EditorPlayground />} />

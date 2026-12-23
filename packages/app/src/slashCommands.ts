@@ -1,90 +1,108 @@
-export type SlashCommandId =
-  | "heading1"
-  | "heading2"
-  | "heading3"
-  | "taskList"
-  | "bulletList"
-  | "orderedList"
-  | "blockquote"
-  | "alertNote"
-  | "alertTip"
-  | "alertWarning"
-  | "table"
-  | "image"
-  | "codeBlock"
-  | "math"
-  | "mermaid"
-  | "plantuml"
-  | "horizontalRule"
-  | "frontmatter";
+import {
+  createDefaultSlashCommands,
+  detectSlashQuery,
+  filterSlashCommands,
+  type SlashCommandItem,
+} from "markora/slash";
 
-export type SlashCommandItem = Readonly<{
-  id: SlashCommandId;
-  title: string;
-  description: string;
-  keywords: string;
-  group: "Headings & Lists" | "Callouts & Quotes" | "Media & Blocks";
+export { detectSlashQuery, filterSlashCommands, type SlashCommandItem };
+
+export type AppSlashCommandActions = Readonly<{
+  createTable: () => void;
+  insertImage: () => void | Promise<void>;
+  insertMath: () => void;
+  insertDiagram: (kind: "mermaid" | "plantuml") => void;
+  insertFrontmatter: () => void;
 }>;
 
-export const SLASH_COMMANDS: readonly SlashCommandItem[] = Object.freeze([
-  { id: "heading1", title: "Heading 1", description: "Large section title", keywords: "h1 title big header", group: "Headings & Lists" },
-  { id: "heading2", title: "Heading 2", description: "Medium section heading", keywords: "h2 subtitle header", group: "Headings & Lists" },
-  { id: "heading3", title: "Heading 3", description: "Small subsection heading", keywords: "h3 subheader", group: "Headings & Lists" },
-  { id: "taskList", title: "Checklist", description: "Track tasks with checkboxes", keywords: "todo task check checkbox", group: "Headings & Lists" },
-  { id: "bulletList", title: "Bullet List", description: "Simple unordered list", keywords: "ul bullets items", group: "Headings & Lists" },
-  { id: "orderedList", title: "Numbered List", description: "Step-by-step ordered list", keywords: "ol numbers steps", group: "Headings & Lists" },
-  { id: "blockquote", title: "Quote", description: "Highlight a quotation or excerpt", keywords: "blockquote citation", group: "Callouts & Quotes" },
-  { id: "alertNote", title: "Note Callout", description: "Highlighted informational note", keywords: "callout alert info box", group: "Callouts & Quotes" },
-  { id: "alertTip", title: "Tip Callout", description: "Helpful hint or shortcut box", keywords: "callout alert hint advice", group: "Callouts & Quotes" },
-  { id: "alertWarning", title: "Warning Callout", description: "Draw attention to a caveat", keywords: "callout alert caution danger", group: "Callouts & Quotes" },
-  { id: "table", title: "Table", description: "Organize information in rows & columns", keywords: "grid spreadsheet columns rows", group: "Media & Blocks" },
-  { id: "image", title: "Image", description: "Insert a photo or illustration", keywords: "picture photo img graphic", group: "Media & Blocks" },
-  { id: "codeBlock", title: "Code Block", description: "Preformatted snippet with highlighting", keywords: "snippet fenced pre", group: "Media & Blocks" },
-  { id: "math", title: "Math Equation", description: "Formatted formula using TeX / KaTeX", keywords: "formula latex katex equation", group: "Media & Blocks" },
-  { id: "mermaid", title: "Mermaid Diagram", description: "Flowchart, sequence, or mindmap diagram", keywords: "chart flowchart diagram graph", group: "Media & Blocks" },
-  { id: "plantuml", title: "PlantUML Diagram", description: "Architecture or sequence diagram", keywords: "uml diagram sequence", group: "Media & Blocks" },
-  { id: "horizontalRule", title: "Divider", description: "Clean visual section separator", keywords: "hr rule line separator", group: "Media & Blocks" },
-  { id: "frontmatter", title: "Document Properties", description: "YAML metadata header (title, tags, date)", keywords: "yaml frontmatter metadata tags", group: "Media & Blocks" },
-]);
-
 /**
- * Detect an active slash command query at the start of a plain paragraph.
- * Returns the matched query text (without the leading `/`) and character length
- * to delete, or `null` if the caret is not in a valid slash-command position.
+ * Desktop-app extensions layered onto Markora's built-in slash commands:
+ * wires native image/table dialogs and adds Math, Mermaid, PlantUML, and YAML
+ * front matter entries.
  */
-export function detectSlashQuery(
-  textBeforeCaret: string,
-): Readonly<{ query: string; triggerLength: number }> | null {
-  // Trigger only when `/` starts the paragraph (ignoring URLs or mid-sentence slashes).
-  const match = textBeforeCaret.match(/^\/([^\s/]{0,24})$/u);
-  if (!match) return null;
-  return {
-    query: match[1],
-    triggerLength: match[0].length,
-  };
+export function createAppSlashExtraItems(
+  actions: AppSlashCommandActions,
+): readonly SlashCommandItem[] {
+  return Object.freeze<readonly SlashCommandItem[]>([
+    {
+      id: "table",
+      label: "Table",
+      group: "Common",
+      order: 50,
+      keywords: "grid columns rows spreadsheet",
+      icon: "table",
+      tone: "teal",
+      run: () => { actions.createTable(); },
+    },
+    {
+      id: "image",
+      label: "Image",
+      group: "Common",
+      order: 60,
+      keywords: "picture photo img graphic",
+      icon: "image",
+      tone: "purple",
+      run: () => { void actions.insertImage(); },
+    },
+    {
+      id: "math",
+      label: "Math equation",
+      group: "Media & Blocks",
+      order: 10,
+      keywords: "formula latex katex equation sigma",
+      icon: "math",
+      tone: "purple",
+      run: () => { actions.insertMath(); },
+    },
+    {
+      id: "mermaid",
+      label: "Mermaid diagram",
+      group: "Media & Blocks",
+      order: 20,
+      keywords: "chart flowchart diagram graph sequence",
+      icon: "diagram",
+      tone: "teal",
+      run: () => { actions.insertDiagram("mermaid"); },
+    },
+    {
+      id: "plantuml",
+      label: "PlantUML diagram",
+      group: "Media & Blocks",
+      order: 30,
+      keywords: "uml diagram sequence architecture",
+      icon: "workflow",
+      tone: "indigo",
+      run: () => { actions.insertDiagram("plantuml"); },
+    },
+    {
+      id: "frontmatter",
+      label: "Document properties",
+      group: "Media & Blocks",
+      order: 40,
+      keywords: "yaml frontmatter metadata tags",
+      icon: "frontmatter",
+      tone: "neutral",
+      run: () => { actions.insertFrontmatter(); },
+    },
+  ]);
 }
 
-/** Filter slash commands by title, keywords, or description. */
-export function filterSlashCommands(
-  query: string,
-  commands: readonly SlashCommandItem[] = SLASH_COMMANDS,
+/** Snapshot of all default + desktop slash commands (useful for tests/filtering). */
+export function getAllAppSlashCommands(
+  actions: AppSlashCommandActions = {
+    createTable: () => {},
+    insertImage: () => {},
+    insertMath: () => {},
+    insertDiagram: () => {},
+    insertFrontmatter: () => {},
+  },
 ): readonly SlashCommandItem[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return commands;
-
-  const scored: { item: SlashCommandItem; score: number }[] = [];
-  for (const item of commands) {
-    const title = item.title.toLowerCase();
-    const keywords = item.keywords.toLowerCase();
-    const desc = item.description.toLowerCase();
-    let score = 0;
-    if (title.startsWith(q)) score = 100;
-    else if (keywords.split(/\s+/u).some((word) => word.startsWith(q))) score = 80;
-    else if (title.includes(q)) score = 60;
-    else if (keywords.includes(q)) score = 40;
-    else if (desc.includes(q)) score = 20;
-    if (score > 0) scored.push({ item, score });
+  const byId = new Map<string, SlashCommandItem>();
+  for (const item of createDefaultSlashCommands()) {
+    byId.set(item.id, item);
   }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map((entry) => entry.item);
+  for (const item of createAppSlashExtraItems(actions)) {
+    byId.set(item.id, item);
+  }
+  return Object.freeze([...byId.values()]);
 }

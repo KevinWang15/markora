@@ -6,9 +6,15 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(scriptDir, "..");
 const sourcePath = resolve(packageRoot, "src/styles.css");
 const themesSourcePath = resolve(packageRoot, "src/themes.css");
+const alertsSourcePath = resolve(packageRoot, "src/alerts.css");
+const collabSourcePath = resolve(packageRoot, "src/collab.css");
+const slashSourcePath = resolve(packageRoot, "src/slash.css");
 const outputPath = resolve(packageRoot, "dist/styles.css");
 const minimalOutputPath = resolve(packageRoot, "dist/minimal.css");
 const themesOutputPath = resolve(packageRoot, "dist/themes.css");
+const alertsOutputPath = resolve(packageRoot, "dist/alerts.css");
+const collabOutputPath = resolve(packageRoot, "dist/collab.css");
+const slashOutputPath = resolve(packageRoot, "dist/slash.css");
 
 function findClosingBrace(source, openingBrace) {
   let depth = 1;
@@ -88,6 +94,9 @@ function isRootOnlySelector(selector) {
     || selector.includes(".mdw-task-")
     || selector.includes(".mdw-table-")
     || selector.includes(".mdw-vblock")
+    || selector.includes(".mdw-alert")
+    || selector.includes(".mdw-slash")
+    || selector.includes(".mdw-collab")
     || selector.includes("[data-task=")
     || /(^|[^\w-])(table|thead|tbody|tr|th|td)(?=$|[^\w-])/.test(selector)
   );
@@ -137,9 +146,15 @@ function createMinimalStyles(source) {
 }
 
 await mkdir(dirname(outputPath), { recursive: true });
-const styles = await readFile(sourcePath, "utf8");
-const themes = await readFile(themesSourcePath, "utf8");
-const minimalStyles = createMinimalStyles(styles);
+const [baseStyles, themes, alerts, collab, slash] = await Promise.all([
+  readFile(sourcePath, "utf8"),
+  readFile(themesSourcePath, "utf8"),
+  readFile(alertsSourcePath, "utf8"),
+  readFile(collabSourcePath, "utf8"),
+  readFile(slashSourcePath, "utf8"),
+]);
+const styles = `${baseStyles.trimEnd()}\n\n${alerts.trimEnd()}\n\n${slash.trimEnd()}\n`;
+const minimalStyles = createMinimalStyles(baseStyles);
 
 if (
   minimalStyles
@@ -164,4 +179,7 @@ await Promise.all([
   writeFile(outputPath, styles),
   writeFile(minimalOutputPath, minimalStyles),
   writeFile(themesOutputPath, themes),
+  writeFile(alertsOutputPath, alerts),
+  writeFile(collabOutputPath, collab),
+  writeFile(slashOutputPath, slash),
 ]);

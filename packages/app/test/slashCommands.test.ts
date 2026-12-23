@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectSlashQuery, filterSlashCommands } from "../src/slashCommands";
+import { detectSlashQuery, filterSlashCommands, getAllAppSlashCommands } from "../src/slashCommands";
 
 describe("inline slash commands", () => {
   it("triggers only when / starts a paragraph and rejects mid-line text or URLs", () => {
@@ -13,11 +13,12 @@ describe("inline slash commands", () => {
   });
 
   it("filters and ranks block commands by friendly title and keywords", () => {
-    expect(filterSlashCommands("tab")[0].id).toBe("table");
-    expect(filterSlashCommands("todo")[0].id).toBe("taskList");
-    expect(filterSlashCommands("mer")[0].id).toBe("mermaid");
-    expect(filterSlashCommands("tip")[0].id).toBe("alertTip");
-    expect(filterSlashCommands("h2")[0].id).toBe("heading2");
-    expect(filterSlashCommands("nonexistent")).toEqual([]);
+    const items = getAllAppSlashCommands();
+    expect(filterSlashCommands("tab", items)[0]?.id).toBe("table");
+    expect(filterSlashCommands("todo", items)[0]?.id).toBe("task-list");
+    expect(filterSlashCommands("mer", items)[0]?.id).toBe("mermaid");
+    expect(filterSlashCommands("tip", items)[0]?.id).toBe("callout-tip");
+    expect(filterSlashCommands("h2", items)[0]?.id).toBe("heading-2");
+    expect(filterSlashCommands("nonexistent", items)).toEqual([]);
   });
 });

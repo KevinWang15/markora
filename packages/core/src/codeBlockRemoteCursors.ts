@@ -1,0 +1,24 @@
+import { PluginKey } from "prosemirror-state";
+
+export type CodeBlockRemoteCursor = Readonly<{
+  clientId: number;
+  name: string;
+  color: string;
+  colorLight?: string;
+  /** Outer ProseMirror document anchor position. */
+  anchor: number;
+  /** Outer ProseMirror document head (caret) position. */
+  head: number;
+}>;
+
+/**
+ * Plugin key read by active CodeMirror code-block views to render remote
+ * collaborator carets and selections inside fenced code blocks.
+ *
+ * Extensions (such as `markora/collab`) register a ProseMirror plugin under
+ * this key whose state is the current list of remote cursors in outer
+ * ProseMirror document coordinates.
+ */
+export const codeBlockRemoteCursorsPluginKey = new PluginKey<
+  readonly CodeBlockRemoteCursor[]
+>("markoraCodeBlockRemoteCursors");

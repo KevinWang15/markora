@@ -1,5 +1,5 @@
-import type { MarkdownEditorTokenizerRule } from "markora/extension-api";
-import type { AlertKind } from "./index.js";
+import type { MarkdownEditorTokenizerRule } from "../extension-api";
+import type { AlertKind } from "./index";
 
 type CoreRule = ReturnType<Extract<
   MarkdownEditorTokenizerRule,
@@ -169,10 +169,6 @@ export function createAlertTransformRule(
         tokens[closeAt]!.tag = "aside";
 
         if (setextHeading && marker.lineEnd < 0) {
-          // `---` immediately after the marker is tokenized as a Setext
-          // underline for that marker. The authored marker claim proves the
-          // first line was extension syntax, so recover the remaining line as
-          // the thematic break it represents inside the alert body.
           blockOpen.type = "hr";
           blockOpen.tag = "hr";
           blockOpen.nesting = 0;
@@ -193,10 +189,6 @@ export function createAlertTransformRule(
             blockOpen.map = [blockOpen.map[0] + 1, blockOpen.map[1]];
           }
         } else if (closeAt > index + 4) {
-          // A blank line after the marker gives it a standalone paragraph.
-          // Remove that parser-only wrapper when real body blocks follow. A
-          // marker-only alert keeps an empty paragraph so the editable block+
-          // schema always has a valid cursor position.
           tokens.splice(index + 1, 3);
           closeAt -= 3;
         } else {

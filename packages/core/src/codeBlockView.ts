@@ -1,9 +1,16 @@
 import { ManagedBlockCursor } from "./managedBlockCursor";
 import { type Node as ProseMirrorNode, type Schema } from "prosemirror-model";
-import { NodeSelection, TextSelection, type Command } from "prosemirror-state";
+import { NodeSelection, TextSelection, type Command, type EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { CodeBlockLanguageRegistry } from "./codeBlockLanguages";
-import type { StaticCodeBlockHighlight } from "./activeCodeBlockView";
+import type {
+  ActiveCodeBlockRemoteCursor,
+  StaticCodeBlockHighlight,
+} from "./activeCodeBlockView";
+import {
+  codeBlockRemoteCursorsPluginKey,
+  type CodeBlockRemoteCursor,
+} from "./codeBlockRemoteCursors";
 
 function normalizeCodeBlockLanguage(language: string) {
   return language.trim().toLowerCase();
@@ -32,6 +39,7 @@ type ActiveCodeBlockView = {
   getGeneratedAutoPairs(): readonly MarkdownEditorCodeAutoPairSnapshot[];
   getScrollLeft(): number;
   setScrollLeft(scrollLeft: number): void;
+  setRemoteCursors(cursors: readonly ActiveCodeBlockRemoteCursor[]): void;
   destroy(): void;
   setEditable(editable: boolean): void;
   setSelection(anchor: number, head: number): void;
@@ -74,6 +82,7 @@ type CodeBlockViewConstructor = new (
 type CodeBlockViewClass = CodeBlockViewConstructor & {
   isComposing(): boolean;
   setEditable(editable: boolean): void;
+  syncRemoteCursors(state: EditorState): void;
 };
 
 type ErrorDelivery = {
@@ -845,6 +854,13 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       }
     }
 
+    static syncRemoteCursors(state: EditorState) {
+      const cursors = codeBlockRemoteCursorsPluginKey.getState(state);
+      for (const instance of [...instances]) {
+        instance.syncRemoteCursors(cursors ?? []);
+      }
+    }
+
     readonly contentDOM: HTMLElement;
     readonly dom: HTMLElement;
     readonly outerViewForManager: EditorView;
@@ -1577,6 +1593,9 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
           this.activeView = activeView;
           this.setState("active");
           noteActive(this, true);
+          this.syncRemoteCursors(
+            codeBlockRemoteCursorsPluginKey.getState(this.outerView.state) ?? [],
+          );
 
           if (this.focusOnActivation) {
             this.focusActiveSelection();
@@ -1621,6 +1640,62 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       }).finally(() => {
         noteLoading(this, false, version);
       });
+    }
+
+    private syncRemoteCursors(cursors: readonly CodeBlockRemoteCursor[]) {
+      if (this.destroyed || !this.activeView) {
+        return;
+      }
+
+      if (cursors.length === 0) {
+        this.activeView.setRemoteCursors([]);
+        return;
+      }
+
+      let pos: number;
+      try {
+        pos = this.getPos();
+      } catch {
+        return;
+      }
+
+      if (typeof pos !== "number" || !Number.isInteger(pos) || pos < 0) {
+        return;
+      }
+
+      const codeStart = pos + 1;
+      const textLength = this.node.textContent.length;
+      const codeEnd = codeStart + textLength;
+      const localCursors: ActiveCodeBlockRemoteCursor[] = [];
+
+      for (const cursor of cursors) {
+        const rangeFrom = Math.min(cursor.anchor, cursor.head);
+        const rangeTo = Math.max(cursor.anchor, cursor.head);
+        const headInside = cursor.head >= codeStart && cursor.head <= codeEnd;
+        const selectionOverlaps = rangeTo > codeStart && rangeFrom < codeEnd;
+
+        if (!headInside && !selectionOverlaps) {
+          continue;
+        }
+
+        localCursors.push({
+          clientId: cursor.clientId,
+          name: cursor.name,
+          color: cursor.color,
+          ...(cursor.colorLight ? { colorLight: cursor.colorLight } : {}),
+          from: selectionOverlaps
+            ? Math.max(0, Math.min(textLength, rangeFrom - codeStart))
+            : Math.max(0, Math.min(textLength, cursor.head - codeStart)),
+          to: selectionOverlaps
+            ? Math.max(0, Math.min(textLength, rangeTo - codeStart))
+            : Math.max(0, Math.min(textLength, cursor.head - codeStart)),
+          head: headInside
+            ? Math.max(0, Math.min(textLength, cursor.head - codeStart))
+            : null,
+        });
+      }
+
+      this.activeView.setRemoteCursors(localCursors);
     }
 
     private focusActiveSelection() {

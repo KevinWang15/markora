@@ -51,9 +51,11 @@ import { MarkdownEditorExtensionError } from "./extensionApi";
 import { createMarkdownEditorExtensionAssembly } from "./extensionAssembly";
 import { runInitialMarkdownParse } from "./extensionErrorBoundary";
 import {
-createDefaultMarkdownEditorPreset,
-MARKORA_VERSION,
+  createDefaultMarkdownEditorPreset,
+  MARKORA_VERSION,
 } from "./extensionPresets";
+import { resolveEditorPresetWithCallouts } from "./defaultExtensionPreset";
+import { createSlashCommandsExtension } from "./slash";
 import { resolveMarkdownEditorExtensions } from "./extensionResolver";
 import { assertEditorHostAvailable,claimEditorHost } from "./hostOwnership";
 import { createHostIdleScheduler } from "./idleScheduler";
@@ -544,6 +546,7 @@ const { convertPipeTable } = createPipeTableHelpers({
 export function createEditor(options: CreateEditorOptions): MarkdownEditor {
   const {
     autofocus = false,
+    callouts,
     codeBlockLanguages,
     element,
     extensionPreset,
@@ -551,6 +554,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     initialSelection,
     markdown = "",
     shortcuts: shortcutOptions,
+    slashCommands,
     typing: typingOptions,
     ui,
   } = options;
@@ -569,10 +573,41 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     phase: MarkdownEditorResourceErrorPhase,
   ) => void = () => undefined;
 
+  if (
+    slashCommands !== undefined
+    && typeof slashCommands !== "boolean"
+    && (typeof slashCommands !== "object" || slashCommands === null || Array.isArray(slashCommands))
+  ) {
+    throw new TypeError("Slash command options must be a boolean or a plain options object.");
+  }
+
+  const hasExplicitSlashExtension = Array.isArray(extensions)
+    && extensions.some(
+      (entry) => Boolean(
+        entry
+        && typeof entry === "object"
+        && (entry as { name?: unknown }).name === "markora-slash",
+      ),
+    );
+  const effectiveExtensions = slashCommands && !hasExplicitSlashExtension
+    ? [
+        ...(extensions ?? []),
+        createSlashCommandsExtension(slashCommands === true ? undefined : slashCommands),
+      ]
+    : extensions;
+
+  const resolvedPreset = resolveEditorPresetWithCallouts({
+    basePreset: extensionPreset,
+    callouts,
+    defaultEnabled: true,
+    defaultPreset: createDefaultMarkdownEditorPreset(),
+    extensions: effectiveExtensions,
+  });
+
   const extensionResolution = resolveMarkdownEditorExtensions({
     markoraVersion: MARKORA_VERSION,
-    preset: extensionPreset ?? createDefaultMarkdownEditorPreset(),
-    extensions,
+    preset: resolvedPreset,
+    extensions: effectiveExtensions,
   });
   const codec = createMarkdownCodec(extensionResolution.extensions, resources, messages);
   const { schema } = codec;
@@ -773,8 +808,21 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     const markType = schema.marks[name];
     return markType ? toggleMark(markType) : () => false;
   };
-  const trackedUndo = createTrackedHistoryCommand(undo, "undo");
-  const trackedRedo = createTrackedHistoryCommand(redo, "redo");
+  const extensionHistory = extensionAssembly.contributions.history;
+  const useBuiltinHistory = !extensionHistory && options.history !== false;
+  const noopHistoryCommand: EditorCommand = () => false;
+  const activeUndoCommand: EditorCommand = extensionHistory
+    ? extensionHistory.undo
+    : useBuiltinHistory
+      ? undo
+      : noopHistoryCommand;
+  const activeRedoCommand: EditorCommand = extensionHistory
+    ? extensionHistory.redo
+    : useBuiltinHistory
+      ? redo
+      : noopHistoryCommand;
+  const trackedUndo = createTrackedHistoryCommand(activeUndoCommand, "undo");
+  const trackedRedo = createTrackedHistoryCommand(activeRedoCommand, "redo");
   const commands = {
     toggleBold: createToggleMarkCommand("strong"),
     toggleItalic: createToggleMarkCommand("em"),
@@ -1369,8 +1417,8 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     // Clamp the final slice after both structured transforms and raw extension
     // plugins so extension precedence cannot reintroduce unsafe URLs.
     codec.createImportedContentSanitizerPlugin(),
-    history(),
-    createNativeHistoryPlugin(),
+    ...(useBuiltinHistory ? [history()] : []),
+    createNativeHistoryPlugin({ undo: trackedUndo, redo: trackedRedo }),
     ...(extensionAssembly.contributions.keymap
       ? [extensionAssembly.contributions.keymap]
       : []),
@@ -1480,6 +1528,26 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     assertActive(operation);
 
     const previousState = view.state;
+
+    if (extensionHistory?.preservePluginsOnReset) {
+      const tr = previousState.tr.replaceWith(
+        0,
+        previousState.doc.content.size,
+        nextDoc.content,
+      );
+      tr.setSelection(initialEditorSelection(tr.doc, runtimeOptions.editable));
+      tr.setMeta("addToHistory", false);
+      setBuiltinMarkdownEditorTransactionOrigin(tr, "reset");
+      setMarkdownEditorExternalUpdatePermission(tr);
+      setMarkdownEditorTransactionEmitChange(tr, emitChange);
+      view.dispatch(tr);
+      if (lifecycle === "active" && !view.isDestroyed) {
+        syncReadonlyControls(view);
+        changeEmitter.cache(view.state.doc);
+      }
+      return;
+    }
+
     const nextState = EditorState.create({
       doc: nextDoc,
       plugins,
@@ -2297,6 +2365,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       dispatchTransaction: createTransactionDispatcher({
         isActive: () => lifecycle === "active",
         isPasting: () => clipboard.isPasting(),
+        classifyRemoteTransaction: extensionHistory?.classifyRemoteTransaction,
         onTransaction: (transaction, activeView, context) => runtimeOptions.onTransaction?.(transaction, activeView, context),
         scheduleChange: (doc, context) => changeEmitter.schedule(doc, context),
         emitStateEvents,
@@ -2309,6 +2378,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
           } finally {
             codeBlockHistoryAction = previousAction;
           }
+          CodeBlockView.syncRemoteCursors(nextState);
         },
       }),
     }));

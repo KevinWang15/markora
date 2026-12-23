@@ -2787,9 +2787,11 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       { id: "insert.math", category: "Insert", title: "Insert math equation", keywords: "katex latex formula", shortcut: `${mod}${shift}M`, enabled: canInsertMath, run: () => { actions.run("math"); } },
       { id: "insert.mermaid", category: "Insert", title: "Insert Mermaid diagram", keywords: "flowchart chart graph", enabled: canFormat, run: () => { getActiveHandle()?.insertDiagram("mermaid"); } },
       { id: "insert.plantuml", category: "Insert", title: "Insert PlantUML diagram", keywords: "uml sequence", enabled: canFormat, run: () => { getActiveHandle()?.insertDiagram("plantuml"); } },
-      { id: "insert.note", category: "Insert", title: "Insert Note callout", keywords: "alert box", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("note"); } },
-      { id: "insert.tip", category: "Insert", title: "Insert Tip callout", keywords: "alert box hint", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("tip"); } },
-      { id: "insert.warning", category: "Insert", title: "Insert Warning callout", keywords: "alert caution", enabled: canFormat, run: () => { getActiveHandle()?.insertAlert("warning"); } },
+      { id: "insert.note", category: "Insert", title: "Insert Note callout", keywords: "alert box", enabled: canFormat && preferences.callouts, run: () => { getActiveHandle()?.insertAlert("note"); } },
+      { id: "insert.tip", category: "Insert", title: "Insert Tip callout", keywords: "alert box hint", enabled: canFormat && preferences.callouts, run: () => { getActiveHandle()?.insertAlert("tip"); } },
+      { id: "insert.important", category: "Insert", title: "Insert Important callout", keywords: "alert box key", enabled: canFormat && preferences.callouts, run: () => { getActiveHandle()?.insertAlert("important"); } },
+      { id: "insert.warning", category: "Insert", title: "Insert Warning callout", keywords: "alert caution", enabled: canFormat && preferences.callouts, run: () => { getActiveHandle()?.insertAlert("warning"); } },
+      { id: "insert.caution", category: "Insert", title: "Insert Caution callout", keywords: "alert danger stop", enabled: canFormat && preferences.callouts, run: () => { getActiveHandle()?.insertAlert("caution"); } },
       { id: "insert.frontmatter", category: "Insert", title: "Insert or edit document properties (YAML)", keywords: "frontmatter metadata", enabled: canFormat, run: () => { getActiveHandle()?.insertFrontmatter(); } },
       // Themes
       ...allMenuThemes.map((entry): PaletteCommand => ({

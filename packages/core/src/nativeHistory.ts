@@ -1,7 +1,12 @@
-import { redo, undo } from "prosemirror-history";
-import { Plugin } from "prosemirror-state";
+import { redo as defaultRedo, undo as defaultUndo } from "prosemirror-history";
+import { Plugin, type Command } from "prosemirror-state";
 
-export function createNativeHistoryPlugin() {
+export function createNativeHistoryPlugin(
+  commands?: Readonly<{ undo?: Command; redo?: Command }>,
+) {
+  const undoCommand = commands?.undo ?? defaultUndo;
+  const redoCommand = commands?.redo ?? defaultRedo;
+
   return new Plugin({
     props: {
       handleDOMEvents: {
@@ -17,11 +22,11 @@ export function createNativeHistoryPlugin() {
           }
 
           if (inputType === "historyUndo") {
-            return undo(view.state, view.dispatch, view);
+            return undoCommand(view.state, view.dispatch, view);
           }
 
           if (inputType === "historyRedo") {
-            return redo(view.state, view.dispatch, view);
+            return redoCommand(view.state, view.dispatch, view);
           }
 
           return false;

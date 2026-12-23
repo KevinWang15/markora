@@ -12,6 +12,7 @@ export type AppPreferences = Readonly<{
   width: EditorWidthPreference;
   lineHeight: EditorLineHeightPreference;
   autoPairs: boolean;
+  callouts: boolean;
   slashCommands: boolean;
   spellcheck: boolean;
   typewriterMode: boolean;
@@ -30,6 +31,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = Object.freeze({
   width: "balanced",
   lineHeight: "comfortable",
   autoPairs: true,
+  callouts: true,
   slashCommands: true,
   spellcheck: true,
   typewriterMode: false,
@@ -73,6 +75,7 @@ export function readStoredPreferences(storage: Pick<Storage, "getItem"> = localS
       lineHeight: VALID_LINE_HEIGHTS.has(parsed.lineHeight as EditorLineHeightPreference)
         ? (parsed.lineHeight as EditorLineHeightPreference) : DEFAULT_PREFERENCES.lineHeight,
       autoPairs: typeof parsed.autoPairs === "boolean" ? parsed.autoPairs : DEFAULT_PREFERENCES.autoPairs,
+      callouts: typeof parsed.callouts === "boolean" ? parsed.callouts : DEFAULT_PREFERENCES.callouts,
       slashCommands: typeof parsed.slashCommands === "boolean" ? parsed.slashCommands : DEFAULT_PREFERENCES.slashCommands,
       spellcheck: typeof parsed.spellcheck === "boolean" ? parsed.spellcheck : DEFAULT_PREFERENCES.spellcheck,
       typewriterMode: typeof parsed.typewriterMode === "boolean" ? parsed.typewriterMode : DEFAULT_PREFERENCES.typewriterMode,

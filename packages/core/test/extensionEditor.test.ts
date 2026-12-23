@@ -97,7 +97,7 @@ describe("public editor extensions", () => {
       ":::warning Deploy\nInside ==hot **and bold**==.\n\n:::",
     );
     expect(editor.extensions.manifest.extensions.map((entry) => entry.name)).toEqual(
-      ["@acme/highlight", "@acme/callout"],
+      ["markora-extension-alerts", "@acme/highlight", "@acme/callout"],
     );
   });
 

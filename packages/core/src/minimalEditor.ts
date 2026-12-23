@@ -471,8 +471,21 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       ? toggleMark(codec.schema.marks.strike)
       : () => false,
   };
-  const trackedUndo = createTrackedHistoryCommand(undo, "undo");
-  const trackedRedo = createTrackedHistoryCommand(redo, "redo");
+  const extensionHistory = extensionAssembly.contributions.history;
+  const useBuiltinHistory = !extensionHistory && options.history !== false;
+  const noopHistoryCommand: Command = () => false;
+  const activeUndoCommand: Command = extensionHistory
+    ? extensionHistory.undo
+    : useBuiltinHistory
+      ? undo
+      : noopHistoryCommand;
+  const activeRedoCommand: Command = extensionHistory
+    ? extensionHistory.redo
+    : useBuiltinHistory
+      ? redo
+      : noopHistoryCommand;
+  const trackedUndo = createTrackedHistoryCommand(activeUndoCommand, "undo");
+  const trackedRedo = createTrackedHistoryCommand(activeRedoCommand, "redo");
   const builtinTypingShortcuts = createTypingShortcuts({
     codec,
     linkify: codec.tokenizer.linkify,
@@ -606,8 +619,8 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       // Clamp the final slice after both structured transforms and raw extension
       // plugins so extension precedence cannot reintroduce unsafe URLs.
       codec.createImportedContentSanitizerPlugin(),
-      history(),
-      createNativeHistoryPlugin(),
+      ...(useBuiltinHistory ? [history()] : []),
+      createNativeHistoryPlugin({ undo: trackedUndo, redo: trackedRedo }),
       ...(extensionAssembly.contributions.keymap
         ? [extensionAssembly.contributions.keymap]
         : []),
@@ -712,6 +725,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       dispatchTransaction: createTransactionDispatcher({
         isActive: () => lifecycle === "active",
         isPasting: () => clipboard.isPasting(),
+        classifyRemoteTransaction: extensionHistory?.classifyRemoteTransaction,
         onTransaction: (transaction, activeView, context) => runtimeOptions.onTransaction?.(transaction, activeView, context),
         scheduleChange: (doc, context) => changeEmitter.schedule(doc, context),
         emitStateEvents,
@@ -796,14 +810,33 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
     }
 
     const previousState = view.state;
+    changeEmitter.cancel();
+    assetController.cancelAll();
+    assertActive("reset Markdown");
+
+    if (extensionHistory?.preservePluginsOnReset) {
+      const tr = previousState.tr.replaceWith(
+        0,
+        previousState.doc.content.size,
+        nextDoc.content,
+      );
+      tr.setSelection(initialEditorSelection(tr.doc, runtimeOptions.editable));
+      tr.setMeta("addToHistory", false);
+      setBuiltinMarkdownEditorTransactionOrigin(tr, "reset");
+      setMarkdownEditorExternalUpdatePermission(tr);
+      setMarkdownEditorTransactionEmitChange(tr, emitChange);
+      view.dispatch(tr);
+      if (lifecycle === "active" && !view.isDestroyed) {
+        changeEmitter.cache(view.state.doc);
+      }
+      return;
+    }
+
     const nextState = EditorState.create({
       doc: nextDoc,
       plugins,
       selection: initialEditorSelection(nextDoc, runtimeOptions.editable),
     });
-    changeEmitter.cancel();
-    assetController.cancelAll();
-    assertActive("reset Markdown");
     view.updateState(nextState);
     changeEmitter.cache(nextDoc);
 

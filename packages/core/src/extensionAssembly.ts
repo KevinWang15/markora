@@ -12,6 +12,7 @@ import {
   type MarkdownEditorExtensionAssemblyContext,
   type MarkdownEditorExtensionRegistry,
   type MarkdownEditorExtensionRuntime,
+  type MarkdownEditorHistoryContribution,
   type MarkdownEditorInputRuleContribution,
   type MarkdownEditorKeymapContribution,
   type MarkdownEditorNodeViewContribution,
@@ -68,6 +69,7 @@ export type MarkdownEditorRuntimeContributions = Readonly<{
   clipboard: Plugin | null;
   nestedClipboard: MarkdownEditorNestedClipboardPipeline | null;
   takeClipboardFailure: () => MarkdownEditorExtensionError | null;
+  history: MarkdownEditorHistoryContribution | null;
   uiActions: readonly MarkdownEditorCompiledUiAction[];
 }>;
 
@@ -204,6 +206,24 @@ function snapshotRuntime(runtime: MarkdownEditorExtensionRuntime<unknown>) {
     throw new TypeError("Extension runtime clipboard must be a plain record.");
   }
 
+  if (runtime.history !== undefined) {
+    if (
+      !isRuntimeRecord(runtime.history)
+      || typeof runtime.history.undo !== "function"
+      || typeof runtime.history.redo !== "function"
+      || (
+        runtime.history.preservePluginsOnReset !== undefined
+        && typeof runtime.history.preservePluginsOnReset !== "boolean"
+      )
+      || (
+        runtime.history.classifyRemoteTransaction !== undefined
+        && typeof runtime.history.classifyRemoteTransaction !== "function"
+      )
+    ) {
+      throw new TypeError("Extension runtime history must provide undo and redo commands.");
+    }
+  }
+
   const snapshot = {
     ...runtime,
     commands: Object.freeze({ ...(runtime.commands ?? {}) }),
@@ -222,6 +242,7 @@ function snapshotRuntime(runtime: MarkdownEditorExtensionRuntime<unknown>) {
           ),
         })
       : undefined,
+    history: runtime.history ? Object.freeze({ ...runtime.history }) : undefined,
     ui: Object.freeze((runtime.ui ?? []).map((action) => Object.freeze({ ...action }))),
   } satisfies MarkdownEditorExtensionRuntime<unknown>;
 
@@ -1596,6 +1617,29 @@ export function createMarkdownEditorExtensionAssembly(
     });
     uiActions.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
 
+    let historyContribution: MarkdownEditorHistoryContribution | null = null;
+    let historyOwner: string | null = null;
+
+    for (const instance of instances) {
+      if (!instance.runtime.history) {
+        continue;
+      }
+
+      if (historyContribution && historyOwner) {
+        throw assemblyError({
+          code: "EXTENSION_CONTRIBUTION_CONFLICT",
+          phase: "plugin",
+          message: `History provider is declared by both "${historyOwner}" and "${instance.resolved.definition.name}".`,
+          extension: instance.resolved.definition.name,
+          contribution: "history",
+          participants: [historyOwner, instance.resolved.definition.name],
+        });
+      }
+
+      historyContribution = instance.runtime.history;
+      historyOwner = instance.resolved.definition.name;
+    }
+
     contributions = Object.freeze({
       inputRules: inputRuleValues.length > 0 ? inputRules({ rules: inputRuleValues }) : null,
       plugins: Object.freeze(pluginValues),
@@ -1604,6 +1648,7 @@ export function createMarkdownEditorExtensionAssembly(
       clipboard,
       nestedClipboard,
       takeClipboardFailure,
+      history: historyContribution,
       uiActions: Object.freeze(uiActions),
     });
     publishedUiActions = contributions.uiActions;

@@ -7,6 +7,8 @@ import {
   getMarkdownEditorTransactionOrigin,
   isMarkdownEditorSilentViewTransaction,
   setBuiltinMarkdownEditorTransactionOrigin,
+  setMarkdownEditorExternalUpdatePermission,
+  setMarkdownEditorTransactionOrigin,
   type MarkdownEditorChangeContext,
   type MarkdownEditorChangeOrigin,
 } from "./transactionOrigin";
@@ -20,6 +22,9 @@ export function createChangeContext(origin: MarkdownEditorChangeOrigin): Markdow
 export function createTransactionDispatcher(options: {
   isActive(): boolean;
   isPasting(): boolean;
+  classifyRemoteTransaction?(
+    transaction: Transaction,
+  ): boolean | `extension:${string}` | null | undefined;
   onTransaction(transaction: Transaction, view: EditorView, context: MarkdownEditorChangeContext): void;
   scheduleChange(doc: Node, context: MarkdownEditorChangeContext): void;
   emitStateEvents(previous: EditorState, next: EditorState, changed: boolean, origin: MarkdownEditorChangeOrigin): void;
@@ -27,6 +32,20 @@ export function createTransactionDispatcher(options: {
 }) {
   return function dispatchTransaction(this: EditorView, transaction: Transaction) {
     const view = this;
+    if (view.isDestroyed) {
+      return;
+    }
+    const remoteClassification = options.classifyRemoteTransaction?.(transaction);
+    if (remoteClassification) {
+      setMarkdownEditorExternalUpdatePermission(transaction);
+      if (!getMarkdownEditorTransactionOrigin(transaction)) {
+        if (typeof remoteClassification === "string" && remoteClassification.startsWith("extension:")) {
+          setMarkdownEditorTransactionOrigin(transaction, remoteClassification);
+        } else {
+          setBuiltinMarkdownEditorTransactionOrigin(transaction, "external");
+        }
+      }
+    }
     let origin = getMarkdownEditorTransactionOrigin(transaction);
     if (!origin) {
       origin = options.isPasting() ? "command" : "user";

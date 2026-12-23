@@ -805,7 +805,12 @@ function assertBundleIsolation(rootReport, minimalReport) {
       "/node_modules/markora-extension-",
     ));
 
-    const leakedSelectors = extensionBundleSpecs.flatMap(({ cssSelectors }) => (
+    // Root Markora ships GitHub-style callouts (alerts) natively by default;
+    // minimal stays free of all optional syntax CSS including alerts.
+    const disallowedSpecs = report.label === "root"
+      ? extensionBundleSpecs.filter((spec) => spec.graphName !== "alerts")
+      : extensionBundleSpecs;
+    const leakedSelectors = disallowedSpecs.flatMap(({ cssSelectors }) => (
       cssSelectors.filter((selector) => report.cssSource.includes(selector))
     ));
 

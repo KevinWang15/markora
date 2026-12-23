@@ -816,6 +816,7 @@ export function EditorPlayground() {
       element: editorElement,
       markdown: mountedSession.editorMarkdown,
       ariaLabel: "Markdown document editor",
+      slashCommands: true,
       virtualization: true,
       ui: createDefaultUi({ contextMenu: { providers: [createMathContextMenuProvider(math, openMath), createDiagramContextMenuProvider(diagrams)] } }),
       extensions: [math, diagrams],

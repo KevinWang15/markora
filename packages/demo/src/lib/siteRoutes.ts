@@ -8,6 +8,10 @@ export const publicRouteMetadata: Record<string, typeof defaultDocumentMetadata>
     title: "Custom Components — Markora",
     description: "Mix Markdown with typed, editable custom components. Try the metrics-chart example and explore the registration API.",
   },
+  "/docs/collab": {
+    title: "Collaborative Editing & Slash Commands — Markora",
+    description: "Try live Yjs CRDT multiplayer editing, remote code-block cursors, extensible slash commands, and native GitHub callouts.",
+  },
   "/": {
     title: "Core Playground — Markora",
     description: "Try Markora's embedded core editor and optional UI in a realistic host-controlled playground.",

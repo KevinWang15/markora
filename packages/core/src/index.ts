@@ -110,3 +110,42 @@ export {
   createDefaultMarkdownEditorPreset,
   createMinimalMarkdownEditorPreset,
 } from "./extensionPresets";
+export {
+  alertKinds,
+  createAlertsExtension,
+  defaultAlertsMessages,
+} from "./alerts/index";
+export type {
+  AlertKind,
+  AlertSnapshot,
+  AlertsCommands,
+  AlertsExtension,
+  AlertsExtensionOptions,
+  AlertsMessageOverrides,
+  AlertsMessages,
+  AlertsState,
+} from "./alerts/index";
+export {
+  SLASH_COMMAND_ICONS,
+  createDefaultSlashCommands,
+  createSlashCommandIcon,
+  createSlashCommandsExtension,
+  detectSlashQuery,
+  filterSlashCommands,
+} from "./slash";
+export type {
+  SlashCommandActiveState,
+  SlashCommandIconName,
+  SlashCommandIconSpec,
+  SlashCommandIconTone,
+  SlashCommandItem,
+  SlashCommandMenuRenderer,
+  SlashCommandRange,
+  SlashCommandRunContext,
+  SlashCommandSource,
+  SlashCommandsCommands,
+  SlashCommandsExtension,
+  SlashCommandsOptions,
+  SlashCommandsState,
+  SlashQueryMatch,
+} from "./slash";

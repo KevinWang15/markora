@@ -5,7 +5,6 @@ import { createThemeController } from "markora/themes";
 import "markora/styles.css";
 import "markora/themes.css";
 import "markora-ui/styles.css";
-import "markora-extension-alerts/styles.css";
 import "markora-extension-footnotes/styles.css";
 import "markora-extension-frontmatter/styles.css";
 import "markora-extension-html/styles.css";

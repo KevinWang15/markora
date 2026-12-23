@@ -498,9 +498,15 @@ export function PreferencesDialog({
               />
               <ToggleRow
                 label="Slash commands (/)"
-                description="Type / at the start of a line to insert headings, checklists, callouts, tables, and diagrams."
+                description="Type / at the start of a line to insert lists, code blocks, callouts, tables, and diagrams."
                 checked={preferences.slashCommands}
                 onChange={value => update("slashCommands", value)}
+              />
+              <ToggleRow
+                label="GitHub callout blocks"
+                description="Render > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], and [!CAUTION] blockquotes as styled callouts."
+                checked={preferences.callouts}
+                onChange={value => update("callouts", value)}
               />
               <ToggleRow
                 label="Spell check"

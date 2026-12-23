@@ -1,0 +1,125 @@
+.collab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.collab-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.collab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.collab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.04));
+}
+
+.collab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.collab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .collab-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.collab-pane {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface, #ffffff);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.collab-pane-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.025));
+  font-size: 0.85rem;
+}
+
+.collab-pane-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.collab-pane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.collab-mini-btn {
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.16));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.collab-mini-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.collab-mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.collab-editor-host {
+  min-height: 360px;
+  padding: 1rem 1.25rem;
+}
+
+.collab-editor-host .ProseMirror {
+  min-height: 320px;
+}
+
+.collab-markdown-preview {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 220px;
+}

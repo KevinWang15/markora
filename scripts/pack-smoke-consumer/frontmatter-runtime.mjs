@@ -91,13 +91,28 @@ for (const [label, create] of [["root", createEditor], ["minimal", createMinimal
   if (baseline.extensions.manifest.preset?.version !== corePackage.version) {
     throw new Error("Packed " + label + " runtime version does not match its npm package.");
   }
-  if (baseline.extensions.manifest.extensions.some(({ name }) => (
-    OPTIONAL_EXTENSION_NAMES.has(name)
-  ))) {
+  const installedNames = baseline.extensions.manifest.extensions.map(({ name }) => name);
+  if (label === "root") {
+    if (!installedNames.includes("markora-extension-alerts")) {
+      throw new Error("Packed root baseline did not install built-in callouts by default.");
+    }
+    if (installedNames.some((name) => name !== "markora-extension-alerts" && OPTIONAL_EXTENSION_NAMES.has(name))) {
+      throw new Error("Packed root baseline unexpectedly installed another optional extension.");
+    }
+  } else if (installedNames.some((name) => OPTIONAL_EXTENSION_NAMES.has(name))) {
     throw new Error("Packed " + label + " baseline unexpectedly installed an optional extension.");
   }
   baseline.destroy();
   element.replaceChildren();
+
+  if (label === "root") {
+    const noCallouts = create({ element, callouts: false, markdown: "> [!NOTE]\n> Plain quote." });
+    if (noCallouts.extensions.manifest.extensions.some(({ name }) => OPTIONAL_EXTENSION_NAMES.has(name))) {
+      throw new Error("Packed root with callouts: false still installed an optional extension.");
+    }
+    noCallouts.destroy();
+    element.replaceChildren();
+  }
 
   let packedAtom;
   let atomSignal;

@@ -313,6 +313,26 @@ export type MarkdownEditorExtensionSetupContext<
   lifecycle: MarkdownEditorLifecycleScope;
 }>;
 
+export type MarkdownEditorHistoryContribution = Readonly<{
+  undo: Command;
+  redo: Command;
+  /**
+   * When true, `commands.resetMarkdown` updates the document through a
+   * transaction instead of recreating `EditorState`, preserving live sync
+   * plugin bindings (such as Yjs `ySyncPlugin`).
+   */
+  preservePluginsOnReset?: boolean;
+  /**
+   * Optional classifier for remote synchronization transactions (e.g., CRDT
+   * updates arriving from another peer). Returning a non-empty origin string
+   * (or `true`, which defaults to `"extension:<name>"`) marks the transaction
+   * as an allowed external sync update so read-only views still converge.
+   */
+  classifyRemoteTransaction?: (
+    transaction: Transaction,
+  ) => boolean | `extension:${string}` | null | undefined;
+}>;
+
 export type MarkdownEditorExtensionRuntime<
   TStorage,
   TCommands extends MarkdownEditorExtensionCommandMap = MarkdownEditorExtensionCommandMap,
@@ -325,6 +345,7 @@ export type MarkdownEditorExtensionRuntime<
   inputRules?: readonly MarkdownEditorInputRuleContribution<TStorage>[];
   nodeViews?: readonly MarkdownEditorNodeViewContribution<TStorage>[];
   clipboard?: MarkdownEditorClipboardContribution<TStorage>;
+  history?: MarkdownEditorHistoryContribution;
   ui?: readonly MarkdownEditorUiActionContribution<TCommands, TState>[];
   setup?: (
     context: MarkdownEditorExtensionSetupContext<TCommands, TState, TStorage>,

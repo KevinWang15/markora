@@ -3,13 +3,17 @@ import {
   EditorSelection,
   EditorState as CodeMirrorState,
   MapMode,
+  RangeSetBuilder,
   StateEffect,
   StateField,
   type Extension,
 } from "@codemirror/state";
 import {
+  Decoration as CodeMirrorDecoration,
+  type DecorationSet as CodeMirrorDecorationSet,
   Direction,
   EditorView as CodeMirrorView,
+  WidgetType,
   keymap as codeMirrorKeymap,
   drawSelection,
   lineNumbers,
@@ -159,6 +163,154 @@ function highlightCodeWithExtension(
   }
 }
 
+export type ActiveCodeBlockRemoteCursor = Readonly<{
+  clientId: number;
+  name: string;
+  color: string;
+  colorLight?: string;
+  /** Local code-block character range for selection highlight (from <= to). */
+  from: number;
+  to: number;
+  /** Local code-block character offset for caret widget, or null if caret is outside this block. */
+  head: number | null;
+}>;
+
+class RemoteCodeBlockCaretWidget extends WidgetType {
+  constructor(
+    private readonly name: string,
+    private readonly color: string,
+  ) {
+    super();
+  }
+
+  eq(other: RemoteCodeBlockCaretWidget) {
+    return this.name === other.name && this.color === other.color;
+  }
+
+  toDOM(view: CodeMirrorView) {
+    const doc = view.dom.ownerDocument;
+    const caret = doc.createElement("span");
+    caret.className = "mdw-collab-cm-cursor";
+    caret.style.borderColor = this.color;
+    caret.setAttribute("aria-hidden", "true");
+    if (this.name) {
+      const label = doc.createElement("span");
+      label.className = "mdw-collab-cm-cursor-label";
+      label.style.backgroundColor = this.color;
+      label.textContent = this.name;
+      caret.append(label);
+    }
+    return caret;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+const setCodeBlockRemoteCursorsEffect = StateEffect.define<readonly ActiveCodeBlockRemoteCursor[]>();
+
+function buildRemoteCursorDecorations(
+  cursors: readonly ActiveCodeBlockRemoteCursor[],
+  docLength: number,
+): CodeMirrorDecorationSet {
+  if (cursors.length === 0) {
+    return CodeMirrorDecoration.none;
+  }
+
+  type Entry = { from: number; to: number; deco: CodeMirrorDecoration; order: number };
+  const entries: Entry[] = [];
+
+  for (const cursor of cursors) {
+    const from = Math.max(0, Math.min(docLength, cursor.from));
+    const to = Math.max(from, Math.min(docLength, cursor.to));
+
+    if (to > from) {
+      const bg = cursor.colorLight
+        ?? `color-mix(in srgb, ${cursor.color} 24%, transparent)`;
+      entries.push({
+        from,
+        to,
+        order: 0,
+        deco: CodeMirrorDecoration.mark({
+          class: "mdw-collab-cm-selection",
+          attributes: { style: `background-color: ${bg};` },
+        }),
+      });
+    }
+
+    if (cursor.head !== null) {
+      const head = Math.max(0, Math.min(docLength, cursor.head));
+      entries.push({
+        from: head,
+        to: head,
+        order: 1,
+        deco: CodeMirrorDecoration.widget({
+          widget: new RemoteCodeBlockCaretWidget(cursor.name, cursor.color),
+          side: 1,
+        }),
+      });
+    }
+  }
+
+  entries.sort((a, b) => a.from - b.from || a.order - b.order || a.to - b.to);
+  const builder = new RangeSetBuilder<CodeMirrorDecoration>();
+  for (const entry of entries) {
+    builder.add(entry.from, entry.to, entry.deco);
+  }
+  return builder.finish();
+}
+
+const remoteCodeBlockCursorsField = StateField.define<{
+  cursors: readonly ActiveCodeBlockRemoteCursor[];
+  decorations: CodeMirrorDecorationSet;
+}>({
+  create() {
+    return { cursors: [], decorations: CodeMirrorDecoration.none };
+  },
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setCodeBlockRemoteCursorsEffect)) {
+        return {
+          cursors: effect.value,
+          decorations: buildRemoteCursorDecorations(effect.value, tr.state.doc.length),
+        };
+      }
+    }
+    if (tr.docChanged && value.cursors.length > 0) {
+      return {
+        cursors: value.cursors,
+        decorations: value.decorations.map(tr.changes),
+      };
+    }
+    return value;
+  },
+  provide: (field) => CodeMirrorView.decorations.from(field, (value) => value.decorations),
+});
+
+function sameRemoteCursors(
+  left: readonly ActiveCodeBlockRemoteCursor[],
+  right: readonly ActiveCodeBlockRemoteCursor[],
+) {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.clientId !== b.clientId
+      || a.from !== b.from
+      || a.to !== b.to
+      || a.head !== b.head
+      || a.color !== b.color
+      || a.colorLight !== b.colorLight
+      || a.name !== b.name
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 type CodeBlockViewInstance = {
   readonly composing: boolean;
   dom: HTMLElement;
@@ -167,6 +319,7 @@ type CodeBlockViewInstance = {
   getGeneratedAutoPairs: () => readonly MarkdownEditorCodeAutoPairSnapshot[];
   getScrollLeft: () => number;
   setScrollLeft: (scrollLeft: number) => void;
+  setRemoteCursors: (cursors: readonly ActiveCodeBlockRemoteCursor[]) => void;
   update: (node: ProseMirrorNode, historyAction?: MarkdownEditorHistoryAction | null) => boolean;
   setEditable: (editable: boolean) => void;
   selectNode: () => void;
@@ -730,6 +883,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
     private suppressForwarding = false;
     private destroyed = false;
     private activeLanguage = "";
+    private lastRemoteCursors: readonly ActiveCodeBlockRemoteCursor[] = [];
     private languageLoadVersion = 0;
     private unsubscribeLanguageLoad: (() => void) | null = null;
     private languageCompartment = new Compartment();
@@ -843,6 +997,19 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
       }
     }
 
+    setRemoteCursors(cursors: readonly ActiveCodeBlockRemoteCursor[]) {
+      if (this.destroyed || sameRemoteCursors(this.lastRemoteCursors, cursors)) {
+        return;
+      }
+
+      this.lastRemoteCursors = cursors;
+      this.runWhileUpdating(() => {
+        this.cm.dispatch({
+          effects: setCodeBlockRemoteCursorsEffect.of(cursors),
+        });
+      });
+    }
+
     getGeneratedAutoPairs() {
       return Object.freeze([...(this.cm.state.field(generatedCloserState, false) ?? [])]);
     }
@@ -861,10 +1028,27 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
       this.languageBadge.textContent = language || messages.codeBlockPlainTextLabel;
       this.syncLanguageSupport(language);
 
-      if (!this.updating && this.cm.state.doc.toString() !== node.textContent) {
+      const prevText = this.cm.state.doc.toString();
+      const nextText = node.textContent;
+      if (!this.updating && prevText !== nextText) {
+        let start = 0;
+        const minLen = Math.min(prevText.length, nextText.length);
+        while (start < minLen && prevText.charCodeAt(start) === nextText.charCodeAt(start)) {
+          start += 1;
+        }
+        let prevEnd = prevText.length;
+        let nextEnd = nextText.length;
+        while (
+          prevEnd > start
+          && nextEnd > start
+          && prevText.charCodeAt(prevEnd - 1) === nextText.charCodeAt(nextEnd - 1)
+        ) {
+          prevEnd -= 1;
+          nextEnd -= 1;
+        }
         this.runWhileUpdating(() => {
           this.cm.dispatch({
-            changes: { from: 0, to: this.cm.state.doc.length, insert: node.textContent },
+            changes: { from: start, to: prevEnd, insert: nextText.slice(start, nextEnd) },
             effects: syncGeneratedClosers.of(historyAction),
           });
         });
@@ -1883,6 +2067,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         )),
         indentOnInput(),
         syntaxHighlighting(markdownEditorCodeHighlightStyle),
+        remoteCodeBlockCursorsField,
         this.languageCompartment.of(initialLanguageExtension),
         this.editableCompartment.of(this.getEditableExtensions(this.editable)),
         ...codeAutoPairExtensions,

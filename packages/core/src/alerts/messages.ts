@@ -1,11 +1,13 @@
-import type { AlertKind } from "./index.js";
+import type { AlertKind } from "./index";
 
 export type AlertsMessages = Readonly<{
   alertLabel(kind: AlertKind, kindLabel: string): string;
   cautionKindLabel: string;
+  convertToQuoteLabel: string;
   importantKindLabel: string;
   invalidDocumentDiagnostic(kind: string): string;
   noteKindLabel: string;
+  removeAlertLabel: string;
   tipKindLabel: string;
   toggleAlert: string;
   warningKindLabel: string;
@@ -16,9 +18,11 @@ export type AlertsMessageOverrides = Partial<AlertsMessages>;
 export const defaultAlertsMessages: AlertsMessages = Object.freeze({
   alertLabel: (_kind, kindLabel) => `${kindLabel} alert`,
   cautionKindLabel: "Caution",
+  convertToQuoteLabel: "Convert to quote",
   importantKindLabel: "Important",
   invalidDocumentDiagnostic: (kind) => `Alert kind "${kind}" is invalid; the document change was rejected.`,
   noteKindLabel: "Note",
+  removeAlertLabel: "Remove callout",
   tipKindLabel: "Tip",
   toggleAlert: "Toggle alert",
   warningKindLabel: "Warning",

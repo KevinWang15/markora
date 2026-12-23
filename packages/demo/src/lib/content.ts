@@ -87,6 +87,10 @@ export const docsNavigation = [
     path: "/docs/components",
   },
   {
+    title: "Collab & Slash Lab",
+    path: "/docs/collab",
+  },
+  {
     title: "Core playground",
     path: "/demo",
   },

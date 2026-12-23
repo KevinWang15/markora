@@ -23,6 +23,8 @@ import type { MarkdownEditorShortcutMap } from "./shortcutConfig";
 import type { MarkdownEditorTypingOptions } from "./typingErgonomics";
 import type { MarkdownEditorMessageOverrides } from "./editorMessages";
 import type { MarkdownEditorVirtualizationOptions } from "./blockVirtualization";
+import type { AlertsExtensionOptions } from "./alerts/index";
+import type { SlashCommandsOptions } from "./slash";
 
 export type MarkdownEditorDomAttributes = Readonly<Record<string, string>>;
 
@@ -44,11 +46,20 @@ export type CreateEditorOptions = {
   ariaLabelledBy?: string;
   attributes?: MarkdownEditorDomAttributes;
   autofocus?: boolean;
+  /**
+   * Native GitHub-style callout blocks (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,
+   * `[!WARNING]`, `[!CAUTION]`). Enabled by default in the root editor via the
+   * default extension preset; pass `false` to disable or pass alert options to
+   * customize labels.
+   */
+  callouts?: boolean | AlertsExtensionOptions;
   codeBlockLanguages?: CodeBlockLanguageRegistry;
   editable?: boolean;
   element: HTMLElement;
   extensionPreset?: MarkdownEditorExtensionPreset;
   extensions?: readonly AnyMarkdownEditorExtension[];
+  /** Set `false` to disable Markora's built-in ProseMirror history plugin (e.g., when using external history). */
+  history?: false;
   initialSelection?: MarkdownEditorSelectionTarget;
   markdown?: string;
   /** Creation-time text and accessible-label overrides for core-owned UI. */
@@ -64,6 +75,12 @@ export type CreateEditorOptions = {
   resources?: MarkdownEditorResourceOptions;
   /** Creation-time overrides for built-in and qualified extension keymaps. */
   shortcuts?: MarkdownEditorShortcutMap;
+  /**
+   * Extensible slash command menu (`/` trigger with inline "Type a keyword"
+   * hint, colorful grouped icons, keyboard navigation, and custom items).
+   * Pass `true` for defaults or an options object to customize/extend commands.
+   */
+  slashCommands?: boolean | SlashCommandsOptions;
   /** Creation-time, opt-in typing assistance. */
   typing?: MarkdownEditorTypingOptions;
   ui?: EditorUiFactory;
