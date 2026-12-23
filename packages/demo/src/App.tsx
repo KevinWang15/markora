@@ -110,7 +110,7 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
   const currentEntryKeyRef = useRef(location.key);
   const scrollPositionsRef = useRef(new Map<string, { left: number; top: number }>());
   const showHeroBanner = pathname === "/docs/getting-started";
-  const isPlaygroundRoute = pathname === "/" || pathname === "/demo" || pathname === "/docs/collab";
+  const isPlaygroundRoute = pathname === "/" || pathname === "/demo" || pathname === "/docs/collab" || pathname === "/docs/comments";
   const isInternalLabRoute = pathname === "/__dev" || pathname === "/__browser";
   const skipTargetId = showHeroBanner ? "site-hero" : "main-content";
 
@@ -418,6 +418,7 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
                 <Route path="/docs/markdown" element={<MarkdownCompatibilityPage />} />
                 <Route path="/docs/components" element={<ComponentsPage />} />
                 <Route path="/docs/collab" element={<EditorPlayground initialMode="collab" />} />
+                <Route path="/docs/comments" element={<EditorPlayground initialMode="comments" />} />
                 <Route path="/docs/api" element={<ApiPage />} />
                 <Route path="/docs/examples" element={<ExamplesPage />} />
                 <Route path="/demo" element={<EditorPlayground />} />

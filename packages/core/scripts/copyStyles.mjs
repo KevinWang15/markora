@@ -8,12 +8,14 @@ const sourcePath = resolve(packageRoot, "src/styles.css");
 const themesSourcePath = resolve(packageRoot, "src/themes.css");
 const alertsSourcePath = resolve(packageRoot, "src/alerts.css");
 const collabSourcePath = resolve(packageRoot, "src/collab.css");
+const commentsSourcePath = resolve(packageRoot, "src/comments.css");
 const slashSourcePath = resolve(packageRoot, "src/slash.css");
 const outputPath = resolve(packageRoot, "dist/styles.css");
 const minimalOutputPath = resolve(packageRoot, "dist/minimal.css");
 const themesOutputPath = resolve(packageRoot, "dist/themes.css");
 const alertsOutputPath = resolve(packageRoot, "dist/alerts.css");
 const collabOutputPath = resolve(packageRoot, "dist/collab.css");
+const commentsOutputPath = resolve(packageRoot, "dist/comments.css");
 const slashOutputPath = resolve(packageRoot, "dist/slash.css");
 
 function findClosingBrace(source, openingBrace) {
@@ -143,11 +145,12 @@ function createMinimalStyles(source) {
 }
 
 await mkdir(dirname(outputPath), { recursive: true });
-const [baseStyles, themes, alerts, collab, slash] = await Promise.all([
+const [baseStyles, themes, alerts, collab, comments, slash] = await Promise.all([
   readFile(sourcePath, "utf8"),
   readFile(themesSourcePath, "utf8"),
   readFile(alertsSourcePath, "utf8"),
   readFile(collabSourcePath, "utf8"),
+  readFile(commentsSourcePath, "utf8"),
   readFile(slashSourcePath, "utf8"),
 ]);
 const styles = `${baseStyles.trimEnd()}\n\n${alerts.trimEnd()}\n\n${slash.trimEnd()}\n`;
@@ -178,5 +181,6 @@ await Promise.all([
   writeFile(themesOutputPath, themes),
   writeFile(alertsOutputPath, alerts),
   writeFile(collabOutputPath, collab),
+  writeFile(commentsOutputPath, comments),
   writeFile(slashOutputPath, slash),
 ]);

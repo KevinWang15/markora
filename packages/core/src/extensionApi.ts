@@ -339,6 +339,13 @@ export type MarkdownEditorExtensionRuntime<
   TState extends MarkdownEditorExtensionStateMap = MarkdownEditorExtensionStateMap,
 > = Readonly<{
   commands?: TCommands;
+  /**
+   * Opt-in list of command names (or `true` for all commands) that may run
+   * while the editor is read-only (`editable: false`), e.g. for annotations
+   * or comments. Document-mutating transactions remain strictly blocked while
+   * read-only.
+   */
+  readOnlyCommands?: boolean | readonly (keyof TCommands & string)[];
   state?: TState;
   plugins?: readonly MarkdownEditorPluginContributionFactory<TStorage>[];
   keymaps?: readonly MarkdownEditorKeymapContribution<TStorage>[];

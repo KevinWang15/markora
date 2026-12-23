@@ -830,6 +830,11 @@
   background: var(--mdw-color-accent-softer, #e7f1ff);
 }
 
+.mdw-host .ProseMirror[aria-readonly="true"] .mdw-task-checkbox,
+.mdw-host .ProseMirror[aria-readonly="true"] .mdw-opaque-edit:disabled {
+  cursor: default;
+}
+
 .mdw-host button.mdw-code-block-language:focus-visible {
   position: relative;
   z-index: var(--mdw-layer-selection, 1);

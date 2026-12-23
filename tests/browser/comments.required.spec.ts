@@ -1,0 +1,253 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+async function selectTextInLocator(page: Page, locator: Locator, needle: string) {
+  await locator.scrollIntoViewIfNeeded();
+  await locator.evaluate((el, targetText) => {
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node: Text | null;
+    while ((node = walker.nextNode() as Text | null)) {
+      const idx = (node.textContent ?? "").indexOf(targetText);
+      if (idx >= 0) {
+        const range = doc.createRange();
+        range.setStart(node, idx);
+        range.setEnd(node, idx + targetText.length);
+        const sel = doc.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        doc.dispatchEvent(new Event("selectionchange"));
+        el.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+        return;
+      }
+    }
+    throw new Error(`Could not find text "${targetText}" inside locator`);
+  }, needle);
+}
+
+test.describe("Google Docs–style highlights and comments E2E", () => {
+  test("@required editing mode: select text, add comment via floating pill, cycle overlapping highlights, reply, and resolve", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute("contenteditable", "true");
+
+    // Pre-seeded overlapping highlights and code block highlight render immediately
+    await expect(editor.locator('.mdw-highlight[data-mdw-highlight-count="2"]').first()).toBeVisible();
+    await expect(page.locator(".mdw-comment-card")).toHaveCount(3);
+
+    // Clicking an overlapping highlight selects and cycles between covering threads
+    const overlap = editor.locator('.mdw-highlight[data-mdw-highlight-count="2"]').first();
+    await overlap.click();
+    const firstActive = await page.locator('.mdw-comment-card[data-active="true"]').getAttribute("data-thread-id");
+    expect(firstActive).toBeTruthy();
+    await overlap.click();
+    const secondActive = await page.locator('.mdw-comment-card[data-active="true"]').getAttribute("data-thread-id");
+    expect(secondActive).toBeTruthy();
+    expect(secondActive).not.toBe(firstActive);
+
+    // Select text in the final paragraph -> floating popover appears -> create a comment
+    const targetParagraph = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await selectTextInLocator(page, targetParagraph, "completely clean");
+
+    const commentBtn = page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]');
+    await expect(commentBtn).toBeVisible();
+    await commentBtn.click();
+
+    const draftInput = page.locator(".mdw-comment-card--draft textarea");
+    await expect(draftInput).toBeVisible();
+    await draftInput.fill("Verified clean Markdown serialization!");
+    await page.locator('.mdw-comment-card--draft button[type="submit"]').click();
+
+    // New thread card + highlight appear, and Markdown output stays unpolluted
+    await expect(page.locator(".mdw-comment-card")).toHaveCount(4);
+    await expect(page.locator(".mdw-comment-card", { hasText: "Verified clean Markdown serialization!" })).toBeVisible();
+    const mdText = await page.locator('[data-comments-markdown="true"]').textContent();
+    expect(mdText).not.toContain("Verified clean Markdown serialization!");
+    expect(mdText).not.toContain("mdw-highlight");
+
+    // Add a reply to the active card
+    const activeCard = page.locator('.mdw-comment-card[data-active="true"]');
+    await activeCard.locator(".mdw-comment-card__reply-input").fill("Follow-up reply from E2E");
+    await activeCard.locator('.mdw-comment-card__reply button[type="submit"]').click();
+    await expect(activeCard).toContainText("Follow-up reply from E2E");
+
+    // Resolve the thread -> Open count drops from 4 to 3
+    await activeCard.locator('button[aria-label="Resolve thread"]').click();
+    await expect(page.locator(".mdw-comments-panel__tab", { hasText: "Open (3)" })).toBeVisible();
+    await expect(page.locator(".mdw-comments-panel__tab", { hasText: "Resolved (1)" })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test("@required read-only mode: zero editing chrome/controls, yet users can still highlight and comment (including table & code blocks)", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments?readonly=1");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute("contenteditable", "false");
+    await expect(editor).toHaveAttribute("aria-readonly", "true");
+    await expect(editor).toHaveAttribute("tabindex", "-1");
+
+    const markdownBefore = await page.locator('[data-comments-markdown="true"]').textContent();
+
+    // Clicking bold text, heading, and table reveals ZERO editing syntax markers or focus ring
+    await editor.locator("strong", { hasText: "editing mode" }).click();
+    await page.keyboard.press("Shift");
+    const chrome = await editor.evaluate((el) => ({
+      markers: el.querySelectorAll(".mdw-marker").length,
+      selectedCells: el.querySelectorAll(".selectedCell").length,
+      selectedNodes: el.querySelectorAll(".ProseMirror-selectednode").length,
+      boxShadow: getComputedStyle(el).boxShadow,
+    }));
+    expect(chrome).toEqual({
+      markers: 0,
+      selectedCells: 0,
+      selectedNodes: 0,
+      boxShadow: "none",
+    });
+
+    // Attempting to type inside read-only mode must not mutate Markdown
+    await page.keyboard.type("SHOULD NOT APPEAR");
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).toBe(markdownBefore);
+
+    // Select text inside a table cell while read-only -> highlight via floating swatch!
+    const cell = editor.locator("td", { hasText: "Internal dogfooding" });
+    await selectTextInLocator(page, cell, "Internal dogfooding");
+
+    const pinkSwatch = page.locator('.mdw-comment-popover button[data-mdw-comment-action="highlight-pink"]');
+    await expect(pinkSwatch).toBeVisible();
+    await pinkSwatch.click();
+
+    await expect(editor.locator('.mdw-highlight[data-mdw-highlight-color="pink"]')).toContainText("Internal dogfooding");
+
+    // Select text in a paragraph while read-only -> add a comment via floating pill + sidebar composer!
+    const para = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await selectTextInLocator(page, para, "structured annotation layer");
+
+    const commentBtn = page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]');
+    await expect(commentBtn).toBeVisible();
+    await commentBtn.click();
+
+    await page.locator(".mdw-comment-card--draft textarea").fill("Comment added in read-only mode");
+    await page.locator('.mdw-comment-card--draft button[type="submit"]').click();
+
+    await expect(page.locator(".mdw-comment-card", { hasText: "Comment added in read-only mode" })).toBeVisible();
+    // Document Markdown remained 100% immutable throughout
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).toBe(markdownBefore);
+
+    // Code block highlight renders inside active CodeMirror in read-only mode too
+    await expect(editor.locator(".cm-content .mdw-highlight--code").first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test("@required live Yjs collaborative comments sync between editing peer and read-only peer", async ({
+    browser,
+  }) => {
+    const errors: string[] = [];
+    const context = await browser.newContext();
+    try {
+      const room = `comments-sync-${Date.now().toString(36)}`;
+      const pageEdit = await context.newPage();
+      const pageReadOnly = await context.newPage();
+
+      for (const p of [pageEdit, pageReadOnly]) {
+        p.on("pageerror", (e) => errors.push(e.message));
+        p.on("console", (m) => {
+          if (m.type() === "error") errors.push(m.text());
+        });
+      }
+
+      await pageEdit.goto(`/docs/collab?room=${room}&ws=off&user=Alice`);
+      await expect(pageEdit.locator(".collab-editor-host .ProseMirror")).toContainText("Collaborative Markora Playground");
+
+      await pageReadOnly.goto(`/docs/collab?room=${room}&ws=off&user=Bob&join=1&readonly=1`);
+      await expect(pageReadOnly.locator(".collab-editor-host .ProseMirror")).toContainText("Collaborative Markora Playground");
+      await expect(pageReadOnly.locator(".collab-editor-host .ProseMirror")).toHaveAttribute("contenteditable", "false");
+
+      // Read-only peer Bob selects text and posts a comment
+      const roPara = pageReadOnly.locator(".collab-editor-host .ProseMirror p", { hasText: "Yjs CRDT" });
+      await selectTextInLocator(pageReadOnly, roPara, "live document");
+
+      await pageReadOnly.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
+      await pageReadOnly.locator(".mdw-comment-card--draft textarea").fill("Synced from read-only Bob");
+      await pageReadOnly.locator('.mdw-comment-card--draft button[type="submit"]').click();
+
+      // Editing peer Alice immediately sees Bob's highlight AND comment card live!
+      await expect(
+        pageEdit.locator(".collab-comments-sidebar .mdw-comment-card", { hasText: "Synced from read-only Bob" }),
+      ).toBeVisible({ timeout: 5_000 });
+      await expect(pageEdit.locator(".collab-editor-host .mdw-highlight")).toContainText("live document");
+
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("@required dynamic Editing <-> Read-only toggle, dark/night themes, outside-click pill dismiss, and hidden collab sidebar open", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toHaveAttribute("contenteditable", "true");
+
+    // Dynamic toggle to Read-only mode without reload
+    await page.locator('button[data-comments-mode="readonly"]').click();
+    await expect(editor).toHaveAttribute("contenteditable", "false");
+    await expect(editor).toHaveAttribute("aria-readonly", "true");
+
+    // Select text -> floating pill appears -> clicking outside editor dismisses it
+    const para = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await selectTextInLocator(page, para, "portable text quotes");
+    const popover = page.locator(".mdw-comment-popover");
+    await expect(popover).toBeVisible();
+    await page.locator(".comments-control-bar").click();
+    await expect(popover).toHaveCount(0);
+
+    // Switch to Night dark theme and verify zero errors & clean theme token rendering
+    const themeSelect = page.getByLabel("Theme");
+    await themeSelect.selectOption("night");
+    await expect(page.locator("html")).toHaveAttribute("data-mdw-theme", "night");
+
+    // Toggle back to Editing mode
+    await page.locator('button[data-comments-mode="editing"]').click();
+    await expect(editor).toHaveAttribute("contenteditable", "true");
+
+    // On Collaborative tab with Comments sidebar collapsed, clicking "Comment" re-opens and focuses draft
+    await page.goto(`/docs/collab?room=hidden-panel-${Date.now().toString(36)}&ws=off&user=Alice`);
+    await expect(page.locator(".collab-editor-host .ProseMirror")).toContainText("Collaborative Markora Playground");
+    await page.getByRole("button", { name: /^Comments/ }).click();
+    await expect(page.locator(".collab-comments-sidebar")).toBeHidden();
+
+    const collabPara = page.locator(".collab-editor-host .ProseMirror p", { hasText: "Yjs CRDT" });
+    await selectTextInLocator(page, collabPara, "colored remote cursors");
+    await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
+    await expect(page.locator(".collab-comments-sidebar")).toBeVisible();
+    await expect(page.locator(".collab-comments-sidebar .mdw-comment-card--draft textarea")).toBeFocused();
+
+    expect(errors).toEqual([]);
+  });
+});

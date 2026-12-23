@@ -40,6 +40,10 @@
       "types": "./dist/collab.d.ts",
       "import": "./dist/collab.js"
     },
+    "./comments": {
+      "types": "./dist/comments.d.ts",
+      "import": "./dist/comments.js"
+    },
     "./slash": {
       "types": "./dist/slash.d.ts",
       "import": "./dist/slash.js"
@@ -58,6 +62,7 @@
     },
     "./alerts.css": "./dist/alerts.css",
     "./collab.css": "./dist/collab.css",
+    "./comments.css": "./dist/comments.css",
     "./slash.css": "./dist/slash.css",
     "./minimal.css": "./dist/minimal.css",
     "./styles.css": "./dist/styles.css",
@@ -74,14 +79,14 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css src/alerts.css src/slash.css src/collab.css",
+    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css src/alerts.css src/slash.css src/collab.css src/comments.css",
     "build": "node ./scripts/cleanDist.mjs && tsc -p tsconfig.json && node ./scripts/copyStyles.mjs && node ../../scripts/fix-node-esm-specifiers.mjs dist",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack": "npm pack",
     "publish:public": "node ../../scripts/release-core.mjs publish",
     "prepack": "pnpm run build && pnpm run typecheck && pnpm run typecheck:api && pnpm run smoke:node-esm",
     "typecheck:api": "tsc -p tsconfig.api.json --noEmit",
-    "smoke:node-esm": "node --input-type=module -e \"const [root, minimal, extensionApi, themes, alerts, slash, collab] = await Promise.all([import('./dist/index.js'), import('./dist/minimal.js'), import('./dist/extension-api.js'), import('./dist/themes.js'), import('./dist/alerts/index.js'), import('./dist/slash.js'), import('./dist/collab.js')]); if (typeof themes.defineTheme !== 'function' || typeof themes.createThemeController !== 'function' || themes.builtInThemes.length !== 8) throw new Error('theme API export missing'); if (typeof root.createEditor !== 'function') throw new Error('createEditor export missing'); if (typeof root.createAlertsExtension !== 'function') throw new Error('createAlertsExtension export missing'); if (typeof alerts.createAlertsExtension !== 'function' || !Object.isFrozen(alerts.defaultAlertsMessages)) throw new Error('alerts subpath export missing'); if (typeof minimal.createEditor !== 'function') throw new Error('minimal createEditor export missing'); if (typeof extensionApi.defineMarkdownEditorExtension !== 'function') throw new Error('extension API export missing'); if (typeof extensionApi.closeHistory !== 'function') throw new Error('closeHistory export missing'); if (typeof extensionApi.readMarkdownEditorOpaqueTokenSource !== 'function') throw new Error('opaque token source export missing'); if (typeof slash.createSlashCommandsExtension !== 'function' || typeof slash.createDefaultSlashCommands !== 'function') throw new Error('slash export missing'); if (typeof collab.createCollabExtension !== 'function' || typeof collab.createBroadcastChannelSync !== 'function' || typeof collab.createWebSocketSync !== 'function') throw new Error('collab export missing');\""
+    "smoke:node-esm": "node --input-type=module -e \"const [root, minimal, extensionApi, themes, alerts, slash, collab, comments] = await Promise.all([import('./dist/index.js'), import('./dist/minimal.js'), import('./dist/extension-api.js'), import('./dist/themes.js'), import('./dist/alerts/index.js'), import('./dist/slash.js'), import('./dist/collab.js'), import('./dist/comments.js')]); if (typeof themes.defineTheme !== 'function' || typeof themes.createThemeController !== 'function' || themes.builtInThemes.length !== 8) throw new Error('theme API export missing'); if (typeof root.createEditor !== 'function') throw new Error('createEditor export missing'); if (typeof root.createAlertsExtension !== 'function') throw new Error('createAlertsExtension export missing'); if (typeof alerts.createAlertsExtension !== 'function' || !Object.isFrozen(alerts.defaultAlertsMessages)) throw new Error('alerts subpath export missing'); if (typeof minimal.createEditor !== 'function') throw new Error('minimal createEditor export missing'); if (typeof extensionApi.defineMarkdownEditorExtension !== 'function') throw new Error('extension API export missing'); if (typeof extensionApi.closeHistory !== 'function') throw new Error('closeHistory export missing'); if (typeof extensionApi.readMarkdownEditorOpaqueTokenSource !== 'function') throw new Error('opaque token source export missing'); if (typeof slash.createSlashCommandsExtension !== 'function' || typeof slash.createDefaultSlashCommands !== 'function') throw new Error('slash export missing'); if (typeof collab.createCollabExtension !== 'function' || typeof collab.createBroadcastChannelSync !== 'function' || typeof collab.createWebSocketSync !== 'function') throw new Error('collab export missing'); if (typeof comments.createCommentsExtension !== 'function' || typeof comments.createCommentsPanel !== 'function') throw new Error('comments export missing');\""
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",
@@ -146,6 +151,7 @@
     "./dist/styles.css",
     "./dist/themes.css",
     "./dist/collab.css",
+    "./dist/comments.css",
     "./dist/slash.css"
   ]
 }

@@ -31,6 +31,9 @@ import { initialMarkdown } from "../lib/content";
 const CollaborativePlayground = lazy(async () => ({
   default: (await import("./CollaborativePlayground")).CollaborativePlayground,
 }));
+const CommentsPlayground = lazy(async () => ({
+  default: (await import("./CommentsPlayground")).CommentsPlayground,
+}));
 
 type TooltipContent = {
   label: string;
@@ -563,25 +566,44 @@ function createToolbarPopover(
 
 export function EditorPlayground({
   initialMode = "solo",
-}: Readonly<{ initialMode?: "solo" | "collab" }> = {}) {
+}: Readonly<{ initialMode?: "solo" | "collab" | "comments" }> = {}) {
   const location = useLocation();
-  const mode: "solo" | "collab" = initialMode === "collab" || location.pathname.replace(/\/+$/u, "") === "/docs/collab"
-    ? "collab"
-    : "solo";
+  const normalizedPath = location.pathname.replace(/\/+$/u, "");
+  const mode: "solo" | "collab" | "comments" =
+    initialMode === "collab" || normalizedPath === "/docs/collab"
+      ? "collab"
+      : initialMode === "comments" || normalizedPath === "/docs/comments"
+        ? "comments"
+        : "solo";
+
+  const eyebrow =
+    mode === "collab"
+      ? "Live multiplayer"
+      : mode === "comments"
+        ? "Highlights & comments"
+        : "Core playground";
+  const heading =
+    mode === "collab"
+      ? "Collaborate in real time."
+      : mode === "comments"
+        ? "Highlight & comment anywhere."
+        : "Try the Markora editor.";
+  const subtitle =
+    mode === "collab"
+      ? "Everyone joining gets a random editable name with a deterministic cursor color — synced via Yjs CRDT."
+      : mode === "comments"
+        ? "Google Docs–style highlights and comment threads in both editing mode and clean read-only mode — without polluting Markdown."
+        : "Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar.";
 
   return (
     <div className="playground-shell">
       <div className="playground-intro">
         <div className="playground-intro-copy">
           <div className="playground-intro-title-row">
-            <span className="eyebrow">{mode === "collab" ? "Live multiplayer" : "Core playground"}</span>
-            <h1>{mode === "collab" ? "Collaborate in real time." : "Try the Markora editor."}</h1>
+            <span className="eyebrow">{eyebrow}</span>
+            <h1>{heading}</h1>
           </div>
-          <p>
-            {mode === "collab"
-              ? "Everyone joining gets a random editable name with a deterministic cursor color — synced via Yjs CRDT."
-              : "Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar."}
-          </p>
+          <p>{subtitle}</p>
         </div>
 
         <div className="playground-intro-right">
@@ -600,13 +622,26 @@ export function EditorPlayground({
             >
               Collaborative
             </Link>
+            <Link
+              to="/docs/comments"
+              aria-current={mode === "comments" ? "page" : undefined}
+              className={mode === "comments" ? "playground-mode-tab is-active" : "playground-mode-tab"}
+            >
+              Comments
+            </Link>
           </nav>
           <div className="playground-meta" aria-hidden="true">
             {mode === "collab" ? (
               <>
                 <span>Yjs CRDT</span>
                 <span>Live cursors</span>
-                <span>Slash · Callouts</span>
+                <span>Synced comments</span>
+              </>
+            ) : mode === "comments" ? (
+              <>
+                <span>Edit &amp; Read-only</span>
+                <span>Overlap modes</span>
+                <span>Quote anchors</span>
               </>
             ) : (
               <>
@@ -623,6 +658,10 @@ export function EditorPlayground({
       {mode === "collab" ? (
         <Suspense fallback={<div className="panel route-loading" role="status">Connecting collaborative playground…</div>}>
           <CollaborativePlayground />
+        </Suspense>
+      ) : mode === "comments" ? (
+        <Suspense fallback={<div className="panel route-loading" role="status">Loading comments playground…</div>}>
+          <CommentsPlayground />
         </Suspense>
       ) : (
         <SoloPlaygroundBody />

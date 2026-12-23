@@ -7,6 +7,7 @@ import {
   createBroadcastChannelSync,
   createCollabExtension,
   createWebSocketSync,
+  createYjsCommentsSync,
   pickCollabColor,
   pickCollabContrastColor,
   type CollabCommands,
@@ -15,9 +16,15 @@ import {
   type WebSocketSyncHandle,
   type WebSocketSyncStatus,
 } from "markora/collab";
+import {
+  createCommentsExtension,
+  createCommentsPanel,
+  type CommentsPanelHandle,
+} from "markora/comments";
 import type { SlashCommandItem } from "markora/slash";
 import { createDefaultUi } from "markora-ui";
 import "markora/collab.css";
+import "markora/comments.css";
 import "../pages/collab.css";
 
 const DEFAULT_PLAYGROUND_WS_BASE =
@@ -195,8 +202,10 @@ export function CollaborativePlayground() {
   const userTextColor = pickCollabContrastColor(userColor);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const commentsPanelHostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MarkdownEditor | null>(null);
   const collabCommandsRef = useRef<CollabCommands | null>(null);
+  const commentsPanelRef = useRef<CommentsPanelHandle | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialIdentityRef = useRef({ name: effectiveName, color: userColor });
 
@@ -206,6 +215,8 @@ export function CollaborativePlayground() {
   const [canRedo, setCanRedo] = useState(false);
   const [markdown, setMarkdown] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showComments, setShowComments] = useState(true);
+  const [commentCount, setCommentCount] = useState(0);
 
   const wsUrl = resolveWebSocketRoomUrl(urlConfig.wsParam, urlConfig.room);
 
@@ -236,19 +247,48 @@ export function CollaborativePlayground() {
       onPeersChange: setPeers,
     });
 
+    const comments = createCommentsExtension({
+      currentUser: () => initialIdentityRef.current,
+      allowInReadOnly: true,
+      onThreadsChange: (threads) => {
+        setCommentCount(threads.filter((t) => t.status === "open").length);
+      },
+      onRequestCreateComment: (selection) => {
+        if (commentsPanelHostRef.current) {
+          commentsPanelHostRef.current.hidden = false;
+        }
+        setShowComments(true);
+        commentsPanelRef.current?.openComposer(selection);
+      },
+    });
+
     const editor = createEditor({
       element: host,
       ariaLabel: "Collaborative Markdown document editor",
       editable: !urlConfig.readOnly,
+      attributes: urlConfig.readOnly ? { role: "document", tabindex: "-1" } : {},
       slashCommands: { extraItems: CUSTOM_SLASH_ITEMS },
       ui: createDefaultUi(),
-      extensions: [collab],
+      extensions: [collab, comments],
       onChange: (nextMd) => setMarkdown(nextMd),
     });
 
     editorRef.current = editor;
     const handle = editor.extensions.get(collab);
     collabCommandsRef.current = handle.commands;
+    const commentsSync = createYjsCommentsSync(doc, editor, comments);
+
+    let panel: CommentsPanelHandle | null = null;
+    if (commentsPanelHostRef.current) {
+      panel = createCommentsPanel({
+        editor,
+        comments,
+        container: commentsPanelHostRef.current,
+        currentUser: () => initialIdentityRef.current,
+        title: "Synced comments",
+      });
+      commentsPanelRef.current = panel;
+    }
 
     const updateHistoryButtons = () => {
       setCanUndo(editor.state.can.undo());
@@ -294,9 +334,13 @@ export function CollaborativePlayground() {
     return () => {
       if (fallbackSeedTimer !== null) clearTimeout(fallbackSeedTimer);
       stopState();
+      panel?.destroy();
+      commentsPanelRef.current = null;
+      commentsSync.destroy();
       collabCommandsRef.current = null;
       editorRef.current = null;
       setPeers([]);
+      setCommentCount(0);
       editor.destroy();
       wsSync?.destroy();
       bcSync?.destroy();
@@ -315,8 +359,10 @@ export function CollaborativePlayground() {
   // Live-update name and name-hashed color whenever the user edits their display name.
   useEffect(() => {
     const cmds = collabCommandsRef.current;
-    if (!cmds) return;
-    cmds.setUser({ name: effectiveName, color: userColor });
+    if (cmds) {
+      cmds.setUser({ name: effectiveName, color: userColor });
+    }
+    commentsPanelRef.current?.refresh();
   }, [effectiveName, userColor]);
 
   const handleNameChange = (nextValue: string) => {
@@ -461,6 +507,7 @@ export function CollaborativePlayground() {
         </div>
       </section>
 
+      <div className={showComments ? "collab-workspace collab-workspace--with-comments" : "collab-workspace"}>
       <section className="collab-pane" aria-label="Collaborative editor">
         <div className="collab-pane-bar">
           <div className="collab-presence-list" aria-label="Online collaborators">
@@ -507,11 +554,26 @@ export function CollaborativePlayground() {
             >
               Redo
             </button>
+            <button
+              type="button"
+              className="collab-mini-btn"
+              aria-pressed={showComments}
+              onClick={() => setShowComments((v) => !v)}
+            >
+              Comments{commentCount > 0 ? ` (${commentCount})` : ""}
+            </button>
           </span>
         </div>
 
         <div className="collab-editor-host" ref={hostRef} />
       </section>
+
+      <div
+        className="collab-comments-sidebar"
+        ref={commentsPanelHostRef}
+        hidden={!showComments}
+      />
+      </div>
 
       <section className="panel panel-output">
         <div className="panel-header">

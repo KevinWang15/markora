@@ -1,0 +1,187 @@
+.comments-playground {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.comments-control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+}
+
+.comments-control-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.comments-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.04));
+}
+
+.comments-mode-btn {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted, #57606a);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.comments-mode-btn.is-active {
+  background: var(--surface, #ffffff);
+  color: var(--mdw-color-text, #1f2328);
+  border-color: var(--border, rgba(15, 23, 42, 0.14));
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.comments-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted, #57606a);
+}
+
+.comments-inline-input,
+.comments-inline-select {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.16));
+  background: var(--surface, #ffffff);
+  color: var(--mdw-color-text, #1f2328);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.comments-inline-input {
+  width: 132px;
+}
+
+.comments-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 14px;
+  align-items: start;
+}
+
+.comments-document-pane {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface, #ffffff);
+  overflow: hidden;
+  min-width: 0;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.comments-workspace[data-readonly="false"] .comments-document-pane:focus-within {
+  border-color: var(--mdw-color-focus, var(--accent, #2563eb));
+  box-shadow: 0 0 0 2px var(--mdw-color-focus-soft, rgba(9, 105, 218, 0.14));
+}
+
+.comments-document-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.025));
+}
+
+.comments-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--accent-soft, rgba(9, 105, 218, 0.12));
+  color: var(--accent, #0969da);
+  border: 1px solid color-mix(in srgb, var(--accent, #0969da) 28%, transparent);
+}
+
+.comments-mode-badge.is-readonly {
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.08));
+  color: var(--text-muted, #57606a);
+  border-color: var(--border, rgba(15, 23, 42, 0.16));
+}
+
+.comments-hint {
+  font-size: 0.77rem;
+  color: var(--text-muted, #57606a);
+}
+
+.comments-editor-host {
+  min-height: 480px;
+  padding: 0;
+  background: var(--mdw-editor-background, var(--surface, #ffffff));
+  --mdw-editor-padding: 28px 28px 24px;
+  --mdw-editor-radius: 0px;
+  --mdw-border-width: 0px;
+}
+
+.comments-editor-host.mdw-host > .ProseMirror {
+  min-height: 480px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.comments-editor-host.mdw-host > .ProseMirror:not([aria-readonly="true"][tabindex="-1"]):focus-visible {
+  border: 0;
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.comments-sidebar-shell {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface, #ffffff);
+  position: sticky;
+  top: var(--docs-sticky-offset, 16px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+
+.comments-markdown-preview {
+  margin: 0;
+  padding: 0.85rem 1.15rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  max-height: 220px;
+}
+
+@media (max-width: 980px) {
+  .comments-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .comments-sidebar-shell {
+    position: static;
+    max-height: none;
+  }
+}

@@ -10,7 +10,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 
 ## Packages
 
-- [`packages/core`](./packages/core/README.md) — the npm package published as `markora`, including `markora/collab`, `markora/slash`, `markora/alerts`, `markora/themes`, `markora/minimal`, and `markora/extension-api`
+- [`packages/core`](./packages/core/README.md) — the npm package published as `markora`, including `markora/collab`, `markora/comments`, `markora/slash`, `markora/alerts`, `markora/themes`, `markora/minimal`, and `markora/extension-api`
 - [`packages/collab-server`](./packages/collab-server/README.md) — lightweight Yjs WebSocket relay server (`@markora/collab-server`) for self-hosting real-time collaborative sessions
 - `packages/ui` — the optional workspace UI (the npm name `markora-ui` belongs to an unrelated project)
 - [`packages/app`](./APP_README.md) — the installable Electron desktop application published as a self-contained distribution (see [`APP_README.md`](./APP_README.md) for showcase GIFs, downloads, and features)
@@ -33,6 +33,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - Inline marks for bold, italic, code, strike, and links
 - Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, keyboard navigation, runtime item registration, and custom headless rendering
 - Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo, colored remote cursors (including inside CodeMirror code blocks), and WebSocket / BroadcastChannel transports
+- Optional Google Docs–style highlights and comment threads (`markora/comments`) that work in both editing mode and clean read-only mode without polluting Markdown, with four overlap modes and optional Yjs sync (`createYjsCommentsSync`)
 - Exact source-text code-fence shells with viewport-lazy CodeMirror editing and lazy-loaded built-in grammars
 - Opt-in top-level block virtualization (`virtualization: true`) for 60 FPS editing and scrolling on multi-megabyte documents
 - Headless command/state APIs plus optional, localizable overlays from `markora-ui`
@@ -62,7 +63,7 @@ To enable collaborative editing (`markora/collab`), install the optional Yjs pee
 npm install markora yjs y-prosemirror y-protocols lib0
 ```
 
-`markora` includes native GitHub-style callouts (`callouts` / `markora/alerts`), extensible slash commands (`slashCommands` / `markora/slash`), Yjs collaboration (`markora/collab`), themes (`markora/themes`), `markora/minimal`, and `markora/extension-api`. Companion syntax extensions, local renderers, and optional UI remain separate workspace packages. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
+`markora` includes native GitHub-style callouts (`callouts` / `markora/alerts`), extensible slash commands (`slashCommands` / `markora/slash`), Yjs collaboration (`markora/collab`), Google Docs–style highlights & comments (`markora/comments`), themes (`markora/themes`), `markora/minimal`, and `markora/extension-api`. Companion syntax extensions, local renderers, and optional UI remain separate workspace packages. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
 
 ### Official optional syntax
 
@@ -204,6 +205,10 @@ const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms
 ```
 
 See the full API reference in [`packages/core/README.md`](./packages/core/README.md#collaborative-crdt-editing) and the self-hosted relay server guide in [`packages/collab-server/README.md`](./packages/collab-server/README.md).
+
+### Highlights & comments (`markora/comments`)
+
+Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four `@notelix/web-marker` overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()` from `markora/collab`. See [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
 
 ## Typing assistance and shortcuts
 

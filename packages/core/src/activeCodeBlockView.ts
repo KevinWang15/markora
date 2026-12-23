@@ -58,6 +58,7 @@ import {
   type NormalizedMarkdownEditorTypingOptions,
 } from "./typingErgonomics";
 import { markdownEditorCodeHighlightStyle } from "./codeHighlightStyle";
+import { registerCodeBlockDomPositionResolver } from "./codeBlockHighlights";
 import {
   createCodeBlockUnwrapTransaction,
   createInputRuleUndoTransaction,
@@ -358,6 +359,135 @@ function sameRemoteCursors(
   return true;
 }
 
+export type ActiveCodeBlockHighlight = Readonly<{
+  /** Local code-block start character offset (inclusive). */
+  from: number;
+  /** Local code-block end character offset (exclusive). */
+  to: number;
+  ids: readonly string[];
+  primaryId: string;
+  count: number;
+  active: boolean;
+  hovered: boolean;
+  color?: string;
+  hasComments: boolean;
+}>;
+
+const setCodeBlockHighlightsEffect = StateEffect.define<readonly ActiveCodeBlockHighlight[]>();
+
+const PRESET_HIGHLIGHT_COLORS = new Set(["yellow", "green", "blue", "pink", "purple"]);
+
+function buildCodeBlockHighlightDecorations(
+  highlights: readonly ActiveCodeBlockHighlight[],
+  docLength: number,
+): CodeMirrorDecorationSet {
+  if (highlights.length === 0) {
+    return CodeMirrorDecoration.none;
+  }
+
+  type Entry = { from: number; to: number; deco: CodeMirrorDecoration };
+  const entries: Entry[] = [];
+
+  for (const seg of highlights) {
+    const from = Math.max(0, Math.min(docLength, seg.from));
+    const to = Math.max(from, Math.min(docLength, seg.to));
+    if (to <= from) continue;
+
+    const attributes: Record<string, string> = {
+      "data-mdw-highlight-ids": seg.ids.join(" "),
+      "data-mdw-highlight-primary": seg.primaryId,
+      "data-mdw-highlight-count": seg.count >= 3 ? "3+" : String(seg.count),
+      "data-mdw-highlight-active": seg.active ? "true" : "false",
+      "data-mdw-highlight-hovered": seg.hovered ? "true" : "false",
+      "data-mdw-highlight-has-comments": seg.hasComments ? "true" : "false",
+    };
+
+    const rawColor = seg.color?.trim().toLowerCase();
+    if (rawColor && PRESET_HIGHLIGHT_COLORS.has(rawColor)) {
+      attributes["data-mdw-highlight-color"] = rawColor;
+    } else if (seg.color) {
+      const safe = sanitizeRemoteColor(seg.color, "");
+      if (safe) {
+        attributes["data-mdw-highlight-color"] = "custom";
+        attributes.style = `--mdw-highlight-custom: ${safe};`;
+      }
+    }
+
+    entries.push({
+      from,
+      to,
+      deco: CodeMirrorDecoration.mark({
+        class: "mdw-highlight mdw-highlight--code",
+        attributes,
+      }),
+    });
+  }
+
+  if (entries.length === 0) {
+    return CodeMirrorDecoration.none;
+  }
+
+  entries.sort((a, b) => a.from - b.from || a.deco.startSide - b.deco.startSide || a.to - b.to);
+  const builder = new RangeSetBuilder<CodeMirrorDecoration>();
+  for (const entry of entries) {
+    builder.add(entry.from, entry.to, entry.deco);
+  }
+  return builder.finish();
+}
+
+const codeBlockHighlightsField = StateField.define<{
+  highlights: readonly ActiveCodeBlockHighlight[];
+  decorations: CodeMirrorDecorationSet;
+}>({
+  create() {
+    return { highlights: [], decorations: CodeMirrorDecoration.none };
+  },
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setCodeBlockHighlightsEffect)) {
+        return {
+          highlights: effect.value,
+          decorations: buildCodeBlockHighlightDecorations(effect.value, tr.state.doc.length),
+        };
+      }
+    }
+    if (tr.docChanged && value.highlights.length > 0) {
+      return {
+        highlights: value.highlights,
+        decorations: value.decorations.map(tr.changes),
+      };
+    }
+    return value;
+  },
+  provide: (field) => CodeMirrorView.decorations.from(field, (value) => value.decorations),
+});
+
+function sameCodeBlockHighlights(
+  left: readonly ActiveCodeBlockHighlight[],
+  right: readonly ActiveCodeBlockHighlight[],
+) {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.from !== b.from
+      || a.to !== b.to
+      || a.primaryId !== b.primaryId
+      || a.count !== b.count
+      || a.active !== b.active
+      || a.hovered !== b.hovered
+      || a.color !== b.color
+      || a.hasComments !== b.hasComments
+      || a.ids.length !== b.ids.length
+      || a.ids.some((id, idx) => id !== b.ids[idx])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 type CodeBlockViewInstance = {
   readonly composing: boolean;
   dom: HTMLElement;
@@ -367,6 +497,7 @@ type CodeBlockViewInstance = {
   getScrollLeft: () => number;
   setScrollLeft: (scrollLeft: number) => void;
   setRemoteCursors: (cursors: readonly ActiveCodeBlockRemoteCursor[]) => void;
+  setHighlights: (highlights: readonly ActiveCodeBlockHighlight[]) => void;
   update: (node: ProseMirrorNode, historyAction?: MarkdownEditorHistoryAction | null) => boolean;
   setEditable: (editable: boolean) => void;
   selectNode: () => void;
@@ -931,6 +1062,8 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
     private destroyed = false;
     private activeLanguage = "";
     private lastRemoteCursors: readonly ActiveCodeBlockRemoteCursor[] = [];
+    private lastHighlights: readonly ActiveCodeBlockHighlight[] = [];
+    private unregisterDomPositionResolver: (() => void) | null = null;
     private languageLoadVersion = 0;
     private unsubscribeLanguageLoad: (() => void) | null = null;
     private languageCompartment = new Compartment();
@@ -991,6 +1124,21 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         state: initialState,
         parent: editorHost,
       });
+      this.unregisterDomPositionResolver = registerCodeBlockDomPositionResolver(
+        editorHost,
+        (targetNode, targetOffset) => {
+          if (this.destroyed || !this.cm.dom.contains(targetNode)) {
+            return null;
+          }
+          const blockPos = this.getPos();
+          if (typeof blockPos !== "number" || !Number.isInteger(blockPos) || blockPos < 0) {
+            return null;
+          }
+          const localOffset = this.cm.posAtDOM(targetNode, targetOffset);
+          const maxLen = this.node.textContent.length;
+          return blockPos + 1 + Math.max(0, Math.min(maxLen, localOffset));
+        },
+      );
       const restoredAutoPairs = generatedAutoPairs.filter((value) => (
         !value.active || generatedCloserIsValid(this.cm.state.doc, value)
       ));
@@ -1057,6 +1205,19 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
       });
     }
 
+    setHighlights(highlights: readonly ActiveCodeBlockHighlight[]) {
+      if (this.destroyed || sameCodeBlockHighlights(this.lastHighlights, highlights)) {
+        return;
+      }
+
+      this.lastHighlights = highlights;
+      this.runWhileUpdating(() => {
+        this.cm.dispatch({
+          effects: setCodeBlockHighlightsEffect.of(highlights),
+        });
+      });
+    }
+
     getGeneratedAutoPairs() {
       return Object.freeze([...(this.cm.state.field(generatedCloserState, false) ?? [])]);
     }
@@ -1101,6 +1262,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         });
         if (this.lastRemoteCursors.length > 0) {
           this.lastRemoteCursors = [];
+        this.lastHighlights = [];
         }
       }
 
@@ -1258,6 +1420,8 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
       this.destroyed = true;
       this.languageLoadVersion += 1;
       this.cancelPendingLanguageLoad();
+      this.unregisterDomPositionResolver?.();
+      this.unregisterDomPositionResolver = null;
       instances.delete(this);
 
       try {
@@ -2117,6 +2281,7 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
         )),
         indentOnInput(),
         syntaxHighlighting(markdownEditorCodeHighlightStyle),
+        codeBlockHighlightsField,
         remoteCodeBlockCursorsField,
         this.languageCompartment.of(initialLanguageExtension),
         this.editableCompartment.of(this.getEditableExtensions(this.editable)),
@@ -2179,6 +2344,9 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
             this.claimInnerSelection();
           }
 
+          if (update.docChanged) {
+            this.lastHighlights = [];
+          }
           this.forwardUpdate(update.transactions.some((transaction) => (
             transaction.isUserEvent("input.paste")
             || transaction.isUserEvent("delete.cut")

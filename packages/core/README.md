@@ -14,6 +14,7 @@ A hackable, Typora-style Markdown editor — built to embed anywhere on the web.
 - Opt-in top-level block virtualization (`virtualization: true`) for smooth editing and scrolling in long documents
 - Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, runtime registration, and headless menu rendering
 - Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo and colored remote cursors (including inside CodeMirror code blocks)
+- Optional Google Docs–style highlights and comment threads (`markora/comments`) that work in both editing mode and clean read-only mode without polluting Markdown, with four configurable overlap modes and optional Yjs sync (`createYjsCommentsSync`)
 - Lazy-loaded CodeMirror runtime and built-in languages with host-extensible loaders
 - Toolbar-friendly commands for formatting, links, images, mature table workflows, clipboard modes, and undo/redo
 - Per-editor URL/image/navigation/upload policy plus managed navigation around tables and code blocks
@@ -47,7 +48,8 @@ This README describes the `0.1.x` API. The published `markora` package ships the
 | --- | --- | --- |
 | `markora` | `markora/styles.css` | Full editor (`createEditor`), native callouts, slash command exports, themes/resources/tables/CodeMirror. `styles.css` already bundles `alerts.css` and `slash.css`. |
 | `markora/minimal` | `markora/minimal.css` | Lean CommonMark-only static bundle without CodeMirror, tables, tasks, callouts, or slash commands. |
-| `markora/collab` | `markora/collab.css` | Transport-agnostic Yjs CRDT collaboration, remote cursors, per-user undo, and WebSocket/BroadcastChannel sync helpers. Always import `markora/collab.css` when rendering remote cursors. |
+| `markora/collab` | `markora/collab.css` | Transport-agnostic Yjs CRDT collaboration, remote cursors, per-user undo, Yjs comment sync (`createYjsCommentsSync`), and WebSocket/BroadcastChannel sync helpers. Always import `markora/collab.css` when rendering remote cursors. |
+| `markora/comments` | `markora/comments.css` | Optional Google Docs–style highlights and comment threads (works in editing and read-only modes, zero Yjs dependency, four overlap policies, portable text-quote re-anchoring, floating selection popover, and optional sidebar panel). |
 | `markora/slash` | `markora/slash.css` | Extensible `/` command menu extension, default command set, icons, and filtering helpers (for `markora/minimal` or direct extension composition). |
 | `markora/alerts` | `markora/alerts.css` | GitHub-style callout blocks extension and localization messages (already active by default in root `markora`; import explicitly for `markora/minimal`). |
 | `markora/themes` | `markora/themes.css` | Eight scoped built-in themes, `defineTheme`, and `createThemeController`. |
@@ -316,6 +318,62 @@ function teardown() {
 - **Remote cursors & contrast:** Cursor colors from remote awareness payloads are sanitized before rendering, and badge text automatically chooses black or white (`pickCollabContrastColor(bg)`) for contrast. Remote edits carry transaction origin `"extension:markora-collab"`, so `onChange` and `update` subscribers can distinguish remote CRDT edits from local `"user"` edits.
 - **Headless Yjs ↔ Markdown helpers:** `seedYDocFromMarkdown(codec, docOrFragment, markdown, options)` and `yFragmentToMarkdown(codec, docOrFragment, options)` convert between a `Y.XmlFragment` and canonical Markora Markdown using a compiled `MarkdownEditorCodec`.
 - **`markora/minimal`:** `createCollabExtension()` works with both root `markora` and `markora/minimal`.
+
+## Highlights & comments (`markora/comments`)
+
+`markora/comments` is an optional, zero-Yjs-dependency extension for Google Docs–style highlights and comment threads. Simple offline/single-user apps do not need to load it, and canonical Markdown output stays 100% clean — annotations live in a structured overlay alongside the document.
+
+- **Works in both editing mode and read-only mode:** Set `editable: false` (and optionally `attributes: { role: "document", tabindex: "-1" }`) to strip all editing controls, syntax markers, table cell rings, and focus rings while still letting reviewers select text, highlight, add comments, reply, resolve, and delete threads.
+- **Four overlap policies (inspired by `@notelix/web-marker`):** `"allow"` (default, Google Docs–style overlapping & nested threads with sweep-line overlap intensity and click-to-cycle), `"merge"` (iterative fixed-point boundary expansion), `"deleteOverlappedHighlight"`, and `"dontCreateNewHighlight"`.
+- **Portable text-quote re-anchoring:** Every thread stores `{ text, textBefore, textAfter }` + `offsetHint` so highlights survive reloads, `reconcileMarkdown()`, `resetMarkdown()`, and external Markdown edits — plus live ProseMirror `Mapping` and Undo resurrection during editing.
+- **CodeMirror code blocks & `markora/minimal`:** Highlights render inside active CodeMirror blocks as well as prose, tables, and callouts, and the extension works on both root `markora` and `markora/minimal`.
+
+```ts
+import { createEditor } from "markora";
+import { createCommentsExtension, createCommentsPanel } from "markora/comments";
+import "markora/styles.css";
+import "markora/comments.css";
+
+const comments = createCommentsExtension({
+  currentUser: { name: "Ada Lovelace", color: "#2563eb" },
+  overlappingHighlight: "allow", // or "merge" | "deleteOverlappedHighlight" | "dontCreateNewHighlight"
+  allowInReadOnly: true,
+  onThreadsChange(threads) {
+    saveThreads(editor.extensions.get(comments).state.serializeThreads());
+  },
+  onRequestCreateComment(selection) {
+    panel.openComposer(selection);
+  },
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown,
+  editable: false, // Read-only reviewing with zero editing visuals!
+  attributes: { role: "document", tabindex: "-1" },
+  extensions: [comments],
+});
+
+// Optional framework-agnostic Google Docs sidebar:
+const panel = createCommentsPanel({
+  editor,
+  comments,
+  container: sidebarHost,
+  currentUser: { name: "Ada Lovelace", color: "#2563eb" },
+});
+```
+
+### Real-time collaborative comments with Yjs
+
+When paired with `markora/collab`, call `createYjsCommentsSync(doc, editor, comments, { mapName?, field? })` from `markora/collab` to synchronize highlights, replies, resolves, and `Y.RelativePosition` anchors live over the same `Y.Doc` (including between editing and read-only peers). For networked rooms, omit `initialThreads` on `createCommentsExtension()` and seed persisted threads only after your transport fires `onSynced(true)` if the shared room is still empty:
+
+```ts
+import { createCollabExtension, createYjsCommentsSync } from "markora/collab";
+import { createCommentsExtension } from "markora/comments";
+
+const commentsSync = createYjsCommentsSync(doc, editor, comments);
+// Call commentsSync.destroy() before destroying the editor & Y.Doc.
+```
 
 ## Opaque source editing
 
@@ -1113,7 +1171,8 @@ import {
 
 Dedicated subpath entries:
 
-- `markora/collab` (`markora/collab.css`): `createCollabExtension`, `createWebSocketSync`, `createBroadcastChannelSync`, `seedYDocFromMarkdown`, `yFragmentToMarkdown`, `pickCollabColor`, `pickCollabContrastColor`, `COLLAB_CURSOR_PALETTE`, `Y`, `Awareness`, plus all `Collab*` and `*Sync*` types.
+- `markora/collab` (`markora/collab.css`): `createCollabExtension`, `createWebSocketSync`, `createBroadcastChannelSync`, `createYjsCommentsSync`, `seedYDocFromMarkdown`, `yFragmentToMarkdown`, `pickCollabColor`, `pickCollabContrastColor`, `COLLAB_CURSOR_PALETTE`, `Y`, `Awareness`, plus all `Collab*` and `*Sync*` types.
+- `markora/comments` (`markora/comments.css`): `createCommentsExtension`, `createCommentsPanel`, `createCommentId`, `serializeCommentThread`, `extractCommentQuote`, `reanchorQuoteInDoc`, `resolveOverlapPolicy`, `computeHighlightSegments`, `sanitizeHighlightColor`, `HIGHLIGHT_COLOR_PRESETS`, plus all `Comment*` / `Highlight*` types.
 - `markora/slash` (`markora/slash.css`): `createSlashCommandsExtension`, `createDefaultSlashCommands`, `createSlashCommandIcon`, `SLASH_COMMAND_ICONS`, `detectSlashQuery`, `filterSlashCommands`, plus all `Slash*` types.
 - `markora/alerts` (`markora/alerts.css`): `createAlertsExtension`, `alertKinds`, `defaultAlertsMessages`, plus all `Alert*` / `Alerts*` types.
 - `markora/themes` (`markora/themes.css`): `builtInThemes`, `defineTheme`, `createThemeController`.

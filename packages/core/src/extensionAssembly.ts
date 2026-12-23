@@ -225,9 +225,23 @@ function snapshotRuntime(runtime: MarkdownEditorExtensionRuntime<unknown>) {
     }
   }
 
+  if (
+    runtime.readOnlyCommands !== undefined
+    && typeof runtime.readOnlyCommands !== "boolean"
+    && (
+      !Array.isArray(runtime.readOnlyCommands)
+      || runtime.readOnlyCommands.some((entry) => typeof entry !== "string")
+    )
+  ) {
+    throw new TypeError("Extension runtime readOnlyCommands must be a boolean or string array.");
+  }
+
   const snapshot = {
     ...runtime,
     commands: Object.freeze({ ...(runtime.commands ?? {}) }),
+    readOnlyCommands: Array.isArray(runtime.readOnlyCommands)
+      ? Object.freeze([...runtime.readOnlyCommands])
+      : runtime.readOnlyCommands,
     state: Object.freeze({ ...(runtime.state ?? {}) }),
     plugins: Object.freeze((runtime.plugins ?? []).map(snapshotOrderedContribution)),
     keymaps: Object.freeze((runtime.keymaps ?? []).map(snapshotOrderedContribution)),
@@ -511,6 +525,7 @@ export function createMarkdownEditorExtensionAssembly(
         ));
       }
 
+      let allowReadOnlyNonDocDispatch = false;
       const context: MarkdownEditorExtensionAssemblyContext<unknown> = Object.freeze({
         ...baseContext,
         storage,
@@ -522,7 +537,9 @@ export function createMarkdownEditorExtensionAssembly(
           const activeView = requireView(owner, "command");
 
           if (!activeView.editable) {
-            return false;
+            if (!allowReadOnlyNonDocDispatch || transaction.docChanged || transaction.storedMarksSet) {
+              return false;
+            }
           }
 
           if (transaction.before !== activeView.state.doc) {
@@ -571,7 +588,17 @@ export function createMarkdownEditorExtensionAssembly(
         ));
       }
 
+      const readOnlyCommandSet = Array.isArray(runtime.readOnlyCommands)
+        ? new Set(runtime.readOnlyCommands)
+        : null;
+      const allowAllReadOnlyCommands = runtime.readOnlyCommands === true;
+      const hasAnyReadOnlyCommand = allowAllReadOnlyCommands
+        || (readOnlyCommandSet !== null && readOnlyCommandSet.size > 0);
+      const isReadOnlyCommand = (name: string) => (
+        allowAllReadOnlyCommands || (readOnlyCommandSet?.has(name) ?? false)
+      );
       const rawCommands = runtime.commands ?? {};
+      allowReadOnlyNonDocDispatch = hasAnyReadOnlyCommand;
       const commands: Record<string, (...args: never[]) => boolean> = {};
 
       for (const [name, command] of Object.entries(rawCommands)) {
@@ -585,10 +612,11 @@ export function createMarkdownEditorExtensionAssembly(
           });
         }
 
+        const allowInReadOnly = isReadOnlyCommand(name);
         commands[name] = (...args: never[]) => {
           const activeView = requireView(owner, "command");
 
-          if (!activeView.editable) {
+          if (!activeView.editable && !allowInReadOnly) {
             return false;
           }
 
@@ -1601,6 +1629,9 @@ export function createMarkdownEditorExtensionAssembly(
         uiActionIds.add(qualifiedId);
 
         const owner = instance.resolved.definition.name;
+        const allowUiInReadOnly = instance.runtime.readOnlyCommands === true
+          || (Array.isArray(instance.runtime.readOnlyCommands)
+            && instance.runtime.readOnlyCommands.includes(typedAction.command));
 
         uiActions.push(Object.freeze({
           id: qualifiedId,
@@ -1608,10 +1639,13 @@ export function createMarkdownEditorExtensionAssembly(
           order: typedAction.order ?? extensionIndex * 1_000 + declarationIndex,
           defaultLabel: typedAction.defaultLabel,
           run: () => command(),
-          isEnabled: () => (
-            requireView(owner, "state").editable
-            && (enabled ? Boolean(enabled()) : true)
-          ),
+          isEnabled: () => {
+            const activeView = requireView(owner, "state");
+            return (
+              (allowUiInReadOnly || activeView.editable)
+              && (enabled ? Boolean(enabled()) : true)
+            );
+          },
           isActive: () => active ? Boolean(active()) : false,
         }));
       });

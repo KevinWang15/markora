@@ -4,6 +4,7 @@ import { NodeSelection, TextSelection, type Command, type EditorState } from "pr
 import type { EditorView } from "prosemirror-view";
 import type { CodeBlockLanguageRegistry } from "./codeBlockLanguages";
 import type {
+  ActiveCodeBlockHighlight,
   ActiveCodeBlockRemoteCursor,
   StaticCodeBlockHighlight,
 } from "./activeCodeBlockView";
@@ -11,6 +12,10 @@ import {
   codeBlockRemoteCursorsPluginKey,
   type CodeBlockRemoteCursor,
 } from "./codeBlockRemoteCursors";
+import {
+  codeBlockHighlightsPluginKey,
+  type CodeBlockHighlightRange,
+} from "./codeBlockHighlights";
 
 function normalizeCodeBlockLanguage(language: string) {
   return language.trim().toLowerCase();
@@ -40,6 +45,7 @@ type ActiveCodeBlockView = {
   getScrollLeft(): number;
   setScrollLeft(scrollLeft: number): void;
   setRemoteCursors(cursors: readonly ActiveCodeBlockRemoteCursor[]): void;
+  setHighlights(highlights: readonly ActiveCodeBlockHighlight[]): void;
   destroy(): void;
   setEditable(editable: boolean): void;
   setSelection(anchor: number, head: number): void;
@@ -83,6 +89,7 @@ type CodeBlockViewClass = CodeBlockViewConstructor & {
   isComposing(): boolean;
   setEditable(editable: boolean): void;
   syncRemoteCursors(state: EditorState): void;
+  syncHighlights(state: EditorState): void;
 };
 
 type ErrorDelivery = {
@@ -861,6 +868,13 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       }
     }
 
+    static syncHighlights(state: EditorState) {
+      const highlights = codeBlockHighlightsPluginKey.getState(state);
+      for (const instance of [...instances]) {
+        instance.syncHighlights(highlights ?? []);
+      }
+    }
+
     readonly contentDOM: HTMLElement;
     readonly dom: HTMLElement;
     readonly outerViewForManager: EditorView;
@@ -1596,6 +1610,9 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
           this.syncRemoteCursors(
             codeBlockRemoteCursorsPluginKey.getState(this.outerView.state) ?? [],
           );
+          this.syncHighlights(
+            codeBlockHighlightsPluginKey.getState(this.outerView.state) ?? [],
+          );
 
           if (this.focusOnActivation) {
             this.focusActiveSelection();
@@ -1698,6 +1715,55 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
       }
 
       this.activeView.setRemoteCursors(localCursors);
+    }
+
+    private syncHighlights(highlights: readonly CodeBlockHighlightRange[]) {
+      if (this.destroyed || !this.activeView) {
+        return;
+      }
+
+      if (highlights.length === 0) {
+        this.activeView.setHighlights([]);
+        return;
+      }
+
+      let pos: number;
+      try {
+        pos = this.getPos();
+      } catch {
+        return;
+      }
+
+      if (typeof pos !== "number" || !Number.isInteger(pos) || pos < 0) {
+        return;
+      }
+
+      const codeStart = pos + 1;
+      const textLength = this.node.textContent.length;
+      const codeEnd = codeStart + textLength;
+      const localHighlights: ActiveCodeBlockHighlight[] = [];
+
+      for (const seg of highlights) {
+        if (seg.to <= codeStart || seg.from >= codeEnd) {
+          continue;
+        }
+        const from = Math.max(0, Math.min(textLength, seg.from - codeStart));
+        const to = Math.max(from, Math.min(textLength, seg.to - codeStart));
+        if (to <= from) continue;
+        localHighlights.push({
+          from,
+          to,
+          ids: seg.ids,
+          primaryId: seg.primaryId,
+          count: seg.count,
+          active: seg.active,
+          hovered: seg.hovered,
+          ...(seg.color ? { color: seg.color } : {}),
+          hasComments: seg.hasComments,
+        });
+      }
+
+      this.activeView.setHighlights(localHighlights);
     }
 
     private focusActiveSelection() {

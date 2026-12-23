@@ -1561,6 +1561,8 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       return;
     }
 
+    CodeBlockView.syncRemoteCursors(nextState);
+    CodeBlockView.syncHighlights(nextState);
     syncReadonlyControls(view);
     changeEmitter.cache(nextDoc);
 
@@ -2381,6 +2383,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
             codeBlockHistoryAction = previousAction;
           }
           CodeBlockView.syncRemoteCursors(nextState);
+          CodeBlockView.syncHighlights(nextState);
         },
       }),
     }));

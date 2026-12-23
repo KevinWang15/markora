@@ -47,6 +47,11 @@ import {
   type WebSocketSyncOptions,
   type WebSocketSyncStatus,
 } from "./transports";
+import {
+  createYjsCommentsSync,
+  type YjsCommentsSyncHandle,
+  type YjsCommentsSyncOptions,
+} from "./commentsSync";
 
 export {
   Awareness,
@@ -54,6 +59,7 @@ export {
   Y,
   createBroadcastChannelSync,
   createWebSocketSync,
+  createYjsCommentsSync,
   pickCollabColor,
   pickCollabContrastColor,
   type BroadcastChannelSyncHandle,
@@ -65,6 +71,8 @@ export {
   type WebSocketSyncHandle,
   type WebSocketSyncOptions,
   type WebSocketSyncStatus,
+  type YjsCommentsSyncHandle,
+  type YjsCommentsSyncOptions,
 };
 
 export type CollabUndoOptions = Readonly<{
@@ -440,6 +448,7 @@ export function createCollabExtension(options: CollabExtensionOptions) {
 
       return {
         commands,
+        readOnlyCommands: ["setUser"],
         state,
         plugins,
         history: {
