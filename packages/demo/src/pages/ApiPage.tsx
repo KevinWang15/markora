@@ -216,6 +216,80 @@ form.addEventListener("submit", () => {
 stopUpdates();
 editor.destroy();`;
 
+const slashCommandsCode = `import { createEditor } from "markora";
+import { createSlashCommandsExtension } from "markora/slash";
+import "markora/styles.css";
+
+// Shorthand on root createEditor():
+const editor = createEditor({
+  element: hostElement,
+  slashCommands: {
+    extraItems: [
+      {
+        id: "timestamp",
+        label: "Insert date",
+        group: "Common",
+        keywords: ["date", "today"],
+        icon: "📅",
+        run({ view }) {
+          view.dispatch(view.state.tr.insertText(new Date().toISOString().slice(0, 10)));
+        },
+      },
+    ],
+    exclude: ["divider"],
+  },
+});
+
+// Or compose createSlashCommandsExtension() directly for typed runtime registration
+// (registerItem / unregisterItem / setEnabled) or headless renderMenu UI.`;
+
+const collabCode = `import { createEditor } from "markora";
+import {
+  Awareness,
+  Y,
+  createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+} from "markora/collab";
+import "markora/styles.css";
+import "markora/collab.css";
+
+const doc = new Y.Doc();
+const awareness = new Awareness(doc);
+
+const collab = createCollabExtension({
+  doc,
+  awareness,
+  user: { name: "Ada", color: pickCollabColor("Ada") },
+  cursors: { labelBehavior: "auto", showCodeBlockCursors: true },
+  onPeersChange: (peers) => renderPresence(peers),
+});
+
+const editor = createEditor({ element: hostElement, extensions: [collab] });
+const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms/doc-1", {
+  onSynced(synced) {
+    if (synced) editor.extensions.get(collab).commands.seedFromMarkdown("# Shared doc");
+  },
+});
+
+// Cleanup: sync.destroy(); editor.destroy(); awareness.destroy(); doc.destroy();`;
+
+const calloutsCode = `import { createEditor } from "markora";
+import "markora/styles.css";
+
+// Enabled by default on root createEditor():
+const editor = createEditor({
+  element: hostElement,
+  markdown: "> [!NOTE]\\n> Native GitHub-style callout block.",
+});
+
+// Disable callouts if you want plain blockquotes:
+const plain = createEditor({ element: otherHost, callouts: false });
+
+// For markora/minimal or typed commands (wrap / toggle / setKind / unwrap):
+// import { createAlertsExtension } from "markora/alerts";
+// import "markora/alerts.css";`;
+
 const createEditorOptionsType = `type MarkdownEditorDomAttributes = Readonly<Record<string, string>>;
 
 type MarkdownEditorSelectionTarget =
@@ -274,6 +348,9 @@ type CreateEditorOptions = {
   typing?: MarkdownEditorTypingOptions;
   extensionPreset?: MarkdownEditorExtensionPreset;
   extensions?: readonly AnyMarkdownEditorExtension[];
+  callouts?: boolean | AlertsExtensionOptions;
+  slashCommands?: boolean | SlashCommandsOptions;
+  history?: boolean;
   messages?: MarkdownEditorMessageOverrides;
   resources?: MarkdownEditorResourceOptions;
   virtualization?: boolean | MarkdownEditorVirtualizationOptions;
@@ -567,6 +644,9 @@ export function ApiPage() {
             <li><code>virtualization</code> opts into top-level block virtualization for long documents (<code>true</code> or <code>{"{ minBlocks, overscanPx }"}</code>; default <code>false</code>, root entry only).</li>
             <li><code>typing</code> opts into generated-delimiter pairing and selection wrapping; <code>shortcuts</code> remaps or disables stable built-in and qualified extension keymap IDs.</li>
             <li><code>extensionPreset</code> selects a base graph; <code>extensions</code> adds creation-time package definitions. Persist the resolved manifest with Markdown.</li>
+            <li><code>callouts</code> enables or customizes native GitHub-style callouts (default <code>true</code> on root; pass <code>false</code> to disable).</li>
+            <li><code>slashCommands</code> enables the extensible <code>/</code> command palette (<code>true</code> or <code>SlashCommandsOptions</code>).</li>
+            <li><code>history</code> defaults to <code>true</code>; set <code>false</code> to disable built-in ProseMirror history when supplying external history (overridden automatically by <code>markora/collab</code>).</li>
             <li><code>messages</code> replaces creation-time core copy and accessible labels for localization.</li>
             <li><code>ui</code> and <code>codeBlockLanguages</code> are optional extension points.</li>
           </ul>
@@ -583,6 +663,46 @@ export function ApiPage() {
               <li key={language}>{language}</li>
             ))}
           </ul>
+        </article>
+      </section>
+
+      <section className="panel doc-panel">
+        <span className="card-kicker">Collaborative editing (CRDT)</span>
+        <h2>Sync shared documents with Yjs and colored remote cursors.</h2>
+        <p>
+          Install the optional peer dependencies (<code>yjs</code>, <code>y-prosemirror</code>,{" "}
+          <code>y-protocols</code>, <code>lib0</code>) and import <code>createCollabExtension()</code> from{" "}
+          <code>markora/collab</code> alongside <code>markora/collab.css</code>. Markora stays transport-agnostic:
+          {" "}use the built-in <code>createWebSocketSync()</code> (compatible with <code>@markora/collab-server</code>{" "}
+          and <code>y-websocket</code>), <code>createBroadcastChannelSync()</code> for local multi-tab sync, or any
+          {" "}Yjs provider. Per-user CRDT undo/redo and remote cursors (including inside active CodeMirror code blocks)
+          {" "}work automatically.
+        </p>
+        <CodeBlock code={collabCode} language="ts" title="Yjs collaboration with markora/collab" />
+      </section>
+
+      <section className="docs-grid docs-grid-two">
+        <article className="doc-card">
+          <span className="card-kicker">Slash commands</span>
+          <h2>Extensible / command menu</h2>
+          <p>
+            Enable with <code>slashCommands: true</code> or pass options (<code>extraItems</code>, <code>exclude</code>,{" "}
+            <code>transformItems</code>, <code>allowInline</code>, <code>placeholder</code>, or headless{" "}
+            <code>renderMenu</code>). Styles are bundled in <code>markora/styles.css</code> (and available separately as{" "}
+            <code>markora/slash.css</code> for <code>markora/minimal</code>).
+          </p>
+          <CodeBlock code={slashCommandsCode} language="ts" title="Slash commands" />
+        </article>
+        <article className="doc-card">
+          <span className="card-kicker">Native callouts</span>
+          <h2>GitHub-style alerts out of the box</h2>
+          <p>
+            Root <code>createEditor()</code> supports <code>NOTE</code>, <code>TIP</code>, <code>IMPORTANT</code>,{" "}
+            <code>WARNING</code>, and <code>CAUTION</code> callout blocks by default with a live kind-switcher popover.
+            {" "}Pass <code>callouts: false</code> to disable them, or import <code>createAlertsExtension()</code> from{" "}
+            <code>markora/alerts</code> for programmatic commands and <code>markora/minimal</code>.
+          </p>
+          <CodeBlock code={calloutsCode} language="ts" title="Native callout blocks" />
         </article>
       </section>
 

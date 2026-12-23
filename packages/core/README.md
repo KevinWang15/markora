@@ -8,15 +8,17 @@ A hackable, Typora-style Markdown editor — built to embed anywhere on the web.
 
 - Semantic import/edit/export for the documented Markdown dialect, with normalized serialization
 - Exact, inert source preservation for valid link-reference definitions and conservatively recognized front matter, display math, HTML, and directives
-- Headings, blockquotes, lists, task items, images, code fences, and pipe tables
+- Headings, blockquotes, GitHub-style callout blocks (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), lists, task items, images, code fences, and pipe tables
 - Inline marks for bold, italic, code, strike, and links
 - Exact, lightweight source-text code-fence shells with viewport-lazy CodeMirror editing
 - Opt-in top-level block virtualization (`virtualization: true`) for smooth editing and scrolling in long documents
+- Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, runtime registration, and headless menu rendering
+- Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo and colored remote cursors (including inside CodeMirror code blocks)
 - Lazy-loaded CodeMirror runtime and built-in languages with host-extensible loaders
 - Toolbar-friendly commands for formatting, links, images, mature table workflows, clipboard modes, and undo/redo
 - Per-editor URL/image/navigation/upload policy plus managed navigation around tables and code blocks
 - Reconciled host updates, idle Markdown delivery, deterministic reset, and complete teardown semantics
-- Creation-time extension composition with eight official optional syntax packages
+- Creation-time extension composition with official optional syntax packages
 - Localized, RTL-aware, themeable, keyboard-accessible embedded interactions
 
 ## Markdown compatibility
@@ -30,14 +32,32 @@ Opaque HTML is displayed as text and never executed inside the editor. Serialize
 ## Install
 
 ```bash
-npm install markora@^0.1.11
+npm install markora
 ```
 
-This README describes the 0.1 API. The package includes the root editor, `markora/minimal`, `markora/extension-api`, `markora/themes`, and their stylesheets. Companion extensions, renderers, and UI are separate workspace packages, not bundled into `markora` or published by the core release command.
+For real-time collaborative editing (`markora/collab`), also install the optional Yjs peer dependencies:
+
+```bash
+npm install markora yjs y-prosemirror y-protocols lib0
+```
+
+This README describes the `0.1.x` API. The published `markora` package ships these subpath entries and stylesheets:
+
+| Entry | Stylesheet | Purpose |
+| --- | --- | --- |
+| `markora` | `markora/styles.css` | Full editor (`createEditor`), native callouts, slash command exports, themes/resources/tables/CodeMirror. `styles.css` already bundles `alerts.css` and `slash.css`. |
+| `markora/minimal` | `markora/minimal.css` | Lean CommonMark-only static bundle without CodeMirror, tables, tasks, callouts, or slash commands. |
+| `markora/collab` | `markora/collab.css` | Transport-agnostic Yjs CRDT collaboration, remote cursors, per-user undo, and WebSocket/BroadcastChannel sync helpers. Always import `markora/collab.css` when rendering remote cursors. |
+| `markora/slash` | `markora/slash.css` | Extensible `/` command menu extension, default command set, icons, and filtering helpers (for `markora/minimal` or direct extension composition). |
+| `markora/alerts` | `markora/alerts.css` | GitHub-style callout blocks extension and localization messages (already active by default in root `markora`; import explicitly for `markora/minimal`). |
+| `markora/themes` | `markora/themes.css` | Eight scoped built-in themes, `defineTheme`, and `createThemeController`. |
+| `markora/extension-api` | — | Versioned extension authoring API and shared ProseMirror/markdown-it constructors. |
+
+Companion syntax extensions, renderers, and UI are separate workspace packages, not bundled into `markora`.
 
 When upgrading from 0.0.1, rebuild host integrations against the current types and regenerate persisted extension manifests with compatible definitions. Custom extensions must declare a compatible core range, such as `markora: "^0.1.0"`; `^0.0.1` does not accept 0.1.0. The extension API has its own independent version.
 
-Version 0.1.2 adds `createAtomView` through extension API 1.5.0 and shares atom selection, accessibility, event ownership, and cleanup across built-in and optional atom views. Extensions using this helper require both a `markora` peer dependency of `^0.1.2` and runtime compatibility `{ markora: "^0.1.2", extensionApi: "^1.5.0" }`. Markdown formats and host-facing editor APIs are unchanged. Opaque-node selection now uses the shared 2px outline with a 2px offset instead of its previous border/box-shadow; customize it with `--mdw-atom-selection-color`.
+Version 0.1.2 adds `createAtomView` through extension API 1.5.0 and shares atom selection, accessibility, event ownership, and cleanup across built-in and optional atom views. Extensions using this helper require both a `markora` peer dependency of `^0.1.2` and runtime compatibility `{ markora: "^0.1.2", extensionApi: "^1.5.0" }`. Opaque-node selection uses the shared 2px outline with a 2px offset; customize it with `--mdw-atom-selection-color`.
 
 ## Quick start
 
@@ -69,6 +89,233 @@ const unsubscribe = editor.subscribe("update", ({ origin }) => {
 unsubscribe();
 editor.destroy();
 ```
+
+## Native callout blocks
+
+GitHub-style callout blocks (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]`) are **enabled by default** in the root `createEditor()` entry, with styled headers, Octicon icons, a live kind-switcher popover, and typing shortcuts (type `> [!TIP]` followed by `Enter` to convert a blockquote, or `Backspace` at offset 0 of an empty callout to unwrap). Their styles are already included in `markora/styles.css`.
+
+```ts
+import { createEditor } from "markora";
+import "markora/styles.css";
+
+// Enabled by default:
+const editor = createEditor({
+  element: hostElement,
+  markdown: "> [!TIP]\n> Callouts work out of the box.",
+});
+
+// Disable callouts if you want plain blockquotes instead:
+const plainEditor = createEditor({
+  element: otherHost,
+  callouts: false,
+});
+
+// Or customize labels / localize built-in callout copy:
+const localizedEditor = createEditor({
+  element: localizedHost,
+  callouts: {
+    messages: {
+      kindLabels: { note: "Note", tip: "Astuce" },
+    },
+  },
+});
+```
+
+For full typed programmatic control (`wrap`, `toggle`, `setKind`, `unwrap`, `getActive`, `getAlerts`, `isActive`, `canWrap`, `canToggle`, `canSetKind`, `canUnwrap`) or to opt into callouts inside `markora/minimal`, compose `createAlertsExtension()` from `markora/alerts` (or root `markora`):
+
+```ts
+import { createEditor } from "markora/minimal";
+import { createAlertsExtension } from "markora/alerts";
+import "markora/minimal.css";
+import "markora/alerts.css";
+
+const alerts = createAlertsExtension();
+const editor = createEditor({
+  element: hostElement,
+  extensions: [alerts],
+  markdown: "> [!WARNING]\n> Handle with care.",
+});
+
+editor.extensions.get(alerts).commands.setKind("caution");
+```
+
+Callout styling exposes `--mdw-alert-*` custom properties for host theming.
+
+## Extensible slash commands
+
+Enable the built-in `/` command menu with `slashCommands: true` (styles are already included in `markora/styles.css`), or pass a `SlashCommandsOptions` object to extend, override, filter, or completely replace commands:
+
+```ts
+import { createEditor } from "markora";
+import "markora/styles.css";
+
+const editor = createEditor({
+  element: hostElement,
+  slashCommands: {
+    // Keep all built-in items and add or override specific IDs:
+    extraItems: [
+      {
+        id: "timestamp",
+        label: "Current date",
+        group: "Common",
+        keywords: ["date", "today", "now"],
+        icon: "📅",
+        run({ view }) {
+          view.dispatch(view.state.tr.insertText(new Date().toISOString().slice(0, 10)));
+        },
+      },
+      // Passing an existing built-in ID replaces that command in place:
+      {
+        id: "image",
+        label: "Upload image…",
+        group: "Media & Blocks",
+        icon: "image",
+        tone: "purple",
+        run() {
+          openHostImagePicker(editor);
+        },
+      },
+    ],
+    exclude: ["divider"], // Optionally omit specific built-in IDs
+    placeholder: "Type a keyword", // Inline ghost hint after `/` (or `false` to disable)
+    allowInline: false, // Set `true` to also trigger after whitespace mid-paragraph
+  },
+});
+```
+
+### Built-in item IDs
+
+`createDefaultSlashCommands()` ships these IDs (grouped into primary, `Common`, `Headings`, `Callouts`, and `Media & Blocks`):
+
+- Primary: `ordered-list`, `bullet-list`, `code-block`, `quote`, `divider`, `link`
+- `Common`: `task-list`
+- `Headings`: `heading-1`, `heading-2`, `heading-3`
+- `Callouts`: `callout-note`, `callout-tip`, `callout-important`, `callout-warning`, `callout-caution` (shown automatically when callouts are enabled)
+- `Media & Blocks`: `table`, `image`
+
+### Runtime registration, custom UI, and `markora/minimal`
+
+Compose `createSlashCommandsExtension()` directly from `markora/slash` (or root `markora`) when you want typed runtime commands (`registerItem`, `registerItems`, `unregisterItem`, `open`, `close`, `setEnabled`), state queries (`isOpen`, `isEnabled`, `getActiveState`, `getItems`), headless menu rendering via `renderMenu`, or `markora/minimal` support:
+
+```ts
+import { createEditor } from "markora/minimal";
+import { createSlashCommandsExtension } from "markora/slash";
+import "markora/minimal.css";
+import "markora/slash.css";
+
+const slash = createSlashCommandsExtension({
+  // Optional headless hook: supply your own React/Vue/DOM menu instead of the default popover.
+  // renderMenu: ({ state, select, setActiveIndex, close }) => { ... },
+});
+
+const editor = createEditor({
+  element: hostElement,
+  extensions: [slash],
+});
+
+const slashApi = editor.extensions.get(slash);
+slashApi.commands.registerItem({
+  id: "signature",
+  label: "Insert sign-off",
+  group: "Common",
+  run({ view }) {
+    view.dispatch(view.state.tr.insertText("Best regards,"));
+  },
+});
+slashApi.commands.setEnabled(false); // Toggle without recreating the editor
+```
+
+Additional `SlashCommandsOptions` include `trigger` (default `"/"`), `items` (replace defaults completely; accepts an array or dynamic function), `transformItems`, `groupOrder`, `filter`, `portalRoot`, `emptyMessage`, `ariaLabel`, `onOpen`, `onClose`, and `onSelect`. Keyboard navigation supports `ArrowUp`, `ArrowDown`, `Enter`, `Tab`, and `Escape`, and respects IME composition.
+
+## Collaborative (CRDT) editing
+
+`markora/collab` integrates **Yjs** (`yjs`, `y-prosemirror`, `y-protocols`, `lib0` — all optional peer dependencies) as a transport-agnostic extension. It provides conflict-free real-time editing, per-user CRDT undo/redo (so `Ctrl/Cmd+Z` only reverts your own edits), and colored remote collaborator cursors with high-contrast name badges across both ProseMirror text and active CodeMirror code blocks.
+
+```bash
+npm install markora yjs y-prosemirror y-protocols lib0
+```
+
+```ts
+import { createEditor } from "markora";
+import {
+  Awareness,
+  Y,
+  createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+} from "markora/collab";
+import "markora/styles.css";
+import "markora/collab.css";
+
+const doc = new Y.Doc();
+const awareness = new Awareness(doc);
+const name = "Alice";
+
+const collab = createCollabExtension({
+  doc,
+  awareness,
+  user: {
+    name,
+    // Omit `color` for automatic per-user assignment with collision avoidance,
+    // or compute a deterministic color explicitly:
+    color: pickCollabColor(name),
+  },
+  cursors: {
+    labelBehavior: "auto", // "auto" (show on activity + hover), "always", or "hover"
+    labelFadeDelayMs: 2400,
+    showCodeBlockCursors: true,
+  },
+  onPeersChange(peers) {
+    renderPresenceBar(peers);
+  },
+});
+
+const editor = createEditor({
+  element: hostElement,
+  extensions: [collab],
+  slashCommands: true,
+});
+
+// Connect to any y-protocols WebSocket server (e.g. @markora/collab-server or y-websocket):
+const transport = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms/doc-1", {
+  onStatusChange(status) {
+    renderConnectionStatus(status); // "connecting" | "connected" | "disconnected"
+  },
+  onSynced(synced) {
+    // Seed only AFTER initial server sync so concurrent first joiners do not duplicate content:
+    if (synced) {
+      editor.extensions.get(collab).commands.seedFromMarkdown("# Shared Doc\n\nStart editing…");
+    }
+  },
+});
+
+// Update local collaborator identity at any time:
+editor.extensions.get(collab).commands.setUser({ name: "Alice Rivera", color: pickCollabColor("Alice Rivera") });
+
+// Teardown order: disconnect transport, destroy editor, then destroy awareness & doc.
+function teardown() {
+  transport.destroy();
+  editor.destroy();
+  awareness.destroy();
+  doc.destroy();
+}
+```
+
+### Transports and providers
+
+`createCollabExtension()` only binds to your `Y.Doc` (or `Y.XmlFragment`) and optional `Awareness` — it has no network lock-in:
+
+- **`createWebSocketSync(doc, awareness, url, options)`** (built into `markora/collab`): standard `y-protocols` binary WebSocket sync with exponential backoff reconnect and clean `pagehide` teardown. Compatible with `y-websocket`, Hocuspocus, and this repository's lightweight [`@markora/collab-server`](https://github.com/KevinWang15/markora/tree/main/packages/collab-server).
+- **`createBroadcastChannelSync(doc, awareness, channelName)`** (built into `markora/collab`): zero-backend sync across browser tabs or same-page editors (with an automatic in-memory fallback when `BroadcastChannel` is unavailable). Great for local tests and side-by-side demos.
+- **Any Yjs provider**: pass `provider.doc` and `provider.awareness` from `y-websocket`, `@hocuspocus/provider`, `y-webrtc`, `y-indexeddb`, Liveblocks, PartyKit, etc.
+
+### Seeding, undo, cursors, and server-side Markdown conversion
+
+- **Avoiding duplicate initial content:** For local/single-client setup you may pass `initialMarkdown` to `createCollabExtension()`, which populates the fragment only if it is empty at mount. For networked rooms, wait for your provider's initial sync (`onSynced`) and call `editor.extensions.get(collab).commands.seedFromMarkdown(markdown)` (pass `{ force: true }` to overwrite).
+- **Per-user undo/redo:** When `createCollabExtension()` is installed (with `undo !== false`), it automatically replaces Markora's single-user ProseMirror history with `y-prosemirror`'s `yUndoPlugin`. Both `Mod-z` / `Shift-Mod-z` and `editor.commands.undo()` / `redo()` route through per-user CRDT history. Use `collabApi.commands.stopCapturing()` to split undo groups explicitly.
+- **Remote cursors & contrast:** Cursor colors from remote awareness payloads are sanitized before rendering, and badge text automatically chooses black or white (`pickCollabContrastColor(bg)`) for contrast. Remote edits carry transaction origin `"extension:markora-collab"`, so `onChange` and `update` subscribers can distinguish remote CRDT edits from local `"user"` edits.
+- **Headless Yjs ↔ Markdown helpers:** `seedYDocFromMarkdown(codec, docOrFragment, markdown, options)` and `yFragmentToMarkdown(codec, docOrFragment, options)` convert between a `Y.XmlFragment` and canonical Markora Markdown using a compiled `MarkdownEditorCodec`.
+- **`markora/minimal`:** `createCollabExtension()` works with both root `markora` and `markora/minimal`.
 
 ## Opaque source editing
 
@@ -298,7 +545,7 @@ Install only the syntax required by the embedding product. None of these package
 | [`markora-extension-frontmatter`](https://github.com/KevinWang15/markora/tree/main/packages/extension-frontmatter) | Exact-source YAML-like document-head blocks | Root and minimal | No YAML parser |
 | [`markora-extension-footnotes`](https://github.com/KevinWang15/markora/tree/main/packages/extension-footnotes) | References, definitions, diagnostics, and navigation | Root and minimal | None |
 | [`markora-extension-math`](https://github.com/KevinWang15/markora/tree/main/packages/extension-math) | Inline and block math | Root and minimal | Optional host renderer; no TeX engine |
-| [`markora-extension-alerts`](https://github.com/KevinWang15/markora/tree/main/packages/extension-alerts) | GitHub-style alert blockquotes | Root and minimal | None |
+| [`markora-extension-alerts`](https://github.com/KevinWang15/markora/tree/main/packages/extension-alerts) | Compatibility alias for `markora/alerts` (already built into root `markora` by default) | Root and minimal | None |
 | [`markora-extension-toc`](https://github.com/KevinWang15/markora/tree/main/packages/extension-toc) | Generated heading outline backed by `[TOC]` | Root and minimal | None |
 | [`markora-extension-html`](https://github.com/KevinWang15/markora/tree/main/packages/extension-html) | Exact-source CommonMark HTML and bounded block previews | Root | No HTML parser; previews require a host renderer and sanitizer |
 | [`markora-extension-diagrams`](https://github.com/KevinWang15/markora/tree/main/packages/extension-diagrams) | Mermaid, GeoJSON, TopoJSON, and STL fences | Root and minimal | Optional host renderers; no diagram engine |
@@ -710,6 +957,9 @@ The creation options cover common embedded-editor states:
 - `initialSelection?: "start" | "end" | "all" | { anchor: number; head?: number }` sets the initial model selection independently of focus.
 - `attributes?: Readonly<Record<string, string>>` applies host attributes to the inner editor DOM.
 - `ariaLabel?: string` and `ariaLabelledBy?: string` provide accessible naming. Prefer `ariaLabelledBy` when the host renders a visible label.
+- `callouts?: boolean | AlertsExtensionOptions` enables or configures native GitHub-style callout blocks (default: `true` on the root entry; pass `false` to disable).
+- `slashCommands?: boolean | SlashCommandsOptions` enables and configures the built-in extensible `/` command menu (default: disabled; pass `true` or an options object to opt in).
+- `history?: boolean` defaults to `true`; set `false` to disable Markora's built-in ProseMirror history plugin when supplying external history (extensions with a `history` contribution such as `markora/collab` override built-in history automatically).
 - `resources?: MarkdownEditorResourceOptions` sets the immutable per-editor URL, image, navigation, and upload policy described above.
 - `virtualization?: boolean | MarkdownEditorVirtualizationOptions` enables opt-in top-level block virtualization for long documents (default: `false`; available on the root `markora` entry, excluded from `markora/minimal`).
 
@@ -756,7 +1006,7 @@ editor.updateOptions({
 
 The method accepts `editable`, `placeholder`, `attributes`, `ariaLabel`, `ariaLabelledBy`, `onChange`, `onTransaction`, and `onEditOpaqueMarkdown`. Nullable fields clear their current value. Changing `onChange` first flushes pending output once through the previous listener, then installs the new listener. Callback and presentation changes do not rebuild EditorState or emit an `update` event.
 
-`element`, `markdown`, `initialSelection`, the autofocus action, `ui`, `typing`, `shortcuts`, `codeBlockLanguages`, `resources`, `virtualization`, `extensionPreset`, and `extensions` are creation-only. Use `commands.reconcileMarkdown()` for ordinary host snapshots or `commands.resetMarkdown()` for an explicit state replacement.
+`element`, `markdown`, `initialSelection`, the autofocus action, `ui`, `typing`, `shortcuts`, `codeBlockLanguages`, `callouts`, `slashCommands`, `history`, `resources`, `virtualization`, `extensionPreset`, and `extensions` are creation-only. Use `commands.reconcileMarkdown()` for ordinary host snapshots or `commands.resetMarkdown()` for an explicit state replacement.
 
 ## Typed events
 
@@ -824,6 +1074,8 @@ After destruction:
 
 ## Exports
 
+Root entry (`markora`):
+
 ```ts
 import {
   DEFAULT_ASSET_MIME_TYPES,
@@ -834,18 +1086,43 @@ import {
   DEFAULT_MAX_ASSET_FILES,
   DEFAULT_MAX_DATA_URL_BYTES,
   DEFAULT_MAX_DATA_URL_CHARACTERS,
-  createDefaultCodeBlockLanguageRegistry,
-  createDefaultMarkdownEditorPreset,
-  createEditor,
-  createMinimalMarkdownEditorPreset,
-  defineMarkdownEditorExtension,
-  defineMarkdownEditorPreset,
-  getMarkdownEditorTransactionOrigin,
   MARKORA_EXTENSION_API_VERSION,
   MarkdownEditorDestroyedError,
   MarkdownEditorExtensionError,
+  SLASH_COMMAND_ICONS,
+  alertKinds,
+  createAlertsExtension,
+  createDefaultCodeBlockLanguageRegistry,
+  createDefaultMarkdownEditorPreset,
+  createDefaultSlashCommands,
+  createEditor,
+  createMinimalMarkdownEditorPreset,
+  createSlashCommandIcon,
+  createSlashCommandsExtension,
+  defaultAlertsMessages,
+  defaultMarkdownEditorMessages,
+  defineMarkdownEditorExtension,
+  defineMarkdownEditorPreset,
+  detectSlashQuery,
+  filterSlashCommands,
+  getMarkdownEditorTransactionOrigin,
+  mapMarkdownOffsetBetweenSources,
   setMarkdownEditorTransactionOrigin,
 } from "markora";
+```
+
+Dedicated subpath entries:
+
+- `markora/collab` (`markora/collab.css`): `createCollabExtension`, `createWebSocketSync`, `createBroadcastChannelSync`, `seedYDocFromMarkdown`, `yFragmentToMarkdown`, `pickCollabColor`, `pickCollabContrastColor`, `COLLAB_CURSOR_PALETTE`, `Y`, `Awareness`, plus all `Collab*` and `*Sync*` types.
+- `markora/slash` (`markora/slash.css`): `createSlashCommandsExtension`, `createDefaultSlashCommands`, `createSlashCommandIcon`, `SLASH_COMMAND_ICONS`, `detectSlashQuery`, `filterSlashCommands`, plus all `Slash*` types.
+- `markora/alerts` (`markora/alerts.css`): `createAlertsExtension`, `alertKinds`, `defaultAlertsMessages`, plus all `Alert*` / `Alerts*` types.
+- `markora/themes` (`markora/themes.css`): `builtInThemes`, `defineTheme`, `createThemeController`.
+- `markora/minimal` (`markora/minimal.css`): lean CommonMark `createEditor` entry.
+- `markora/extension-api`: extension authoring API, `createAtomView`, and shared ProseMirror/markdown-it exports.
+
+Root TypeScript types:
+
+```ts
 import type {
   CodeBlockLanguageRegistry,
   CodeBlockLanguageSupport,

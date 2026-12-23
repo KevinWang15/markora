@@ -3,6 +3,7 @@ import { DocPageNav } from "../components/DocPageNav";
 
 const supportedSyntax = [
   "Paragraphs, headings, blockquotes, thematic breaks, and hard breaks",
+  "Native GitHub-style callouts ([!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]) — disable with callouts: false",
   "Ordinary bullet, ordered, and nested lists",
   "Flat task-list items with one paragraph",
   "Fenced and indented code blocks with generic info strings",
@@ -22,7 +23,7 @@ const optionalSyntax = [
   ["markora-extension-frontmatter", "Exact-source document-head YAML-like front matter; no YAML runtime"],
   ["markora-extension-footnotes", "Semantic references, definitions, indexing, and navigation"],
   ["markora-extension-math", "Inline and block math source with an optional host renderer"],
-  ["markora-extension-alerts", "GitHub-style NOTE, TIP, IMPORTANT, WARNING, and CAUTION blocks"],
+  ["markora-extension-alerts", "Compatibility alias for markora/alerts (GitHub-style NOTE, TIP, IMPORTANT, WARNING, and CAUTION blocks are enabled by default in root createEditor)"],
   ["markora-extension-toc", "A generated heading outline represented in Markdown by [TOC]"],
   ["markora-extension-html", "Exact-source HTML atoms with optional host-sanitized block previews (root default runtime only)"],
   ["markora-extension-diagrams", "Mermaid, GeoJSON, TopoJSON, and STL fences with optional host renderers"],

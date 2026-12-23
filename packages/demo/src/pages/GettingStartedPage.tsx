@@ -61,15 +61,17 @@ export function GettingStartedPage() {
         <article className="feature-card">
           <h3>Mature interactions</h3>
           <p>
-            Clipboard modes, table operations, task lists, typing assistance, lazy code runtimes, and
-            {" "}host-owned file uploads cover the awkward parts of a real editor.
+            Native GitHub-style callouts, extensible slash commands, clipboard modes, table operations,
+            {" "}task lists, typing assistance, lazy code runtimes, and host-owned file uploads cover the
+            {" "}awkward parts of a real editor.
           </p>
         </article>
         <article className="feature-card">
-          <h3>Opt-in syntax</h3>
+          <h3>Real-time collaboration &amp; opt-in syntax</h3>
           <p>
-            Eight official packages add front matter, footnotes, math, alerts, TOCs, HTML, diagrams, and custom components
-            {" "}without making any of them part of the base bundle.
+            Pair <code>markora/collab</code> with Yjs for conflict-free multi-user editing, colored remote
+            {" "}cursors, and per-user undo — and add optional packages for front matter, footnotes, math,
+            {" "}TOCs, HTML, diagrams, and custom components without bloating the base bundle.
           </p>
         </article>
         <article className="feature-card">

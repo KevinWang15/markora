@@ -65,10 +65,72 @@ const editor = createEditor({
 });`,
   },
   {
-    title: "Opt-in advanced syntax",
-    summary: "Compose all seven official packages in source mode, then store the resolved extension manifest with the Markdown.",
+    title: "Real-time collaborative editing",
+    summary: "Bind Yjs and Awareness through markora/collab for conflict-free multi-user editing, colored remote cursors, and per-user undo.",
     snippet: `import { createEditor } from "markora";
-import { createAlertsExtension } from "markora-extension-alerts";
+import {
+  Awareness,
+  Y,
+  createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+} from "markora/collab";
+import "markora/styles.css";
+import "markora/collab.css";
+
+const doc = new Y.Doc();
+const awareness = new Awareness(doc);
+const collab = createCollabExtension({
+  doc,
+  awareness,
+  user: { name: "Ada", color: pickCollabColor("Ada") },
+  cursors: { labelBehavior: "auto", showCodeBlockCursors: true },
+  onPeersChange: renderPresenceBar,
+});
+
+const editor = createEditor({
+  element,
+  extensions: [collab],
+  slashCommands: true,
+});
+
+const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms/doc-1", {
+  onSynced(synced) {
+    if (synced) editor.extensions.get(collab).commands.seedFromMarkdown("# Shared Doc");
+  },
+});`,
+  },
+  {
+    title: "Extensible slash commands & native callouts",
+    summary: "Enable the / command palette, add or override items, and configure or opt out of built-in GitHub-style callouts.",
+    snippet: `import { createEditor } from "markora";
+import "markora/styles.css";
+
+const editor = createEditor({
+  element,
+  markdown: "> [!TIP]\\n> Type / on a new line to insert blocks.",
+  // Native GitHub callouts are on by default; pass callouts: false to disable.
+  callouts: true,
+  slashCommands: {
+    extraItems: [
+      {
+        id: "timestamp",
+        label: "Today's date",
+        group: "Common",
+        keywords: ["date", "today"],
+        icon: "📅",
+        run({ view }) {
+          view.dispatch(view.state.tr.insertText(new Date().toISOString().slice(0, 10)));
+        },
+      },
+    ],
+  },
+});`,
+  },
+  {
+    title: "Opt-in advanced syntax",
+    summary: "Compose official optional syntax packages alongside native callouts, then store the resolved extension manifest with the Markdown.",
+    snippet: `import { createEditor } from "markora";
 import { createDiagramsExtension } from "markora-extension-diagrams";
 import { createFootnotesExtension } from "markora-extension-footnotes";
 import { createFrontmatterExtension } from "markora-extension-frontmatter";
@@ -76,7 +138,6 @@ import { createHtmlExtension } from "markora-extension-html";
 import { createMathExtension } from "markora-extension-math";
 import { createTocExtension } from "markora-extension-toc";
 import "markora/styles.css";
-import "markora-extension-alerts/styles.css";
 import "markora-extension-diagrams/styles.css";
 import "markora-extension-footnotes/styles.css";
 import "markora-extension-frontmatter/styles.css";
@@ -88,12 +149,12 @@ const extensions = [
   createFrontmatterExtension(),
   createFootnotesExtension(),
   createMathExtension(),
-  createAlertsExtension(),
   createTocExtension(),
   createHtmlExtension(),
   createDiagramsExtension(),
 ];
 
+// Native GitHub callouts are already included in root createEditor() by default.
 const editor = createEditor({ element, markdown, extensions });
 
 saveDocument({

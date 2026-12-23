@@ -1,21 +1,39 @@
 # markora-extension-alerts
 
+> **Note:** GitHub-style callout blocks (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`,
+> `CAUTION`) are now built directly into `markora` (enabled by default in root
+> `createEditor()`, disableable via `callouts: false`, and exported via
+> `markora/alerts` + `markora/alerts.css`). This workspace package is a
+> lightweight compatibility re-export of `markora/alerts`.
+
 Optional semantic GitHub-style alerts for embedded `markora` and
 `markora/minimal` editors.
 
 ## Install and use
 
-```bash
-npm install markora markora-extension-alerts
-```
-
-Minimal-entry consumers should import `markora/minimal.css` in place of `markora/styles.css` below.
+Prefer importing directly from `markora/alerts` (or using root `createEditor()`,
+which enables callouts automatically and includes their styles in
+`markora/styles.css`):
 
 ```ts
 import { createEditor } from "markora";
-import { createAlertsExtension } from "markora-extension-alerts";
 import "markora/styles.css";
-import "markora-extension-alerts/styles.css";
+
+// Enabled by default; pass `callouts: false` to disable.
+const editor = createEditor({
+  element,
+  markdown: "> [!NOTE]\n> Editable body",
+});
+```
+
+For `markora/minimal` or explicit extension handle access, import from
+`markora/alerts` (or the `markora-extension-alerts` workspace alias):
+
+```ts
+import { createEditor } from "markora/minimal";
+import { createAlertsExtension } from "markora/alerts";
+import "markora/minimal.css";
+import "markora/alerts.css";
 
 const alerts = createAlertsExtension();
 

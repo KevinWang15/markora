@@ -10,10 +10,11 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 
 ## Packages
 
-- `packages/core` — the npm package published as `markora`, including the `minimal` and `extension-api` entries
+- [`packages/core`](./packages/core/README.md) — the npm package published as `markora`, including `markora/collab`, `markora/slash`, `markora/alerts`, `markora/themes`, `markora/minimal`, and `markora/extension-api`
+- [`packages/collab-server`](./packages/collab-server/README.md) — lightweight Yjs WebSocket relay server (`@markora/collab-server`) for self-hosting real-time collaborative sessions
 - `packages/ui` — the optional workspace UI (the npm name `markora-ui` belongs to an unrelated project)
 - [`packages/app`](./APP_README.md) — the installable Electron desktop application published as a self-contained distribution (see [`APP_README.md`](./APP_README.md) for showcase GIFs, downloads, and features)
-- `packages/extension-alerts` — GitHub-style alerts
+- [`packages/extension-alerts`](./packages/extension-alerts/README.md) — compatibility re-export of core's built-in GitHub-style callout blocks (`markora/alerts`)
 - [`packages/extension-components`](./packages/extension-components/README.md) — typed, editable custom components such as metrics charts
 - `packages/extension-diagrams` — Mermaid, PlantUML, GeoJSON, TopoJSON, and STL fences
 - `packages/extension-footnotes` — GitHub-style footnotes
@@ -22,21 +23,23 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - `packages/extension-math` — inline and block math with optional host rendering
 - `packages/extension-toc` — generated tables of contents
 - [`packages/renderers`](./packages/renderers/README.md) — optional lazy local Mermaid, PlantUML, and KaTeX engines shared by the playground, desktop app, and export
-- `packages/demo` — the Vite docs site, live playground, and internal regression surface
+- `packages/demo` — the Vite docs site, live playground (including the live Collaborative tab), and internal regression surface
 
 ## Highlights
 
 - Typora-like visual editing in a host-owned mount, with normalized Markdown output
-- Semantic import/edit/export for the documented dialect: a CommonMark-derived subset, pipe tables, strikethrough, and task items
+- Semantic import/edit/export for the documented dialect: a CommonMark-derived subset, pipe tables, strikethrough, task items, and native GitHub-style callout blocks (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`)
 - Inert, exact-source atoms for conservatively recognized front matter, display math, HTML, comments, and directives
 - Inline marks for bold, italic, code, strike, and links
+- Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, keyboard navigation, runtime item registration, and custom headless rendering
+- Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo, colored remote cursors (including inside CodeMirror code blocks), and WebSocket / BroadcastChannel transports
 - Exact source-text code-fence shells with viewport-lazy CodeMirror editing and lazy-loaded built-in grammars
 - Opt-in top-level block virtualization (`virtualization: true`) for 60 FPS editing and scrolling on multi-megabyte documents
 - Headless command/state APIs plus optional, localizable overlays from `markora-ui`
 - Deliberate rich, Markdown, plain-text, table-matrix, and file-transfer clipboard behavior
 - Rectangular table selection, matrix clipboard, row/column reordering, dimension controls, and GFM fidelity diagnostics
 - Reconciled host updates, idle output delivery, deterministic reset, and complete teardown semantics
-- A versioned creation-time extension kernel, eight official optional syntax packages, and an independently bundled minimal entry
+- A versioned creation-time extension kernel, official optional syntax packages, and an independently bundled minimal entry
 - Per-editor URL, image-loading, link-opening, and asynchronous asset-upload policy with secure defaults
 - Scoped themes, localization, RTL, forced-colors, reduced-motion, keyboard, and managed-focus support
 - Chromium, Firefox, and WebKit release gates plus package-isolation and performance budgets
@@ -50,10 +53,16 @@ Opaque HTML is shown as text and never executed inside the editor, but serialize
 ## Install
 
 ```bash
-npm install markora@^0.1.11
+npm install markora
 ```
 
-This checkout prepares `markora@0.1.11` and `markora-extension-components@0.0.4`, plus initial releases of the migrated frontmatter, TOC, HTML, math, and footnotes extensions. Extensions, local renderers, and optional UI are separate packages, not bundled into core. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
+To enable collaborative editing (`markora/collab`), install the optional Yjs peer dependencies alongside `markora`:
+
+```bash
+npm install markora yjs y-prosemirror y-protocols lib0
+```
+
+`markora` includes native GitHub-style callouts (`callouts` / `markora/alerts`), extensible slash commands (`slashCommands` / `markora/slash`), Yjs collaboration (`markora/collab`), themes (`markora/themes`), `markora/minimal`, and `markora/extension-api`. Companion syntax extensions, local renderers, and optional UI remain separate workspace packages. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
 
 ### Official optional syntax
 
@@ -63,7 +72,7 @@ This checkout prepares `markora@0.1.11` and `markora-extension-components@0.0.4`
 | [`markora-extension-frontmatter`](./packages/extension-frontmatter/README.md) | Exact-source YAML-like document-head blocks | Root and minimal | No YAML parser |
 | [`markora-extension-footnotes`](./packages/extension-footnotes/README.md) | Semantic references, definitions, diagnostics, and navigation | Root and minimal | None |
 | [`markora-extension-math`](./packages/extension-math/README.md) | Semantic inline and block math | Root and minimal | No TeX renderer; host callback optional |
-| [`markora-extension-alerts`](./packages/extension-alerts/README.md) | Semantic `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION` blockquotes | Root and minimal | None |
+| [`markora-extension-alerts`](./packages/extension-alerts/README.md) | Compatibility re-export of `markora/alerts` (already built into root `markora` by default) | Root and minimal | None |
 | [`markora-extension-toc`](./packages/extension-toc/README.md) | A generated outline backed by `[TOC]` | Root and minimal | None |
 | [`markora-extension-html`](./packages/extension-html/README.md) | Exact-source CommonMark HTML atoms and bounded block previews | Root default runtime only | No HTML parser; previews require a host renderer and sanitizer |
 | [`markora-extension-diagrams`](./packages/extension-diagrams/README.md) | Semantic Mermaid, PlantUML, GeoJSON, TopoJSON, and STL fences | Root and minimal | No diagram engine; host callbacks optional |
@@ -129,6 +138,72 @@ editor.destroy();
 ```
 
 `ariaLabel` or `ariaLabelledBy` gives the inner editor its host-specific accessible name. `onChange` uses the default `"idle"` mode: document changes coalesce and full Markdown serialization stays out of the synchronous typing path. Idle delivery waits for 300 ms without another document change and retains a five-second first-change deadline, so ordinary typing bursts produce one latest snapshot without starving a continuously edited draft. Use the synchronous `update` event for dirty state and host UI, and call `getMarkdown()` only at an explicit snapshot boundary. Initial autofocus and selection are configured through `createEditor()` and are not replayed to subscriptions added after creation.
+
+## Callouts, slash commands, and collaborative editing
+
+### Native callout blocks
+
+Root `createEditor()` enables GitHub-style callout blocks (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) by default, with styles included in `markora/styles.css`. Pass `callouts: false` to disable them, or pass `callouts: { messages }` / `createAlertsExtension()` from `markora/alerts` to customize labels and call programmatic commands (`wrap`, `toggle`, `setKind`, `unwrap`). `markora/minimal` leaves callouts opt-in via `extensions: [createAlertsExtension()]` + `markora/alerts.css`.
+
+### Extensible slash commands
+
+Enable the `/` command palette with `slashCommands: true`, or customize it with `extraItems`, `exclude`, `transformItems`, `renderMenu`, or runtime `registerItem()` / `setEnabled()` via `markora/slash`:
+
+```ts
+import { createEditor } from "markora";
+import "markora/styles.css";
+
+const editor = createEditor({
+  element: hostElement,
+  slashCommands: {
+    extraItems: [
+      {
+        id: "date",
+        label: "Today's date",
+        group: "Common",
+        icon: "📅",
+        run({ view }) {
+          view.dispatch(view.state.tr.insertText(new Date().toISOString().slice(0, 10)));
+        },
+      },
+    ],
+  },
+});
+```
+
+### Collaborative (CRDT) editing
+
+`markora/collab` pairs Yjs with Markora's extension kernel for conflict-free multi-user editing, per-user undo/redo, and colored remote cursors (with high-contrast floating name badges in both ProseMirror text and active CodeMirror code blocks). It is transport-agnostic and ships built-in `createWebSocketSync` (`y-protocols` framing) and `createBroadcastChannelSync` (multi-tab/local) helpers:
+
+```ts
+import { createEditor } from "markora";
+import {
+  Awareness,
+  Y,
+  createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+} from "markora/collab";
+import "markora/styles.css";
+import "markora/collab.css";
+
+const doc = new Y.Doc();
+const awareness = new Awareness(doc);
+const collab = createCollabExtension({
+  doc,
+  awareness,
+  user: { name: "Ada", color: pickCollabColor("Ada") },
+});
+
+const editor = createEditor({ element: hostElement, extensions: [collab], slashCommands: true });
+const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms/notes", {
+  onSynced(synced) {
+    if (synced) editor.extensions.get(collab).commands.seedFromMarkdown("# Shared notes");
+  },
+});
+```
+
+See the full API reference in [`packages/core/README.md`](./packages/core/README.md#collaborative-crdt-editing) and the self-hosted relay server guide in [`packages/collab-server/README.md`](./packages/collab-server/README.md).
 
 ## Typing assistance and shortcuts
 
@@ -348,21 +423,11 @@ Useful scripts:
 
 ## Publishing
 
-The shared-atom release prepares the following separate packages on `https://registry.npmjs.org/`:
+`markora` (`packages/core`) is published to `https://registry.npmjs.org/` via `pnpm pack:core` and `pnpm publish:core` (`scripts/release-core.mjs`). Optional companion packages (`markora-extension-*`) are versioned and packed independently. `markora-ui`, `markora-app`, and `@markora/collab-server` are not published to npm (in particular, the unrelated npm package named `markora-ui` must not be overwritten).
 
-| Package | Version | Core peer dependency |
-| --- | --- | --- |
-| `markora` | `0.1.11` | — |
-| `markora-extension-components` | `0.0.4` | `^0.1.2` |
-| `markora-extension-frontmatter` | `0.0.1` | `^0.1.2` |
-| `markora-extension-toc` | `0.0.1` | `^0.1.2` |
-| `markora-extension-html` | `0.0.1` | `^0.1.2` |
-| `markora-extension-math` | `0.0.1` | `^0.1.2` |
-| `markora-extension-footnotes` | `0.0.1` | `^0.1.2` |
+Core stays within the backward-compatible pre-1.0 `0.1.x` line so companion extensions declaring `markora: "^0.1.0"` remain compatible.
 
-Core stays within the backward-compatible pre-1.0 `0.1` line; the additive extension API independently advances to `1.5.0`. Migrated extensions require the new core because earlier packages do not export `createAtomView`. Their schema, Markdown, and public command contracts are unchanged. The five initial extension releases were unpublished when checked on 2026-10-23; verify registry availability and account permissions again before publishing. Alerts, diagrams, renderers, and UI are outside this release. In particular, the unrelated npm package named `markora-ui` must not be overwritten.
-
-**Preparation is not release approval:** verify the unit, browser, package, and performance gates on the release commit. The [atom migration verification](./docs/atom-node-view-plan.md#phases-24-verification-2026-10-23) records historical results, including the original failing browser runs; it does not replace fresh release checks. Do not silently waive failing gates.
+**Preparation is not release approval:** verify the unit, browser, package, and performance gates on the release commit before publishing.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -370,22 +435,12 @@ pnpm check
 pnpm release:check
 pnpm test:browser:required
 
-# Build and pack without publishing or requiring npm credentials.
+# Build and pack core without publishing or requiring npm credentials:
 pnpm pack:core
-for extension in components frontmatter toc html math footnotes; do
-  (umask 022; pnpm --filter "markora-extension-$extension" exec npm pack --pack-destination ../../artifacts/npm) || exit 1
-done
-(cd artifacts/npm && sha256sum markora-extension-components-0.0.4.tgz markora-extension-{frontmatter,toc,html,math,footnotes}-0.0.1.tgz > extensions.sha256)
 
 # Only after all release gates pass and the artifact is approved:
 npm login --registry=https://registry.npmjs.org/
-npm publish ./artifacts/npm/markora-0.1.11.tgz --access public --tag latest --registry=https://registry.npmjs.org/
-npm publish ./artifacts/npm/markora-extension-components-0.0.4.tgz --access public --tag latest --registry=https://registry.npmjs.org/
-
-# Optional first releases, only when those packages are intended for publication:
-for extension in frontmatter toc html math footnotes; do
-  npm publish "./artifacts/npm/markora-extension-$extension-0.0.1.tgz" --access public --tag latest --registry=https://registry.npmjs.org/ || exit 1
-done
+npm publish ./artifacts/npm/markora-<version>.tgz --access public --tag latest --registry=https://registry.npmjs.org/
 ```
 
 `pack:core` checks the core build, public types, Node ESM imports, and runtime/package version agreement. It builds with a standard `022` umask so packaged files are readable, then writes the tarball and a `.sha256` checksum under the ignored `artifacts/npm/` directory. Publish the reviewed tarball rather than rebuilding from a different working tree. `pack:core` is not a replacement for the unit, browser, packed-consumer, accessibility, or performance gates, and no failing gate should be silently waived. `publish:core` explicitly builds, packs, and publishes only the core artifact; it is not part of preparation.
