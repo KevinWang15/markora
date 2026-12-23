@@ -382,4 +382,78 @@ test.describe("collaborative editing end-to-end", () => {
       await charliePage.close().catch(() => {});
     }
   });
+
+  test("@required navigates slash menu with ArrowDown/ArrowUp and executes with Enter near managed blocks", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+
+    await page.goto("/demo");
+    const editor = page.locator("#editor .ProseMirror");
+    await expect(editor).toBeVisible();
+
+    // 1) Directly ABOVE a code block: ArrowDown + ArrowUp + Enter selects Divider without jumping into the code block.
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("```ts");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("const x = 1;");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/");
+
+    const menu = page.locator(".mdw-slash-menu");
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.mdw-slash-item[data-active="true"]')).toHaveAttribute("data-slash-id", "ordered-list");
+
+    await page.keyboard.press("ArrowDown"); // bullet-list
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.mdw-slash-item[data-active="true"]')).toHaveAttribute("data-slash-id", "bullet-list");
+
+    await page.keyboard.press("ArrowDown"); // code-block
+    await page.keyboard.press("ArrowDown"); // quote
+    await page.keyboard.press("ArrowDown"); // divider
+    await page.keyboard.press("ArrowDown"); // link
+    await page.keyboard.press("ArrowUp");   // back to divider
+    await expect(page.locator('.mdw-slash-item[data-active="true"]')).toHaveAttribute("data-slash-id", "divider");
+
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(editor.locator("hr")).toHaveCount(1);
+
+    // 2) Directly BELOW a horizontal rule: ArrowUp wraps cleanly inside the menu instead of jumping onto the HR.
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("---");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("ArrowUp");
+    await expect(menu).toBeVisible();
+    const wrappedId = await page.locator('.mdw-slash-item[data-active="true"]').getAttribute("data-slash-id");
+    expect(wrappedId).toBe("callout-caution");
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(editor.locator('.mdw-alert[data-mdw-alert-kind="caution"]')).toHaveCount(1);
+
+    // 3) Inside a callout: ArrowDown + Enter inserts a bullet list cleanly without exiting the callout.
+    await page.keyboard.type("/");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.mdw-slash-item[data-active="true"]')).toHaveAttribute("data-slash-id", "bullet-list");
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await page.keyboard.type("Keyboard slash item");
+    await expect(editor.locator('.mdw-alert[data-mdw-alert-kind="caution"] ul li')).toContainText("Keyboard slash item");
+
+    expect(errors).toEqual([]);
+  });
 });

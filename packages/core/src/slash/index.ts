@@ -906,6 +906,59 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         },
       };
 
+      const handleSlashKeyDown = (view: EditorView, event: KeyboardEvent): boolean => {
+        if (
+          !activeState
+          || !attachedEditor
+          || event.defaultPrevented
+          || view.composing
+          || event.isComposing
+          || event.keyCode === 229
+          || event.altKey
+          || event.ctrlKey
+          || event.metaKey
+          || event.shiftKey
+        ) {
+          return false;
+        }
+        const { items, activeIndex } = activeState;
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu(true);
+          return true;
+        }
+
+        if (items.length === 0) return false;
+
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(stepActiveIndex(items, activeIndex, 1, attachedEditor, view.state));
+          return true;
+        }
+
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(stepActiveIndex(items, activeIndex, -1, attachedEditor, view.state));
+          return true;
+        }
+
+        if (event.key === "Enter" || event.key === "Tab") {
+          event.preventDefault();
+          event.stopPropagation();
+          const chosen = items[Math.min(activeIndex, items.length - 1)];
+          if (chosen) {
+            executeItem(chosen);
+          }
+          return true;
+        }
+
+        return false;
+      };
+
       return {
         commands,
         state: stateApi,
@@ -988,42 +1041,12 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
                 );
                 return DecorationSet.create(editorState.doc, [widget]);
               },
-              handleKeyDown(view, event) {
-                if (!activeState || !attachedEditor || event.isComposing) return false;
-                const { items, activeIndex } = activeState;
-
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  closeMenu(true);
-                  return true;
-                }
-
-                if (items.length === 0) return false;
-
-                if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  setActiveIndex(stepActiveIndex(items, activeIndex, 1, attachedEditor, view.state));
-                  return true;
-                }
-
-                if (event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setActiveIndex(stepActiveIndex(items, activeIndex, -1, attachedEditor, view.state));
-                  return true;
-                }
-
-                if (event.key === "Enter" || event.key === "Tab") {
-                  event.preventDefault();
-                  const chosen = items[Math.min(activeIndex, items.length - 1)];
-                  if (chosen) {
-                    executeItem(chosen);
-                  }
-                  return true;
-                }
-
-                return false;
-              },
+              handleKeyDown: handleSlashKeyDown,
               handleDOMEvents: {
+                // Run before document-level navigation plugins (e.g. element
+                // interaction ArrowUp/ArrowDown/Escape around managed blocks)
+                // whenever the slash menu is visibly open.
+                keydown: handleSlashKeyDown,
                 blur() {
                   if (activeState) {
                     closeMenu(true);

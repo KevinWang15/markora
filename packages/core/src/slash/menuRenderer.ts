@@ -47,7 +47,6 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
   let renderedShowGroups: boolean | null = null;
   let renderedButtons: HTMLButtonElement[] = [];
   let renderedActiveIndex = -1;
-  let pointerMovedSinceOpen = false;
   let lastPointerX = -1;
   let lastPointerY = -1;
   let currentSelect: ((item: SlashCommandItem) => void) | null = null;
@@ -60,7 +59,6 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
     renderedShowGroups = null;
     renderedButtons = [];
     renderedActiveIndex = -1;
-    pointerMovedSinceOpen = false;
     lastPointerX = -1;
     lastPointerY = -1;
   };
@@ -76,10 +74,18 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
       event.preventDefault();
     });
     el.addEventListener("pointermove", (event) => {
-      if (event.clientX !== lastPointerX || event.clientY !== lastPointerY) {
-        lastPointerX = event.clientX;
-        lastPointerY = event.clientY;
-        pointerMovedSinceOpen = true;
+      // Only let real pointer motion change the active item, so a stationary
+      // cursor never fights ArrowUp/ArrowDown navigation (even while scrolling).
+      if (event.clientX === lastPointerX && event.clientY === lastPointerY) return;
+      lastPointerX = event.clientX;
+      lastPointerY = event.clientY;
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>(".mdw-slash-item")
+        : null;
+      if (!target || target.disabled) return;
+      const idx = renderedButtons.indexOf(target);
+      if (idx >= 0 && idx !== renderedActiveIndex) {
+        currentSetActiveIndex?.(idx);
       }
     });
     const rootNode = options.hostElement.getRootNode();
@@ -150,7 +156,16 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
     if (nextBtn) {
       nextBtn.dataset.active = "true";
       nextBtn.setAttribute("aria-selected", "true");
-      if (typeof nextBtn.scrollIntoView === "function") {
+      if (menuEl && menuEl.clientHeight > 0) {
+        const itemTop = nextBtn.offsetTop;
+        const itemBottom = itemTop + nextBtn.offsetHeight;
+        const pad = 6;
+        if (itemTop - pad < menuEl.scrollTop) {
+          menuEl.scrollTop = Math.max(0, itemTop - pad);
+        } else if (itemBottom + pad > menuEl.scrollTop + menuEl.clientHeight) {
+          menuEl.scrollTop = itemBottom + pad - menuEl.clientHeight;
+        }
+      } else if (typeof nextBtn.scrollIntoView === "function") {
         nextBtn.scrollIntoView({ block: "nearest" });
       }
     }
@@ -196,7 +211,7 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
       renderedActiveIndex = -1;
       let lastGroup: string | null = null;
 
-      state.items.forEach((item, index) => {
+      state.items.forEach((item) => {
         const group = item.group ?? "";
         if (showGroups && group && group !== lastGroup) {
           const heading = options.ownerDocument.createElement("div");
@@ -250,11 +265,6 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
           btn.append(badge);
         }
 
-        btn.addEventListener("pointerenter", () => {
-          if (pointerMovedSinceOpen && !btn.disabled && renderedActiveIndex !== index) {
-            currentSetActiveIndex?.(index);
-          }
-        });
         btn.addEventListener("click", () => {
           if (!btn.disabled) {
             currentSelect?.(item);

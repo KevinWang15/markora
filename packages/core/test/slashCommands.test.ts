@@ -1,3 +1,4 @@
+import { TextSelection } from "prosemirror-state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEditor, type MarkdownEditor } from "../src";
 import {
@@ -274,5 +275,77 @@ describe("markora/slash extensible slash commands", () => {
     pressKey(editor, "Enter");
     expect(ran).toEqual(["fourth"]);
     expect(handle.state.isOpen()).toBe(false);
+  });
+
+  it("handles ArrowDown, ArrowUp, Escape, and Enter when adjacent to managed blocks or inside a callout", () => {
+    const replaceRangeWithSlash = (editor: MarkdownEditor, from: number, to: number) => {
+      const tr = editor.view.state.tr.insertText("/", from, to);
+      tr.setSelection(TextSelection.create(tr.doc, from + 1));
+      editor.view.dispatch(tr);
+    };
+
+    // 1) Paragraph directly ABOVE a fenced code block: ArrowDown must navigate the menu, not jump into the code block.
+    const aboveCode = track(createEditor({
+      element: createHost(),
+      markdown: "placeholder\n\n```ts\nconst x = 1;\n```",
+      slashCommands: true,
+    }));
+    replaceRangeWithSlash(aboveCode, 1, 1 + "placeholder".length);
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]')?.dataset.slashId)
+      .toBe("ordered-list");
+
+    pressKey(aboveCode, "ArrowDown");
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]')?.dataset.slashId)
+      .toBe("bullet-list");
+
+    pressKey(aboveCode, "ArrowDown");
+    pressKey(aboveCode, "ArrowUp");
+    expect(document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]')?.dataset.slashId)
+      .toBe("bullet-list");
+
+    pressKey(aboveCode, "Enter");
+    expect(document.querySelector(".mdw-slash-menu")).toBeNull();
+    expect(aboveCode.getMarkdown()).toMatch(/^[*+-] /m);
+    expect(aboveCode.getMarkdown()).toContain("```ts");
+    aboveCode.destroy();
+
+    // 2) Paragraph directly BELOW a horizontal rule: ArrowUp must wrap inside the menu, not jump onto the HR.
+    const belowHr = track(createEditor({
+      element: createHost(),
+      markdown: "---\n\nplaceholder",
+      slashCommands: true,
+    }));
+    const endPos = belowHr.view.state.doc.content.size - 1;
+    replaceRangeWithSlash(belowHr, endPos - "placeholder".length, endPos);
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    pressKey(belowHr, "ArrowUp");
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    const wrappedActive = document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]');
+    expect(wrappedActive?.dataset.slashId).toBe("callout-caution");
+    pressKey(belowHr, "ArrowDown");
+    expect(document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]')?.dataset.slashId)
+      .toBe("ordered-list");
+    belowHr.destroy();
+
+    // 3) Paragraph INSIDE a callout: ArrowDown/ArrowUp/Escape must operate on the menu, not leave or select the callout.
+    const insideCallout = track(createEditor({
+      element: createHost(),
+      markdown: "> [!NOTE]\n> placeholder",
+      slashCommands: true,
+    }));
+    const calloutTextEnd = insideCallout.view.state.doc.content.size - 2;
+    replaceRangeWithSlash(insideCallout, calloutTextEnd - "placeholder".length, calloutTextEnd);
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    pressKey(insideCallout, "ArrowDown");
+    expect(document.querySelector(".mdw-slash-menu")).not.toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('.mdw-slash-item[data-active="true"]')?.dataset.slashId)
+      .toBe("bullet-list");
+    pressKey(insideCallout, "Escape");
+    expect(document.querySelector(".mdw-slash-menu")).toBeNull();
+    // Caret should still be a text selection inside the callout, not a NodeSelection of the callout.
+    expect(insideCallout.view.state.selection.empty).toBe(true);
+    expect(insideCallout.getMarkdown()).toContain("> /");
   });
 });
