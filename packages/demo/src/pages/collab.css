@@ -121,6 +121,12 @@
   background: var(--surface, #ffffff);
   overflow: hidden;
   min-width: 0;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.collab-pane:focus-within {
+  border-color: var(--mdw-color-focus, var(--accent, #2563eb));
+  box-shadow: 0 0 0 2px var(--mdw-color-focus-soft, rgba(9, 105, 218, 0.14));
 }
 
 .collab-pane-bar {
@@ -204,16 +210,26 @@
 }
 
 .collab-editor-host {
-  min-height: 400px;
-  padding: 1.5rem 1.5rem 1.25rem;
+  min-height: 440px;
+  padding: 0;
   background: var(--mdw-editor-background, var(--surface, #ffffff));
+  --mdw-editor-padding: 28px 28px 24px;
+  --mdw-editor-radius: 0px;
+  --mdw-border-width: 0px;
 }
 
-.collab-editor-host .ProseMirror {
-  min-height: 360px;
+.collab-editor-host.mdw-host > .ProseMirror {
+  min-height: 440px;
   border: 0;
   border-radius: 0;
-  padding: 0;
+  box-shadow: none;
+}
+
+.collab-editor-host.mdw-host > .ProseMirror:not([aria-readonly="true"][tabindex="-1"]):focus-visible {
+  border: 0;
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
 }
 
 .collab-markdown-preview {
@@ -227,7 +243,12 @@
 
 @media (max-width: 720px) {
   .collab-editor-host {
-    padding: 1rem 0.9rem;
+    min-height: 360px;
+    --mdw-editor-padding: 18px 14px;
+  }
+
+  .collab-editor-host.mdw-host > .ProseMirror {
+    min-height: 360px;
   }
 
   .collab-name-input {
