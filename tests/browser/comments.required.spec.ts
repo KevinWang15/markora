@@ -250,4 +250,87 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
 
     expect(errors).toEqual([]);
   });
+
+  test("@required inline suggestions (Suggesting mode), @mentions autocomplete, rich comment bodies, and JSON re-anchor reload", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+
+    // 1. Pre-seeded @ada mention pill & rich comment formatting render cleanly
+    await expect(editor.locator('.mdw-mention[data-mdw-mention-handle="ada"]')).toBeVisible();
+    await expect(page.locator(".mdw-comment-msg__body strong", { hasText: "rich comments" })).toBeVisible();
+    await expect(page.locator(".mdw-comment-msg__body code", { hasText: "editable: false" })).toBeVisible();
+    await expect(page.locator('.mdw-comment-msg__body .mdw-comment-mention[data-mdw-mention-handle="grace"]')).toBeVisible();
+
+    // 2. Pre-seeded tracked suggestion renders semantic <del>/<ins> while canonical Markdown stays clean
+    await expect(editor.locator('del.mdw-suggestion--delete[data-mdw-suggestion-id="demo-suggestion-1"]')).toContainText("self-hosted relay");
+    await expect(editor.locator('ins.mdw-suggestion--insert[data-mdw-suggestion-id="demo-suggestion-1"]')).toContainText("self-hosted Yjs relay");
+    const canonicalBefore = await page.locator('[data-comments-markdown="true"]').textContent();
+    expect(canonicalBefore).toContain("self-hosted relay");
+    expect(canonicalBefore).not.toContain("self-hosted Yjs relay");
+
+    // Switch to Suggesting mode -> Suggestions tab shows pending card -> Accept updates canonical Markdown!
+    await page.locator('button[data-comments-mode="suggesting"]').click();
+    await expect(page.locator('.mdw-suggestion-card[data-suggestion-id="demo-suggestion-1"]')).toBeVisible();
+    await page.locator('.mdw-suggestion-card[data-suggestion-id="demo-suggestion-1"] button[data-mdw-suggestion-action="accept"]').click();
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+    await expect(page.locator('[data-comments-markdown="true"]')).toContainText("self-hosted Yjs relay");
+
+    // 3. Type a brand-new tracked insertion in Suggesting mode -> canonical Markdown stays untouched until Accepted!
+    const lastPara = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await lastPara.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Verified!");
+    await expect(editor.locator("ins.mdw-suggestion--insert")).toContainText("Verified!");
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).not.toContain("Verified!");
+
+    // Check Accepted preview tab shows "Verified!"
+    await page.locator('button[data-output-tab="accepted"]').click();
+    await expect(page.locator('[data-comments-accepted-markdown="true"]')).toContainText("Verified!");
+
+    // Reject the new suggestion via sidebar -> disappears cleanly
+    await page.locator('.mdw-suggestion-card button[data-mdw-suggestion-action="reject"]').first().click();
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+
+    // 4. Switch back to Editing mode and use @mention autocomplete in the editor
+    await page.locator('button[data-comments-mode="editing"]').click();
+    await lastPara.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" @gr");
+    await expect(page.locator(".mdw-mention-menu__item")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(editor.locator('.mdw-mention[data-mdw-mention-handle="grace"]')).toBeVisible();
+
+    // 5. Add a rich comment using @mention autocomplete in the sidebar composer
+    await page.locator('button[data-sidebar-tab="comments"]').click();
+    await selectTextInLocator(page, lastPara, "structured annotation layer");
+    await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
+    const draft = page.locator(".mdw-comment-card--draft textarea");
+    await draft.fill("Looks **great** `v2` @lin");
+    await expect(page.locator(".mdw-mention-menu__item")).toHaveCount(1);
+    await draft.press("Enter");
+    await expect(draft).toHaveValue("Looks **great** `v2` @linus ");
+    await page.locator('.mdw-comment-card--draft button[type="submit"]').click();
+
+    const activeCard = page.locator('.mdw-comment-card[data-active="true"]');
+    await expect(activeCard.locator(".mdw-comment-msg__body strong", { hasText: "great" })).toBeVisible();
+    await expect(activeCard.locator(".mdw-comment-msg__body code", { hasText: "v2" })).toBeVisible();
+    await expect(activeCard.locator('.mdw-comment-msg__body .mdw-comment-mention[data-mdw-mention-handle="linus"]')).toBeVisible();
+
+    // 6. Portable Comments JSON tab + Simulate reload & re-anchor preserves all highlights cleanly
+    await page.locator('button[data-output-tab="json"]').click();
+    await expect(page.locator('[data-comments-json="true"]')).toContainText("structured annotation layer");
+    await page.locator('button[data-comments-reanchor="true"]').click();
+    await expect(page.locator(".comments-status-toast")).toContainText("re-anchored 4/4 highlight threads");
+
+    expect(errors).toEqual([]);
+  });
 });

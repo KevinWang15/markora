@@ -21,10 +21,12 @@ import {
   createCommentsPanel,
   type CommentsPanelHandle,
 } from "markora/comments";
+import { createMentionsExtension, type MentionItem } from "markora/mentions";
 import type { SlashCommandItem } from "markora/slash";
 import { createDefaultUi } from "markora-ui";
 import "markora/collab.css";
 import "markora/comments.css";
+import "markora/mentions.css";
 import "../pages/collab.css";
 
 const DEFAULT_PLAYGROUND_WS_BASE =
@@ -210,6 +212,12 @@ export function CollaborativePlayground() {
   const initialIdentityRef = useRef({ name: effectiveName, color: userColor });
 
   const [peers, setPeers] = useState<readonly CollabPeer[]>([]);
+  const peersRef = useRef<readonly CollabPeer[]>([]);
+  peersRef.current = peers;
+
+  useEffect(() => {
+    commentsPanelRef.current?.refresh();
+  }, [peers]);
   const [wsStatus, setWsStatus] = useState<WebSocketSyncStatus>("disconnected");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -247,8 +255,29 @@ export function CollaborativePlayground() {
       onPeersChange: setPeers,
     });
 
+    const resolveCollabMentions = (): readonly MentionItem[] => {
+      const seen = new Set<string>();
+      const list: MentionItem[] = [];
+      const addCandidate = (id: string, name: string, color: string, description: string) => {
+        const handle = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || id;
+        if (seen.has(handle)) return;
+        seen.add(handle);
+        list.push({ id, handle, label: name, description, color });
+      };
+      addCandidate("self", initialIdentityRef.current.name, initialIdentityRef.current.color, "You (in room)");
+      for (const peer of peersRef.current) {
+        addCandidate(`peer-${peer.clientId}`, peer.user.name, peer.user.color, "Live in room");
+      }
+      return list;
+    };
+
+    const mentions = createMentionsExtension({
+      items: resolveCollabMentions,
+    });
+
     const comments = createCommentsExtension({
       currentUser: () => initialIdentityRef.current,
+      mentions: resolveCollabMentions,
       allowInReadOnly: true,
       onThreadsChange: (threads) => {
         setCommentCount(threads.filter((t) => t.status === "open").length);
@@ -269,7 +298,7 @@ export function CollaborativePlayground() {
       attributes: urlConfig.readOnly ? { role: "document", tabindex: "-1" } : {},
       slashCommands: { extraItems: CUSTOM_SLASH_ITEMS },
       ui: createDefaultUi(),
-      extensions: [collab, comments],
+      extensions: [collab, mentions, comments],
       onChange: (nextMd) => setMarkdown(nextMd),
     });
 
@@ -285,6 +314,7 @@ export function CollaborativePlayground() {
         comments,
         container: commentsPanelHostRef.current,
         currentUser: () => initialIdentityRef.current,
+        mentions: resolveCollabMentions,
         title: "Synced comments",
       });
       commentsPanelRef.current = panel;

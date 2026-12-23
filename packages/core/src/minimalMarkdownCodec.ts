@@ -23,6 +23,7 @@ import {
 } from "./extensionApi";
 import type { ResolvedMarkdownEditorExtension } from "./extensionResolver";
 import type { MarkdownEditorCodec } from "./markdownCodec";
+import { remapSourceMapToOriginalDoc } from "./markdownSourceMap";
 import {
   combineMarkdownSerializerEscapePatterns,
   compileMarkdownEditorParserTokens,
@@ -405,7 +406,30 @@ export function createMinimalMarkdownCodec(
     },
   };
 
+  const serializerDocTransforms: Array<(doc: ProseMirrorNode) => ProseMirrorNode> = [];
+
   for (const { definition } of extensions) {
+    const docTransform = definition.markdown?.serializer?.transformDoc;
+    if (typeof docTransform === "function") {
+      const wrapped = wrapMarkdownEditorExtensionRuntimeCallback(docTransform, {
+        phase: "serialize",
+        extension: definition.name,
+        contribution: `${definition.name}/transformDoc`,
+      });
+      serializerDocTransforms.push((currentDoc) => {
+        const next = wrapped(currentDoc);
+        if (!next || typeof next !== "object" || next.type !== schema.topNodeType) {
+          throw new MarkdownEditorExtensionError({
+            code: "EXTENSION_RUNTIME_FAILED",
+            phase: "serialize",
+            extension: definition.name,
+            contribution: `${definition.name}/transformDoc`,
+            message: `Extension "${definition.name}" transformDoc must return a valid ProseMirror document node.`,
+          });
+        }
+        return next;
+      });
+    }
     for (const [name, serializer] of Object.entries(
       definition.markdown?.serializer?.nodes ?? {},
     )) {
@@ -513,14 +537,27 @@ export function createMinimalMarkdownCodec(
       : sanitized;
   };
 
+  const prepareDocForSerialize = (doc: ProseMirrorNode): ProseMirrorNode => {
+    let current = doc;
+    for (const transform of serializerDocTransforms) {
+      current = transform(current);
+    }
+    return current;
+  };
+
   return Object.freeze({
     schema,
     tokenizer,
     parser,
     serializer,
     parse,
-    serialize: (doc: ProseMirrorNode) => serializer.serialize(doc),
-    serializeWithSourceMap: (doc: ProseMirrorNode) => serializer.serializeWithSourceMap(doc),
+    projectDoc: prepareDocForSerialize,
+    serialize: (doc: ProseMirrorNode) => serializer.serialize(prepareDocForSerialize(doc)),
+    serializeWithSourceMap: (doc: ProseMirrorNode) => {
+      const projected = prepareDocForSerialize(doc);
+      const rawMap = serializer.serializeWithSourceMap(projected);
+      return projected === doc ? rawMap : remapSourceMapToOriginalDoc(doc, projected, rawMap);
+    },
     createImportedContentSanitizerPlugin() {
       return new Plugin({
         props: {

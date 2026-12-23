@@ -1,6 +1,17 @@
 import type { MarkdownEditor } from "../editorApi";
 import type { MarkdownEditorExtension } from "../extension-api";
+import {
+  attachMentionAutocomplete,
+  type InputMentionAutocompleteHandle,
+} from "../mentions/inputAutocomplete";
+import type { MentionSource } from "../mentions/types";
 import { sanitizeHighlightColor } from "./anchor";
+import {
+  bindCommentFormattingShortcuts,
+  renderRichCommentBody,
+  wrapTextareaSelection,
+  type RichCommentMentionClickEvent,
+} from "./richText";
 import {
   HIGHLIGHT_COLOR_PRESETS,
   type CommentAuthor,
@@ -29,6 +40,16 @@ export type CommentsPanelOptions = Readonly<{
   colors?: readonly HighlightColorPreset[];
   /** Optional custom permission check for editing/deleting an existing message. */
   canEditMessage?: (message: CommentMessage, thread: CommentThread) => boolean;
+  /** Optional `@mention` directory/search source for composer/reply autocomplete & pills. */
+  mentions?: MentionSource;
+  /** Render safe inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, `@mentions`). Default: `true`. */
+  richBody?: boolean;
+  /** Show compact formatting buttons (`B`, `I`, `<>`, `@`) in the draft composer. Default: `true`. */
+  formattingToolbar?: boolean;
+  /** Portal container for `@mention` autocomplete popups. Defaults to ShadowRoot or `document.body`. */
+  portalRoot?: HTMLElement | ShadowRoot;
+  /** Called when a user clicks a rendered `@mention` pill inside a comment body. */
+  onMentionClick?: (event: RichCommentMentionClickEvent) => void;
 }>;
 
 export type CommentsPanelHandle = Readonly<{
@@ -113,6 +134,25 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
   let shouldFocusEdit = false;
   const replyDrafts = new Map<string, string>();
   let lastScrolledActiveId: string | null = null;
+  const activeAutocompletes: InputMentionAutocompleteHandle[] = [];
+  const richBodyEnabled = options.richBody !== false;
+  const formattingToolbarEnabled = options.formattingToolbar !== false;
+
+  const clearAutocompletes = () => {
+    while (activeAutocompletes.length > 0) {
+      activeAutocompletes.pop()?.destroy();
+    }
+  };
+
+  const attachMentionsIfConfigured = (input: HTMLTextAreaElement | HTMLInputElement) => {
+    if (!options.mentions) return;
+    activeAutocompletes.push(
+      attachMentionAutocomplete(input, {
+        items: options.mentions,
+        portalRoot: options.portalRoot,
+      }),
+    );
+  };
 
   let lastRenderedThreads = api.state.getThreads({ status: "all", includeOrphaned: true });
   let lastRenderedActiveId = api.state.getActiveThreadId();
@@ -238,9 +278,52 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     const textarea = ownerDocument.createElement("textarea");
     textarea.className = "mdw-comment-card__textarea mdw-comment-card__draft-input";
     textarea.rows = 3;
-    textarea.placeholder = "Add a comment…";
+    textarea.placeholder = options.mentions
+      ? "Add a comment… (**bold**, `code`, @mention)"
+      : "Add a comment… (**bold**, `code`)";
     textarea.value = draftBody;
     textarea.setAttribute("aria-label", "New comment");
+    bindCommentFormattingShortcuts(textarea);
+    attachMentionsIfConfigured(textarea);
+
+    let formatBar: HTMLDivElement | null = null;
+    if (formattingToolbarEnabled) {
+      formatBar = ownerDocument.createElement("div");
+      formatBar.className = "mdw-comment-format-bar";
+      formatBar.setAttribute("role", "toolbar");
+      formatBar.setAttribute("aria-label", "Comment formatting");
+
+      const addFmtBtn = (label: string, title: string, onClick: () => void, extraClass = "") => {
+        const b = ownerDocument.createElement("button");
+        b.type = "button";
+        b.className = `mdw-comment-format-btn${extraClass ? ` ${extraClass}` : ""}`;
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute("aria-label", title);
+        b.addEventListener("mousedown", (e) => e.preventDefault());
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          onClick();
+        });
+        formatBar!.append(b);
+      };
+
+      addFmtBtn("B", "Bold (Ctrl+B)", () => wrapTextareaSelection(textarea, "**", "**", "bold"), "mdw-comment-format-btn--bold");
+      addFmtBtn("I", "Italic (Ctrl+I)", () => wrapTextareaSelection(textarea, "*", "*", "italic"), "mdw-comment-format-btn--italic");
+      addFmtBtn("</>", "Inline code (Ctrl+E)", () => wrapTextareaSelection(textarea, "`", "`", "code"), "mdw-comment-format-btn--code");
+      if (options.mentions) {
+        addFmtBtn("@", "Mention someone", () => {
+          const pos = textarea.selectionEnd ?? textarea.value.length;
+          const before = textarea.value.slice(0, pos);
+          const prefix = before.length > 0 && !/\s$/.test(before) ? " @" : "@";
+          textarea.value = `${before}${prefix}${textarea.value.slice(pos)}`;
+          const next = pos + prefix.length;
+          textarea.focus();
+          textarea.setSelectionRange(next, next);
+          textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+    }
 
     const footer = ownerDocument.createElement("div");
     footer.className = "mdw-comment-card__composer-footer";
@@ -330,7 +413,11 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
     actions.append(cancelBtn, submitBtn);
     footer.append(colorRow, actions);
-    card.append(quote, textarea, footer);
+    if (formatBar) {
+      card.append(quote, textarea, formatBar, footer);
+    } else {
+      card.append(quote, textarea, footer);
+    }
 
     if (shouldFocusDraft) {
       shouldFocusDraft = false;
@@ -385,7 +472,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
     card.addEventListener("click", (event) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("button, textarea, input, form")) return;
+      if (target?.closest("button, a, textarea, input, form")) return;
       activateCard();
     });
 
@@ -543,6 +630,8 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           input.rows = 2;
           input.value = editingMessage.draft;
           input.setAttribute("aria-label", "Edit comment");
+          bindCommentFormattingShortcuts(input);
+          attachMentionsIfConfigured(input);
           input.addEventListener("input", () => {
             if (editingMessage) editingMessage.draft = input.value;
           });
@@ -574,6 +663,18 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
             render();
           });
 
+          input.addEventListener("keydown", (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              editForm.requestSubmit?.();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              editingMessage = null;
+              shouldFocusEdit = false;
+              render();
+            }
+          });
+
           editBtns.append(cancelEdit, saveEdit);
           editForm.append(input, editBtns);
           row.append(editForm);
@@ -588,9 +689,18 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
             });
           }
         } else {
-          const textEl = ownerDocument.createElement("p");
+          const textEl = ownerDocument.createElement("div");
           textEl.className = "mdw-comment-msg__body";
-          textEl.textContent = msg.body;
+          if (richBodyEnabled) {
+            textEl.append(
+              renderRichCommentBody(ownerDocument, msg.body, {
+                mentions: options.mentions,
+                onMentionClick: options.onMentionClick,
+              }),
+            );
+          } else {
+            textEl.textContent = msg.body;
+          }
           row.append(textEl);
         }
 
@@ -608,9 +718,14 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       const replyInput = ownerDocument.createElement("input");
       replyInput.type = "text";
       replyInput.className = "mdw-comment-card__reply-input";
-      replyInput.placeholder = thread.comments.length === 0 ? "Add a comment…" : "Reply…";
+      replyInput.placeholder = thread.comments.length === 0
+        ? "Add a comment…"
+        : options.mentions
+          ? "Reply… (type @ to mention)"
+          : "Reply…";
       replyInput.value = replyDrafts.get(thread.id) ?? "";
       replyInput.setAttribute("aria-label", replyInput.placeholder);
+      attachMentionsIfConfigured(replyInput);
 
       const sendBtn = ownerDocument.createElement("button");
       sendBtn.type = "submit";
@@ -682,6 +797,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     }
 
     const focusToRestore = captureFocusState();
+    clearAutocompletes();
     renderTabs(allThreads);
 
     const filtered = allThreads.filter((thread) => {
@@ -784,6 +900,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      clearAutocompletes();
       unsubscribe();
       replyDrafts.clear();
       root.remove();

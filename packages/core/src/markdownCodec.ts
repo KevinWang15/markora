@@ -44,7 +44,11 @@ import {
   type OpaqueMarkdownKind,
 } from "./opaqueMarkdown";
 import { createMarkdownEditorSourceEnvironment } from "./markdownSource";
-import { serializeStateWithSourceMap, type MarkdownSourceMap } from "./markdownSourceMap";
+import {
+  remapSourceMapToOriginalDoc,
+  serializeStateWithSourceMap,
+  type MarkdownSourceMap,
+} from "./markdownSourceMap";
 import {
   normalizeMarkdownEditorResources,
   sanitizeResourceUrl,
@@ -713,6 +717,7 @@ export type MarkdownEditorCodec = Readonly<{
   parser: MarkdownParser;
   serializer: MarkdownSerializer;
   parse(markdown: string): ProseMirrorNode | null;
+  projectDoc(doc: ProseMirrorNode): ProseMirrorNode;
   serialize(doc: ProseMirrorNode): string;
   serializeWithSourceMap(doc: ProseMirrorNode): MarkdownSourceMap;
   createImportedContentSanitizerPlugin(): Plugin;
@@ -1232,9 +1237,32 @@ const serializerMarks: Record<
   strike: { open: "~~", close: "~~", mixable: true, expelEnclosingWhitespace: true },
 };
 
+const serializerDocTransforms: Array<(doc: ProseMirrorNode) => ProseMirrorNode> = [];
+
 for (const { definition } of resolvedExtensions) {
   const nodeSerializers = definition.markdown?.serializer?.nodes ?? {};
   const markSerializers = definition.markdown?.serializer?.marks ?? {};
+  const docTransform = definition.markdown?.serializer?.transformDoc;
+  if (typeof docTransform === "function") {
+    const wrapped = wrapMarkdownEditorExtensionRuntimeCallback(docTransform, {
+      phase: "serialize",
+      extension: definition.name,
+      contribution: `${definition.name}/transformDoc`,
+    });
+    serializerDocTransforms.push((currentDoc) => {
+      const next = wrapped(currentDoc);
+      if (!next || typeof next !== "object" || next.type !== schema.topNodeType) {
+        throw new MarkdownEditorExtensionError({
+          code: "EXTENSION_RUNTIME_FAILED",
+          phase: "serialize",
+          extension: definition.name,
+          contribution: `${definition.name}/transformDoc`,
+          message: `Extension "${definition.name}" transformDoc must return a valid ProseMirror document node.`,
+        });
+      }
+      return next;
+    });
+  }
 
   for (const [name, serializer] of Object.entries(nodeSerializers)) {
     if (serializerNodes[name] || nodeOwners.get(name) !== definition.name) {
@@ -1544,17 +1572,28 @@ function createImportedContentSanitizerPlugin() {
   });
 }
 
+  const prepareDocForSerialize = (doc: ProseMirrorNode): ProseMirrorNode => {
+    let current = doc;
+    for (const transform of serializerDocTransforms) {
+      current = transform(current);
+    }
+    return current;
+  };
+
   return Object.freeze({
     schema,
     tokenizer: markdownTokenizer,
     parser: markdownParser,
     serializer: markdownSerializer,
     parse: parseMarkdown,
+    projectDoc: prepareDocForSerialize,
     serialize(doc: ProseMirrorNode) {
-      return markdownSerializer.serialize(doc);
+      return markdownSerializer.serialize(prepareDocForSerialize(doc));
     },
     serializeWithSourceMap(doc: ProseMirrorNode) {
-      return markdownSerializer.serializeWithSourceMap(doc);
+      const projected = prepareDocForSerialize(doc);
+      const rawMap = markdownSerializer.serializeWithSourceMap(projected);
+      return projected === doc ? rawMap : remapSourceMapToOriginalDoc(doc, projected, rawMap);
     },
     createImportedContentSanitizerPlugin,
     createTableCellContentFromMarkdown,

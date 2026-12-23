@@ -208,7 +208,15 @@ See the full API reference in [`packages/core/README.md`](./packages/core/README
 
 ### Highlights & comments (`markora/comments`)
 
-Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four `@notelix/web-marker` overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()` from `markora/collab`. See [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
+Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four `@notelix/web-marker` overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, render safe rich Markdown comment bodies (`**bold**`, `*italic*`, `` `code` ``, links, bullet lists, and `@mentions` with autocomplete), re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()` from `markora/collab`. See [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
+
+### Inline suggestions / tracked changes (`markora/suggestions`)
+
+Opt-in Google Docs–style **Suggesting mode** tracks insertions (`<ins>`), deletions (`<del>`), and unified replacements using native ProseMirror marks — so Undo/Redo and Yjs collaboration work out of the box — while projecting canonical Markdown cleanly (`editor.getMarkdown()` excludes unaccepted edits by default). Includes a floating click-to-accept/reject popover and an optional `createSuggestionsPanel()` review sidebar. See [`packages/core/README.md`](./packages/core/README.md#inline-suggestions--tracked-changes-markorasuggestions).
+
+### `@mentions` (`markora/mentions`)
+
+Opt-in extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and comment/form inputs (`attachMentionAutocomplete`). Supports sync arrays and async search functions with stale-request cancellation, renders crisp inline `@handle` pills that round-trip to clean `@handle` Markdown (never matching emails or `@scope/pkg` names), and wires directly into `markora/comments` composers and reply boxes. See [`packages/core/README.md`](./packages/core/README.md#mentions-markoramentions).
 
 ## Typing assistance and shortcuts
 

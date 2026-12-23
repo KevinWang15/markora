@@ -438,6 +438,12 @@ export type MarkdownEditorMarkdownContribution = Readonly<{
     escapeExtraCharacters?: string;
     nodes?: Readonly<Record<string, MarkdownNodeSerializer>>;
     marks?: Readonly<Record<string, MarkdownMarkSerializer>>;
+    /**
+     * Optional document projection applied immediately before Markdown
+     * serialization (e.g. stripping unaccepted inline suggestions so canonical
+     * Markdown stays clean). Must return a valid ProseMirror `doc` node.
+     */
+    transformDoc?: (doc: ProseMirrorNode) => ProseMirrorNode;
   }>;
 }>;
 
@@ -1173,13 +1179,26 @@ function validateMarkdown(definition: Record<PropertyKey, unknown>, owner: strin
     }
 
     for (const key of Object.keys(serializer)) {
-      if (key !== "escapeExtraCharacters" && key !== "nodes" && key !== "marks") {
+      if (
+        key !== "escapeExtraCharacters"
+        && key !== "nodes"
+        && key !== "marks"
+        && key !== "transformDoc"
+      ) {
         invalidDefinition(`Unknown markdown.serializer key "${key}".`, {
           extension: owner,
           phase: "codec",
           contribution: key,
         });
       }
+    }
+
+    if (serializer.transformDoc !== undefined && typeof serializer.transformDoc !== "function") {
+      invalidDefinition("markdown.serializer.transformDoc must be a function.", {
+        extension: owner,
+        phase: "codec",
+        contribution: "transformDoc",
+      });
     }
 
     const escapeExtraCharacters = serializer.escapeExtraCharacters;

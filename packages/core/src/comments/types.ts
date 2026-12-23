@@ -1,4 +1,5 @@
 import type { MarkdownEditor } from "../editorApi";
+import type { MentionSource } from "../mentions/types";
 
 export type HighlightColorPreset = "yellow" | "green" | "blue" | "pink" | "purple";
 
@@ -196,6 +197,14 @@ export type CommentSelectionActionRenderer = (
   }>,
 ) => void | (() => void);
 
+export type CommentMentionedEvent = Readonly<{
+  threadId: string;
+  commentId: string;
+  handles: readonly string[];
+  body: string;
+  author: CommentAuthor;
+}>;
+
 export type CommentsExtensionOptions = Readonly<{
   /** Initial persisted threads re-anchored onto the document at mount time. */
   initialThreads?: readonly SerializedCommentThread[];
@@ -211,6 +220,11 @@ export type CommentsExtensionOptions = Readonly<{
   trimWhitespace?: boolean;
   /** Allow creating and managing highlights/comments while `editable: false`. Default: `true`. */
   allowInReadOnly?: boolean;
+  /**
+   * Optional mention candidates for `@` autocomplete inside the built-in
+   * inline comment composer.
+   */
+  mentions?: MentionSource;
   /**
    * Built-in floating Google Docs–style selection action pill ("Comment" +
    * quick highlight swatches). Default: `true`. Pass `false` for pure headless
@@ -231,6 +245,8 @@ export type CommentsExtensionOptions = Readonly<{
   onHighlightHover?: (event: CommentHighlightHoverEvent) => void;
   /** Called whenever a highlight is removed (including overlap deletion or merge). */
   onHighlightDeleted?: (thread: CommentThread, reason: CommentHighlightDeleteReason) => void;
+  /** Called whenever a new comment or reply mentions one or more `@handle`s. */
+  onMentioned?: (event: CommentMentionedEvent) => void;
   /**
    * Optional host callback invoked when the user clicks "Comment" in the
    * floating selection pill. When provided, skips the built-in inline composer

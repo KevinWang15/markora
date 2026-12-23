@@ -785,7 +785,7 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       throw new Error("Failed to parse Markdown into a ProseMirror document.");
     }
 
-    if (currentState.doc.eq(nextDoc)) {
+    if (currentState.doc.eq(nextDoc) || codec.projectDoc(currentState.doc).eq(nextDoc)) {
       return false;
     }
 

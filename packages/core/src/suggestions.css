@@ -1,0 +1,418 @@
+/* ============================================================================
+   Markora Inline Suggestions / Tracked Changes (`markora/suggestions.css`)
+   Google Docs–style tracked insertions, deletions, floating Accept/Reject
+   popover, and optional Suggestions review sidebar.
+   ============================================================================ */
+
+.mdw-host .mdw-suggestion {
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 110ms ease, box-shadow 110ms ease;
+}
+
+.mdw-host .mdw-suggestion--insert {
+  text-decoration: none;
+  background: rgba(22, 163, 74, 0.16);
+  color: inherit;
+  border-bottom: 2px solid rgba(22, 163, 74, 0.72);
+  padding: 0 1px;
+}
+
+.mdw-host .mdw-suggestion--delete {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgba(220, 38, 38, 0.85);
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--mdw-color-muted, #6b7280);
+  padding: 0 1px;
+}
+
+.mdw-host .mdw-suggestion--insert:has(.mdw-suggestion--hovered),
+.mdw-host .mdw-suggestion--insert:has(.mdw-suggestion--active),
+.mdw-host .mdw-suggestion--insert .mdw-suggestion--hovered,
+.mdw-host .mdw-suggestion--insert .mdw-suggestion--active {
+  background: rgba(22, 163, 74, 0.3);
+  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.45);
+}
+
+.mdw-host .mdw-suggestion--delete:has(.mdw-suggestion--hovered),
+.mdw-host .mdw-suggestion--delete:has(.mdw-suggestion--active),
+.mdw-host .mdw-suggestion--delete .mdw-suggestion--hovered,
+.mdw-host .mdw-suggestion--delete .mdw-suggestion--active {
+  background: rgba(239, 68, 68, 0.28);
+  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.45);
+}
+
+/* Floating Accept / Reject popover */
+.mdw-suggestion-popover {
+  z-index: 10025;
+  width: 296px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--mdw-color-border, rgba(15, 23, 42, 0.14));
+  background: var(--mdw-color-surface, #ffffff);
+  color: var(--mdw-color-text, #1f2328);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  font-family: var(--mdw-font-sans, system-ui, -apple-system, sans-serif);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.mdw-suggestion-popover__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mdw-suggestion-popover__author {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mdw-suggestion-popover__badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mdw-suggestion-popover__badge--insert {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.mdw-suggestion-popover__badge--delete {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.mdw-suggestion-popover__badge--replace {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.mdw-suggestion-popover__summary {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mdw-color-muted, #4b5563);
+  word-break: break-word;
+}
+
+.mdw-suggestion-popover__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mdw-suggestion-btn {
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.mdw-suggestion-btn--accept {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.mdw-suggestion-btn--accept:hover {
+  background: #15803d;
+}
+
+.mdw-suggestion-btn--reject {
+  background: transparent;
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.mdw-suggestion-btn--reject:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+/* Optional Suggestions review panel */
+.mdw-suggestions-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--mdw-font-sans, system-ui, -apple-system, sans-serif);
+  color: var(--mdw-color-text, #1f2328);
+}
+
+.mdw-suggestions-panel__header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mdw-suggestions-panel__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mdw-suggestions-panel__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mdw-suggestions-panel__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--mdw-color-surface-subtle, rgba(15, 23, 42, 0.08));
+  color: var(--mdw-color-muted, #4b5563);
+}
+
+.mdw-suggestions-panel__bulk {
+  display: flex;
+  gap: 6px;
+}
+
+.mdw-suggestions-panel__bulk .mdw-suggestion-btn {
+  flex: 1;
+}
+
+.mdw-suggestions-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mdw-suggestions-panel__empty {
+  padding: 20px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--mdw-color-border, rgba(15, 23, 42, 0.18));
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mdw-color-muted, #6b7280);
+  text-align: center;
+}
+
+.mdw-suggestion-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--mdw-color-border, rgba(15, 23, 42, 0.13));
+  background: var(--mdw-color-surface, #ffffff);
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mdw-suggestion-card:hover {
+  border-color: var(--mdw-color-border-strong, rgba(15, 23, 42, 0.25));
+}
+
+.mdw-suggestion-card[data-active="true"] {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+
+.mdw-suggestion-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mdw-suggestion-card__author-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mdw-suggestion-card__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mdw-suggestion-card__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mdw-suggestion-card__author {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mdw-suggestion-card__action-label {
+  font-size: 11px;
+  color: var(--mdw-color-muted, #6b7280);
+}
+
+.mdw-suggestion-card__actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mdw-suggestion-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--mdw-color-border, rgba(15, 23, 42, 0.14));
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.mdw-suggestion-icon-btn--accept {
+  color: #15803d;
+}
+
+.mdw-suggestion-icon-btn--accept:hover {
+  background: #16a34a;
+  color: #ffffff;
+  border-color: #16a34a;
+}
+
+.mdw-suggestion-icon-btn--reject {
+  color: #b91c1c;
+}
+
+.mdw-suggestion-icon-btn--reject:hover {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+.mdw-suggestion-card__diff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mdw-suggestion-card__chip {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  word-break: break-word;
+}
+
+.mdw-suggestion-card__chip--delete {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  text-decoration: line-through;
+}
+
+.mdw-suggestion-card__chip--insert {
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+/* Dark / Night / Auto theme contrast refinements */
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion--insert {
+  background: rgba(74, 222, 128, 0.22);
+  border-bottom-color: rgba(74, 222, 128, 0.8);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion--delete {
+  background: rgba(248, 113, 113, 0.22);
+  text-decoration-color: rgba(248, 113, 113, 0.9);
+  color: var(--mdw-color-muted, rgba(255, 255, 255, 0.65));
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover,
+.mdw-suggestion-popover:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) {
+  background: var(--mdw-color-surface, #1e2430);
+  color: var(--mdw-color-text, #e6edf3);
+  border-color: var(--mdw-color-border, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__summary,
+.mdw-suggestion-popover:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__summary {
+  color: var(--mdw-color-muted, #9da7b3);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-card__chip--insert,
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--insert,
+.mdw-suggestion-popover:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--insert {
+  color: #86efac;
+  background: rgba(74, 222, 128, 0.2);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-card__chip--delete,
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--delete,
+.mdw-suggestion-popover:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--delete {
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.2);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--replace,
+.mdw-suggestion-popover:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-popover__badge--replace {
+  color: #93c5fd;
+  background: rgba(96, 165, 250, 0.2);
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-icon-btn--accept {
+  color: #86efac;
+}
+
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-suggestion-icon-btn--reject {
+  color: #fca5a5;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-mdw-theme="auto"] .mdw-suggestion--insert {
+    background: rgba(74, 222, 128, 0.22);
+    border-bottom-color: rgba(74, 222, 128, 0.8);
+  }
+  [data-mdw-theme="auto"] .mdw-suggestion--delete {
+    background: rgba(248, 113, 113, 0.22);
+    text-decoration-color: rgba(248, 113, 113, 0.9);
+  }
+  [data-mdw-theme="auto"] .mdw-suggestion-popover,
+  .mdw-suggestion-popover[data-mdw-theme="auto"] {
+    background: var(--mdw-color-surface, #1e2430);
+    color: var(--mdw-color-text, #e6edf3);
+    border-color: var(--mdw-color-border, rgba(255, 255, 255, 0.14));
+  }
+  [data-mdw-theme="auto"] .mdw-suggestion-card__chip--insert,
+  [data-mdw-theme="auto"] .mdw-suggestion-icon-btn--accept {
+    color: #86efac;
+  }
+  [data-mdw-theme="auto"] .mdw-suggestion-card__chip--delete,
+  [data-mdw-theme="auto"] .mdw-suggestion-icon-btn--reject {
+    color: #fca5a5;
+  }
+}

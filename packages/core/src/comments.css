@@ -615,3 +615,110 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Rich comment bodies & @mention pills */
+.mdw-comment-rich__p {
+  margin: 0;
+}
+
+.mdw-comment-rich__p + .mdw-comment-rich__p,
+.mdw-comment-rich__p + .mdw-comment-rich__list,
+.mdw-comment-rich__list + .mdw-comment-rich__p {
+  margin-top: 6px;
+}
+
+.mdw-comment-rich__list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.mdw-comment-rich__code {
+  font-family: var(--mdw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--mdw-color-surface-subtle, rgba(15, 23, 42, 0.06));
+  border: 1px solid var(--mdw-color-border, rgba(15, 23, 42, 0.1));
+}
+
+.mdw-comment-rich__link {
+  color: var(--mdw-color-accent, #0969da);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mdw-comment-mention {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.92em;
+  line-height: 1.4;
+  color: var(--mdw-mention-accent, var(--mdw-color-accent, #0969da));
+  background: color-mix(
+    in srgb,
+    var(--mdw-mention-accent, var(--mdw-color-accent, #0969da)) 12%,
+    transparent
+  );
+  border: 1px solid color-mix(
+    in srgb,
+    var(--mdw-mention-accent, var(--mdw-color-accent, #0969da)) 22%,
+    transparent
+  );
+}
+
+button.mdw-comment-mention {
+  cursor: pointer;
+}
+
+button.mdw-comment-mention:hover {
+  background: color-mix(
+    in srgb,
+    var(--mdw-mention-accent, var(--mdw-color-accent, #0969da)) 20%,
+    transparent
+  );
+}
+
+.mdw-comment-format-bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.mdw-comment-format-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mdw-color-muted, #57606a);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.mdw-comment-format-btn:hover {
+  background: var(--mdw-color-surface-subtle, #f3f4f6);
+  color: var(--mdw-color-text, #1f2328);
+  border-color: var(--mdw-color-border, #d0d7de);
+}
+
+.mdw-comment-format-btn--bold {
+  font-weight: 800;
+}
+
+.mdw-comment-format-btn--italic {
+  font-style: italic;
+}
+
+.mdw-comment-format-btn--code {
+  font-family: var(--mdw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+}

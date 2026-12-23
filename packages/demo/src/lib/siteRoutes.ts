@@ -13,8 +13,8 @@ export const publicRouteMetadata: Record<string, typeof defaultDocumentMetadata>
     description: "Try live Yjs CRDT multiplayer editing with colored remote cursors, slash commands, GitHub callouts, and synced comments.",
   },
   "/docs/comments": {
-    title: "Highlights & Comments — Markora",
-    description: "Try Google Docs–style highlighting and comment threads in both editing mode and read-only mode with configurable overlap policies.",
+    title: "Comments & Suggestions — Markora",
+    description: "Try Google Docs–style highlights, rich @mention comments, and tracked inline suggestions across editing, suggesting, and read-only modes.",
   },
   "/": {
     title: "Core Playground — Markora",

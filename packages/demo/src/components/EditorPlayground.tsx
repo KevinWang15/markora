@@ -580,19 +580,19 @@ export function EditorPlayground({
     mode === "collab"
       ? "Live multiplayer"
       : mode === "comments"
-        ? "Highlights & comments"
+        ? "Review & suggest"
         : "Core playground";
   const heading =
     mode === "collab"
       ? "Collaborate in real time."
       : mode === "comments"
-        ? "Highlight & comment anywhere."
+        ? "Review, comment & suggest."
         : "Try the Markora editor.";
   const subtitle =
     mode === "collab"
       ? "Everyone joining gets a random editable name with a deterministic cursor color — synced via Yjs CRDT."
       : mode === "comments"
-        ? "Google Docs–style highlights and comment threads in both editing mode and clean read-only mode — without polluting Markdown."
+        ? "Google Docs–style highlights, rich @mention comments, and tracked suggestions across editing, suggesting, and clean read-only modes."
         : "Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar.";
 
   return (
@@ -639,8 +639,8 @@ export function EditorPlayground({
               </>
             ) : mode === "comments" ? (
               <>
-                <span>Edit &amp; Read-only</span>
-                <span>Overlap modes</span>
+                <span>Edit · Suggest · Read-only</span>
+                <span>@Mentions</span>
                 <span>Quote anchors</span>
               </>
             ) : (

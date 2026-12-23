@@ -375,6 +375,63 @@ const commentsSync = createYjsCommentsSync(doc, editor, comments);
 // Call commentsSync.destroy() before destroying the editor & Y.Doc.
 ```
 
+### Rich comment bodies & `@mentions` in comments
+
+Comment messages safely render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications. Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
+
+## Inline suggestions / tracked changes (`markora/suggestions`)
+
+`markora/suggestions` adds an opt-in Google Docs–style **Suggesting mode** (`"editing"` vs `"suggesting"`). Offline/solo setups remain completely unaffected when the extension is omitted.
+
+```ts
+import { createEditor } from "markora";
+import { createSuggestionsExtension, createSuggestionsPanel } from "markora/suggestions";
+import "markora/styles.css";
+import "markora/suggestions.css";
+
+const suggestions = createSuggestionsExtension({
+  initialMode: "suggesting",
+  currentUser: { id: "u-ada", name: "Ada Lovelace", color: "#2563eb" },
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown: "Hello **world** today.",
+  extensions: [suggestions],
+});
+
+const api = editor.extensions.get(suggestions);
+editor.getMarkdown();         // Clean canonical Markdown (unaccepted edits excluded)
+api.state.getMarkdown("accepted"); // Preview Markdown with all suggestions accepted
+api.commands.acceptAll();     // Single atomic undoable transaction
+
+const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarHost });
+```
+
+Because insertions and deletions are native ProseMirror marks, Undo/Redo and `markora/collab` Yjs sync work automatically with zero extra wiring.
+
+## `@mentions` (`markora/mentions`)
+
+`markora/mentions` provides extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` fields (`attachMentionAutocomplete`). Inline mentions round-trip to standard `@handle` Markdown and intentionally ignore emails (`me@example.com`) and scoped package names (`@markora/react-ui`).
+
+```ts
+import { createEditor } from "markora";
+import { createMentionsExtension } from "markora/mentions";
+import "markora/styles.css";
+import "markora/mentions.css";
+
+const mentions = createMentionsExtension({
+  items: async (query) => searchDirectory(query),
+  onMentionClick: ({ handle, item }) => openProfile(handle, item),
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown: "Ping @ada for review.",
+  extensions: [mentions],
+});
+```
+
 ## Opaque source editing
 
 Opaque atoms are read-only unless the host supplies `onEditOpaqueMarkdown`. Use the hook to open a host-owned source editor:

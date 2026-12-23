@@ -9,6 +9,8 @@ const themesSourcePath = resolve(packageRoot, "src/themes.css");
 const alertsSourcePath = resolve(packageRoot, "src/alerts.css");
 const collabSourcePath = resolve(packageRoot, "src/collab.css");
 const commentsSourcePath = resolve(packageRoot, "src/comments.css");
+const mentionsSourcePath = resolve(packageRoot, "src/mentions.css");
+const suggestionsSourcePath = resolve(packageRoot, "src/suggestions.css");
 const slashSourcePath = resolve(packageRoot, "src/slash.css");
 const outputPath = resolve(packageRoot, "dist/styles.css");
 const minimalOutputPath = resolve(packageRoot, "dist/minimal.css");
@@ -16,6 +18,8 @@ const themesOutputPath = resolve(packageRoot, "dist/themes.css");
 const alertsOutputPath = resolve(packageRoot, "dist/alerts.css");
 const collabOutputPath = resolve(packageRoot, "dist/collab.css");
 const commentsOutputPath = resolve(packageRoot, "dist/comments.css");
+const mentionsOutputPath = resolve(packageRoot, "dist/mentions.css");
+const suggestionsOutputPath = resolve(packageRoot, "dist/suggestions.css");
 const slashOutputPath = resolve(packageRoot, "dist/slash.css");
 
 function findClosingBrace(source, openingBrace) {
@@ -145,12 +149,14 @@ function createMinimalStyles(source) {
 }
 
 await mkdir(dirname(outputPath), { recursive: true });
-const [baseStyles, themes, alerts, collab, comments, slash] = await Promise.all([
+const [baseStyles, themes, alerts, collab, comments, mentions, suggestions, slash] = await Promise.all([
   readFile(sourcePath, "utf8"),
   readFile(themesSourcePath, "utf8"),
   readFile(alertsSourcePath, "utf8"),
   readFile(collabSourcePath, "utf8"),
   readFile(commentsSourcePath, "utf8"),
+  readFile(mentionsSourcePath, "utf8"),
+  readFile(suggestionsSourcePath, "utf8"),
   readFile(slashSourcePath, "utf8"),
 ]);
 const styles = `${baseStyles.trimEnd()}\n\n${alerts.trimEnd()}\n\n${slash.trimEnd()}\n`;
@@ -175,12 +181,16 @@ for (const requiredSelector of [
   }
 }
 
+const commentsBundle = `${comments.trimEnd()}\n\n${mentions.trimEnd()}\n`;
+
 await Promise.all([
   writeFile(outputPath, styles),
   writeFile(minimalOutputPath, minimalStyles),
   writeFile(themesOutputPath, themes),
   writeFile(alertsOutputPath, alerts),
   writeFile(collabOutputPath, collab),
-  writeFile(commentsOutputPath, comments),
+  writeFile(commentsOutputPath, commentsBundle),
+  writeFile(mentionsOutputPath, mentions),
+  writeFile(suggestionsOutputPath, suggestions),
   writeFile(slashOutputPath, slash),
 ]);

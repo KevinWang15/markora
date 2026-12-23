@@ -6,20 +6,43 @@ import {
   createCommentsPanel,
   type CommentsCommands,
   type CommentsPanelHandle,
+  type CommentsState,
   type OverlappingHighlightPolicy,
   type SerializedCommentThread,
 } from "markora/comments";
+import { createMentionsExtension, type MentionItem } from "markora/mentions";
+import {
+  createSuggestionsExtension,
+  createSuggestionsPanel,
+  type SuggestionsCommands,
+  type SuggestionsPanelHandle,
+  type SuggestionsState,
+} from "markora/suggestions";
 import { createDefaultUi } from "markora-ui";
 import "markora/comments.css";
+import "markora/mentions.css";
+import "markora/suggestions.css";
 import "../pages/comments.css";
+
+type PlaygroundReviewMode = "editing" | "suggesting" | "readonly";
+type SidebarTab = "comments" | "suggestions";
+type OutputTab = "markdown" | "accepted" | "json";
+
+const DEMO_MENTIONS: readonly MentionItem[] = Object.freeze([
+  { id: "u-ada", handle: "ada", label: "Ada Lovelace", description: "Core Architecture", color: "#2563eb" },
+  { id: "u-grace", handle: "grace", label: "Grace Hopper", description: "Compilers & Runtime", color: "#db2777" },
+  { id: "u-linus", handle: "linus", label: "Linus Torvalds", description: "Systems & Perf", color: "#0d9488" },
+  { id: "u-margaret", handle: "margaret", label: "Margaret Hamilton", description: "Reliability Eng", color: "#7c3aed" },
+  { id: "u-alan", handle: "alan", label: "Alan Turing", description: "CRDT & Sync", color: "#d97706" },
+]);
 
 const INITIAL_REVIEW_MARKDOWN = [
   "# Q4 Launch Architecture Review",
   "",
-  "Markora's highlight and comment engine works seamlessly in both **editing mode** and **read-only mode** — switch the toggle above to verify that read-only mode strips all editing controls and syntax chrome while still letting reviewers highlight and comment.",
+  "Markora's highlight and comment engine works seamlessly in both **editing mode** and **read-only mode** — switch the toggle above to verify that read-only mode strips all editing controls and syntax chrome while still letting reviewers highlight and comment. Type `@` anywhere to mention teammates like @ada.",
   "",
   "> [!NOTE]",
-  "> Try selecting text that overlaps an existing yellow highlight below, or switch the overlap mode (`Allow`, `Merge`, `Replace`, `Block`) to test all four policies inspired by `@notelix/web-marker`.",
+  "> Try selecting text that overlaps the existing yellow highlight above, switch the overlap mode (`Allow`, `Merge`, `Replace`, `Block`), or switch to **Suggesting** mode to propose tracked inline edits.",
   "",
   "## Rollout Milestones",
   "",
@@ -57,13 +80,13 @@ const INITIAL_THREADS: readonly SerializedCommentThread[] = Object.freeze([
       {
         id: "demo-msg-1",
         author: { name: "Ada Lovelace", color: "#2563eb" },
-        body: "Love that reviewers can leave comments in read-only mode without seeing Markdown syntax markers or focus rings.",
+        body: "Love that reviewers can leave **rich comments** in `editable: false` read-only mode without seeing Markdown syntax markers. cc @grace",
         createdAt: Date.now() - 1000 * 60 * 18,
       },
       {
         id: "demo-msg-2",
         author: { name: "Grace Hopper", color: "#db2777" },
-        body: "Agreed — and clicking this overlapping span cycles cleanly between both threads.",
+        body: "Agreed @ada — clicking this overlapping span cycles cleanly between both threads, and comment bodies support *italic*, `code`, and links.",
         createdAt: Date.now() - 1000 * 60 * 12,
       },
     ],
@@ -83,7 +106,7 @@ const INITIAL_THREADS: readonly SerializedCommentThread[] = Object.freeze([
       {
         id: "demo-msg-3",
         author: { name: "Linus Torvalds", color: "#0d9488" },
-        body: "Overlapping highlight check: this nested comment overlaps the broader sentence above.",
+        body: "Overlapping highlight check: this nested comment overlaps the broader sentence above. Switch the **Overlap** selector to test all four `@notelix/web-marker` policies.",
         createdAt: Date.now() - 1000 * 60 * 8,
       },
     ],
@@ -103,7 +126,7 @@ const INITIAL_THREADS: readonly SerializedCommentThread[] = Object.freeze([
       {
         id: "demo-msg-4",
         author: { name: "Margaret Hamilton", color: "#7c3aed" },
-        body: "Even lines inside CodeMirror fenced code blocks highlight and stay clickable.",
+        body: "Even lines inside CodeMirror fenced code blocks highlight cleanly (`markora/comments`). Ping @linus if we want line-number deep links too.",
         createdAt: Date.now() - 1000 * 60 * 4,
       },
     ],
@@ -117,11 +140,29 @@ const OVERLAP_OPTIONS: readonly { value: OverlappingHighlightPolicy; label: stri
   { value: "dontCreateNewHighlight", label: "Block overlapping highlights" },
 ];
 
+function findDocTextRange(editor: MarkdownEditor, needle: string): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null;
+  editor.view.state.doc.descendants((node, pos) => {
+    if (found || !node.isText || !node.text) return;
+    const idx = node.text.indexOf(needle);
+    if (idx >= 0) {
+      found = { from: pos + idx, to: pos + idx + needle.length };
+    }
+  });
+  return found;
+}
+
 export function CommentsPlayground() {
   const location = useLocation();
   const initialParams = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    const readOnly = params.get("readonly") === "1";
+    const rawMode = params.get("mode");
+    const mode: PlaygroundReviewMode =
+      params.get("readonly") === "1" || rawMode === "readonly"
+        ? "readonly"
+        : rawMode === "suggesting"
+          ? "suggesting"
+          : "editing";
     const rawOverlap = params.get("overlap");
     const overlap: OverlappingHighlightPolicy =
       rawOverlap === "allow"
@@ -130,25 +171,44 @@ export function CommentsPlayground() {
       || rawOverlap === "dontCreateNewHighlight"
         ? rawOverlap
         : "allow";
-    return { readOnly, overlap };
+    return { mode, overlap };
   }, [location.search]);
 
-  const [readOnly, setReadOnly] = useState(initialParams.readOnly);
+  const [reviewMode, setReviewMode] = useState<PlaygroundReviewMode>(initialParams.mode);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(
+    initialParams.mode === "suggesting" ? "suggestions" : "comments",
+  );
+  const [outputTab, setOutputTab] = useState<OutputTab>("markdown");
   const [overlapPolicy, setOverlapPolicy] = useState<OverlappingHighlightPolicy>(initialParams.overlap);
   const [reviewerName, setReviewerName] = useState("Reviewer");
   const [markdown, setMarkdown] = useState(INITIAL_REVIEW_MARKDOWN);
+  const [acceptedMarkdown, setAcceptedMarkdown] = useState(INITIAL_REVIEW_MARKDOWN);
+  const [serializedJson, setSerializedJson] = useState("[]");
+  const [openCommentsCount, setOpenCommentsCount] = useState(INITIAL_THREADS.length);
+  const [suggestionsCount, setSuggestionsCount] = useState(0);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const editorHostRef = useRef<HTMLDivElement>(null);
-  const panelHostRef = useRef<HTMLDivElement>(null);
+  const commentsPanelHostRef = useRef<HTMLDivElement>(null);
+  const suggestionsPanelHostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MarkdownEditor | null>(null);
-  const commentsCmdsRef = useRef<CommentsCommands | null>(null);
-  const panelRef = useRef<CommentsPanelHandle | null>(null);
+  const commentsApiRef = useRef<{ commands: CommentsCommands; state: CommentsState } | null>(null);
+  const suggestionsApiRef = useRef<{ commands: SuggestionsCommands; state: SuggestionsState } | null>(null);
+  const commentsPanelRef = useRef<CommentsPanelHandle | null>(null);
+  const suggestionsPanelRef = useRef<SuggestionsPanelHandle | null>(null);
   const reviewerRef = useRef(reviewerName);
   reviewerRef.current = reviewerName;
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashNotice = (message: string) => {
+    setStatusNotice(message);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setStatusNotice(null), 3200);
+  };
 
   useEffect(() => {
-    setReadOnly(initialParams.readOnly);
-  }, [initialParams.readOnly]);
+    setReviewMode(initialParams.mode);
+  }, [initialParams.mode]);
 
   useEffect(() => {
     setOverlapPolicy(initialParams.overlap);
@@ -156,24 +216,57 @@ export function CommentsPlayground() {
 
   useEffect(() => {
     const host = editorHostRef.current;
-    const panelHost = panelHostRef.current;
-    if (!host || !panelHost) return;
+    const commentsHost = commentsPanelHostRef.current;
+    const suggestionsHost = suggestionsPanelHostRef.current;
+    if (!host || !commentsHost || !suggestionsHost) return;
 
     const getUser = () => ({
       name: reviewerRef.current.trim() || "Reviewer",
       color: "#0969da",
     });
 
-    const comments = createCommentsExtension({
-      initialThreads: INITIAL_THREADS,
-      currentUser: getUser,
-      overlappingHighlight: overlapPolicy,
-      allowInReadOnly: true,
-      onRequestCreateComment: (selection) => {
-        panelRef.current?.openComposer(selection);
+    const mentions = createMentionsExtension({
+      items: DEMO_MENTIONS,
+      onMentionClick: ({ handle, item }) => {
+        flashNotice(`Mentioned ${item ? `${item.label} (@${handle})` : `@${handle}`}`);
       },
     });
 
+    const suggestions = createSuggestionsExtension({
+      initialMode: reviewMode === "suggesting" ? "suggesting" : "editing",
+      currentUser: getUser,
+      onSuggestionsChange: (list) => {
+        setSuggestionsCount(list.length);
+        const sApi = suggestionsApiRef.current;
+        if (sApi) {
+          setAcceptedMarkdown(sApi.state.getMarkdown("accepted"));
+        }
+      },
+    });
+
+    const comments = createCommentsExtension({
+      initialThreads: INITIAL_THREADS,
+      currentUser: getUser,
+      mentions: DEMO_MENTIONS,
+      overlappingHighlight: overlapPolicy,
+      allowInReadOnly: true,
+      onThreadsChange: (threads) => {
+        setOpenCommentsCount(threads.filter((t) => t.status === "open").length);
+        const cApi = commentsApiRef.current;
+        if (cApi) {
+          setSerializedJson(JSON.stringify(cApi.state.serializeThreads(), null, 2));
+        }
+      },
+      onRequestCreateComment: (selection) => {
+        setSidebarTab("comments");
+        commentsPanelRef.current?.openComposer(selection);
+      },
+      onMentioned: ({ handles }) => {
+        flashNotice(`Notified ${handles.map((h) => `@${h}`).join(", ")}`);
+      },
+    });
+
+    const readOnly = reviewMode === "readonly";
     const editor = createEditor({
       element: host,
       markdown: INITIAL_REVIEW_MARKDOWN,
@@ -182,54 +275,153 @@ export function CommentsPlayground() {
       attributes: readOnly ? { role: "document", tabindex: "-1" } : {},
       slashCommands: true,
       ui: createDefaultUi(),
-      extensions: [comments],
-      onChange: (nextMd) => setMarkdown(nextMd),
+      extensions: [mentions, suggestions, comments],
+      onChange: (nextMd) => {
+        setMarkdown(nextMd);
+        const sApi = suggestionsApiRef.current;
+        if (sApi) setAcceptedMarkdown(sApi.state.getMarkdown("accepted"));
+      },
     });
 
     editorRef.current = editor;
-    commentsCmdsRef.current = editor.extensions.get(comments).commands;
+    const cApi = editor.extensions.get(comments);
+    const sApi = editor.extensions.get(suggestions);
+    commentsApiRef.current = cApi;
+    suggestionsApiRef.current = sApi;
 
-    const panel = createCommentsPanel({
+    // Seed one subtle example tracked replacement cleanly (temporarily editable if mounted read-only).
+    const wasEditable = editor.view.editable;
+    if (!wasEditable) {
+      editor.updateOptions({ editable: true });
+    }
+    const targetSpan = findDocTextRange(editor, "self-hosted relay");
+    if (targetSpan) {
+      sApi.commands.suggestReplace(targetSpan.from, targetSpan.to, "self-hosted Yjs relay", {
+        id: "demo-suggestion-1",
+        author: { id: "u-alan", name: "Alan Turing", color: "#d97706" },
+        createdAt: Date.now() - 1000 * 60 * 6,
+      });
+    }
+    if (!wasEditable) {
+      editor.updateOptions({
+        editable: false,
+        ariaLabel: "Read-only document review",
+        attributes: { role: "document", tabindex: "-1" },
+      });
+    }
+
+    const cPanel = createCommentsPanel({
       editor,
       comments,
-      container: panelHost,
+      container: commentsHost,
       currentUser: getUser,
+      mentions: DEMO_MENTIONS,
       title: "Comments & Highlights",
+      onMentionClick: ({ handle, item }) => {
+        flashNotice(`Mentioned ${item ? `${item.label} (@${handle})` : `@${handle}`}`);
+      },
     });
-    panelRef.current = panel;
+    const sPanel = createSuggestionsPanel({
+      editor,
+      suggestions,
+      container: suggestionsHost,
+      title: "Tracked Suggestions",
+    });
+
+    commentsPanelRef.current = cPanel;
+    suggestionsPanelRef.current = sPanel;
     setMarkdown(editor.getMarkdown());
+    setAcceptedMarkdown(sApi.state.getMarkdown("accepted"));
+    setSerializedJson(JSON.stringify(cApi.state.serializeThreads(), null, 2));
+    setOpenCommentsCount(cApi.state.getThreads({ status: "open" }).length);
+    setSuggestionsCount(sApi.state.getSuggestions().length);
 
     return () => {
-      panel.destroy();
-      panelRef.current = null;
-      commentsCmdsRef.current = null;
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      cPanel.destroy();
+      sPanel.destroy();
+      commentsPanelRef.current = null;
+      suggestionsPanelRef.current = null;
+      commentsApiRef.current = null;
+      suggestionsApiRef.current = null;
       editorRef.current = null;
       editor.destroy();
     };
   }, []);
 
-  // Dynamically toggle between Editing Mode and Read-Only Mode without remounting!
+  // Dynamically toggle between Editing, Suggesting, and Read-Only without remounting!
   useEffect(() => {
     const editor = editorRef.current;
+    const sApi = suggestionsApiRef.current;
     if (!editor || editor.isDestroyed) return;
+    const readOnly = reviewMode === "readonly";
     editor.updateOptions({
       editable: !readOnly,
       ariaLabel: readOnly ? "Read-only document review" : "Document review editor",
       attributes: readOnly ? { role: "document", tabindex: "-1" } : {},
     });
-  }, [readOnly]);
+    if (sApi && !readOnly) {
+      sApi.commands.setMode(reviewMode === "suggesting" ? "suggesting" : "editing");
+    }
+  }, [reviewMode]);
 
-  // Dynamically update overlap policy without remounting.
   useEffect(() => {
-    const cmds = commentsCmdsRef.current;
-    if (!cmds) return;
-    cmds.setOverlappingPolicy(overlapPolicy);
+    commentsApiRef.current?.commands.setOverlappingPolicy(overlapPolicy);
   }, [overlapPolicy]);
 
-  // Refresh panel authorship affordances (Edit/Delete) when reviewer name changes.
   useEffect(() => {
-    panelRef.current?.refresh();
+    commentsPanelRef.current?.refresh();
   }, [reviewerName]);
+
+  const handleSimulateReload = () => {
+    const editor = editorRef.current;
+    const cApi = commentsApiRef.current;
+    if (!editor || !cApi) return;
+    const savedMd = editor.getMarkdown();
+    const savedThreads = cApi.state.serializeThreads();
+    editor.commands.resetMarkdown(savedMd);
+    cApi.commands.loadThreads(savedThreads);
+    const reanchored = cApi.state.getThreads({ status: "all", includeOrphaned: true });
+    const matched = reanchored.filter((t) => !t.orphaned).length;
+    setMarkdown(editor.getMarkdown());
+    setAcceptedMarkdown(suggestionsApiRef.current?.state.getMarkdown("accepted") ?? editor.getMarkdown());
+    setSerializedJson(JSON.stringify(cApi.state.serializeThreads(), null, 2));
+    flashNotice(`Reloaded from clean Markdown — re-anchored ${matched}/${reanchored.length} highlight threads.`);
+  };
+
+  const handleResetDemo = () => {
+    const editor = editorRef.current;
+    const cApi = commentsApiRef.current;
+    const sApi = suggestionsApiRef.current;
+    if (!editor || !cApi || !sApi) return;
+    commentsPanelRef.current?.closeComposer();
+    const wasEditable = editor.view.editable;
+    if (!wasEditable) editor.updateOptions({ editable: true });
+    editor.commands.resetMarkdown(INITIAL_REVIEW_MARKDOWN);
+    cApi.commands.loadThreads(INITIAL_THREADS);
+    const targetSpan = findDocTextRange(editor, "self-hosted relay");
+    if (targetSpan) {
+      sApi.commands.suggestReplace(targetSpan.from, targetSpan.to, "self-hosted Yjs relay", {
+        id: "demo-suggestion-1",
+        author: { id: "u-alan", name: "Alan Turing", color: "#d97706" },
+        createdAt: Date.now() - 1000 * 60 * 6,
+      });
+    }
+    if (!wasEditable) {
+      editor.updateOptions({
+        editable: false,
+        ariaLabel: "Read-only document review",
+        attributes: { role: "document", tabindex: "-1" },
+      });
+    }
+    setMarkdown(editor.getMarkdown());
+    setAcceptedMarkdown(sApi.state.getMarkdown("accepted"));
+    setSerializedJson(JSON.stringify(cApi.state.serializeThreads(), null, 2));
+    flashNotice("Reset demo document, comments, and tracked suggestions.");
+  };
+
+  const readOnly = reviewMode === "readonly";
+  const suggesting = reviewMode === "suggesting";
 
   return (
     <div className="comments-playground">
@@ -238,21 +430,33 @@ export function CommentsPlayground() {
           <div className="comments-mode-switch" role="group" aria-label="Document mode">
             <button
               type="button"
-              className={`comments-mode-btn${!readOnly ? " is-active" : ""}`}
-              aria-pressed={!readOnly}
+              className={`comments-mode-btn${reviewMode === "editing" ? " is-active" : ""}`}
+              aria-pressed={reviewMode === "editing"}
               data-comments-mode="editing"
-              onClick={() => setReadOnly(false)}
+              onClick={() => setReviewMode("editing")}
             >
-              Editing mode
+              Editing
+            </button>
+            <button
+              type="button"
+              className={`comments-mode-btn comments-mode-btn--suggest${suggesting ? " is-active" : ""}`}
+              aria-pressed={suggesting}
+              data-comments-mode="suggesting"
+              onClick={() => {
+                setReviewMode("suggesting");
+                setSidebarTab("suggestions");
+              }}
+            >
+              Suggesting
             </button>
             <button
               type="button"
               className={`comments-mode-btn${readOnly ? " is-active" : ""}`}
               aria-pressed={readOnly}
               data-comments-mode="readonly"
-              onClick={() => setReadOnly(true)}
+              onClick={() => setReviewMode("readonly")}
             >
-              Read-only mode
+              Read-only
             </button>
           </div>
 
@@ -285,38 +489,158 @@ export function CommentsPlayground() {
               ))}
             </select>
           </label>
+
+          <button
+            type="button"
+            className="comments-action-btn"
+            onClick={handleResetDemo}
+          >
+            Reset demo
+          </button>
         </div>
       </section>
 
-      <div className="comments-workspace" data-readonly={readOnly ? "true" : "false"}>
+      {statusNotice ? (
+        <div className="comments-status-toast" role="status" aria-live="polite">
+          {statusNotice}
+        </div>
+      ) : null}
+
+      <div
+        className="comments-workspace"
+        data-readonly={readOnly ? "true" : "false"}
+        data-suggesting={suggesting ? "true" : "false"}
+      >
         <section className="comments-document-pane" aria-label="Document surface">
           <div className="comments-document-bar">
-            <span className={`comments-mode-badge${readOnly ? " is-readonly" : ""}`}>
-              {readOnly ? "Read-only · Comments enabled" : "Editing · Slash & Comments enabled"}
+            <span
+              className={`comments-mode-badge${
+                readOnly ? " is-readonly" : suggesting ? " is-suggesting" : ""
+              }`}
+            >
+              {readOnly
+                ? "Read-only · Comments enabled"
+                : suggesting
+                  ? "Suggesting · Tracked changes active"
+                  : "Editing · Slash, @Mentions & Comments"}
             </span>
             <span className="comments-hint">
-              Select any text — even inside tables or code blocks — to highlight or comment.
+              {suggesting
+                ? "Type, replace, or backspace text to propose tracked edits — click any span to Accept/Reject."
+                : "Select any text to highlight/comment, or type @ to mention teammates."}
             </span>
           </div>
           <div className="comments-editor-host" ref={editorHostRef} />
         </section>
 
-        <div className="comments-sidebar-shell" ref={panelHostRef} />
+        <div className="comments-sidebar-shell">
+          <div className="comments-sidebar-tabs" role="tablist" aria-label="Review sidebar">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "comments"}
+              className={`comments-sidebar-tab${sidebarTab === "comments" ? " is-active" : ""}`}
+              data-sidebar-tab="comments"
+              onClick={() => setSidebarTab("comments")}
+            >
+              Comments ({openCommentsCount})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "suggestions"}
+              className={`comments-sidebar-tab${sidebarTab === "suggestions" ? " is-active" : ""}`}
+              data-sidebar-tab="suggestions"
+              onClick={() => setSidebarTab("suggestions")}
+            >
+              Suggestions ({suggestionsCount})
+            </button>
+          </div>
+
+          <div ref={commentsPanelHostRef} hidden={sidebarTab !== "comments"} />
+          <div ref={suggestionsPanelHostRef} hidden={sidebarTab !== "suggestions"} />
+        </div>
       </div>
 
       <section className="panel panel-output">
-        <div className="panel-header">
-          <h2>Clean canonical Markdown</h2>
-          <p>Highlights and comment threads stay strictly outside the serialized Markdown output.</p>
+        <div className="panel-header comments-output-header">
+          <div>
+            <h2>
+              {outputTab === "markdown"
+                ? "Clean canonical Markdown"
+                : outputTab === "accepted"
+                  ? "Accepted suggestions preview"
+                  : "Portable comments JSON"}
+            </h2>
+            <p>
+              {outputTab === "markdown"
+                ? "Highlights, comments, and unaccepted suggestions stay strictly outside serialized Markdown."
+                : outputTab === "accepted"
+                  ? "Preview what canonical Markdown will look like once all pending tracked suggestions are accepted."
+                  : "Portable quote anchors ({ text, textBefore, textAfter }) re-anchor automatically across reloads."}
+            </p>
+          </div>
+          <div className="comments-output-controls">
+            <div className="comments-mode-switch" role="tablist" aria-label="Output inspector">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={outputTab === "markdown"}
+                className={`comments-mode-btn${outputTab === "markdown" ? " is-active" : ""}`}
+                data-output-tab="markdown"
+                onClick={() => setOutputTab("markdown")}
+              >
+                Canonical MD
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={outputTab === "accepted"}
+                className={`comments-mode-btn${outputTab === "accepted" ? " is-active" : ""}`}
+                data-output-tab="accepted"
+                onClick={() => setOutputTab("accepted")}
+              >
+                Accepted preview
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={outputTab === "json"}
+                className={`comments-mode-btn${outputTab === "json" ? " is-active" : ""}`}
+                data-output-tab="json"
+                onClick={() => setOutputTab("json")}
+              >
+                Comments JSON
+              </button>
+            </div>
+            {outputTab === "json" ? (
+              <button
+                type="button"
+                className="comments-action-btn comments-action-btn--primary"
+                data-comments-reanchor="true"
+                onClick={handleSimulateReload}
+              >
+                Simulate reload &amp; re-anchor
+              </button>
+            ) : null}
+          </div>
         </div>
         <pre
           className="comments-markdown-preview"
-          data-comments-markdown="true"
+          data-comments-markdown={outputTab === "markdown" ? "true" : undefined}
+          data-comments-accepted-markdown={outputTab === "accepted" ? "true" : undefined}
+          data-comments-json={outputTab === "json" ? "true" : undefined}
           role="region"
           aria-label="Clean canonical Markdown"
           tabIndex={0}
         >
-          <code>{markdown}</code>
+          <code>
+            {outputTab === "markdown"
+              ? markdown
+              : outputTab === "accepted"
+                ? acceptedMarkdown
+                : serializedJson}
+          </code>
         </pre>
       </section>
     </div>

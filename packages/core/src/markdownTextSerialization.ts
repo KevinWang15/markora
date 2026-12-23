@@ -367,6 +367,8 @@ export function flattenMarkdownImageDescription(tokens: readonly Token[] | null)
       || token.type === "html_inline"
     ) {
       result += token.content;
+    } else if (token.nesting === 0 && token.content) {
+      result += token.markup ? `${token.markup}${token.content}` : token.content;
     }
   }
 

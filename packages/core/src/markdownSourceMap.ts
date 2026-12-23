@@ -797,3 +797,110 @@ export function serializeStateWithSourceMap(
 
   return buildSourceMapObject(markdown, finalSpans, doc.content.size);
 }
+
+/**
+ * Remap a `MarkdownSourceMap` computed on a projected document (e.g. produced
+ * by `markdown.serializer.transformDoc`) back into the live document's
+ * ProseMirror position space so cursor sync and source mapping stay accurate.
+ */
+export function remapSourceMapToOriginalDoc(
+  origDoc: ProseMirrorNode,
+  projectedDoc: ProseMirrorNode,
+  rawMap: MarkdownSourceMap,
+): MarkdownSourceMap {
+  if (origDoc === projectedDoc) {
+    return rawMap;
+  }
+
+  type Anchor = Readonly<{ proj: number; orig: number }>;
+  const anchors: Anchor[] = [{ proj: 0, orig: 0 }];
+
+  const pushAnchor = (proj: number, orig: number) => {
+    const last = anchors[anchors.length - 1]!;
+    if (proj > last.proj || (proj === last.proj && orig > last.orig)) {
+      anchors.push({ proj, orig });
+    }
+  };
+
+  const walk = (origNode: ProseMirrorNode, origPos: number, projNode: ProseMirrorNode, projPos: number) => {
+    if (origNode.type !== projNode.type) return;
+
+    if (origNode.isTextblock && projNode.isTextblock) {
+      const origStart = origPos + 1;
+      const projStart = projPos + 1;
+      const origEnd = origStart + origNode.content.size;
+      const projEnd = projStart + projNode.content.size;
+      pushAnchor(projStart, origStart);
+
+      const diffStart = origNode.content.findDiffStart(projNode.content);
+      if (diffStart === null) {
+        pushAnchor(projEnd, origEnd);
+      } else {
+        pushAnchor(projStart + diffStart, origStart + diffStart);
+        const diffEnd = origNode.content.findDiffEnd(projNode.content);
+        if (diffEnd) {
+          const origDiffEnd = Math.max(diffStart, diffEnd.a);
+          const projDiffEnd = Math.max(diffStart, diffEnd.b);
+          pushAnchor(projStart + projDiffEnd, origStart + origDiffEnd);
+        }
+        pushAnchor(projEnd, origEnd);
+      }
+      return;
+    }
+
+    if (origNode.childCount === projNode.childCount) {
+      let oCursor = origPos + (origNode === origDoc ? 0 : 1);
+      let pCursor = projPos + (projNode === projectedDoc ? 0 : 1);
+      for (let i = 0; i < origNode.childCount; i += 1) {
+        const oChild = origNode.child(i);
+        const pChild = projNode.child(i);
+        pushAnchor(pCursor, oCursor);
+        walk(oChild, oCursor, pChild, pCursor);
+        oCursor += oChild.nodeSize;
+        pCursor += pChild.nodeSize;
+        pushAnchor(pCursor, oCursor);
+      }
+    }
+  };
+
+  walk(origDoc, 0, projectedDoc, 0);
+  pushAnchor(projectedDoc.content.size, origDoc.content.size);
+
+  const mapProjToOrig = (projPos: number): number => {
+    const target = clamp(projPos, 0, projectedDoc.content.size);
+    let lo = 0;
+    let hi = anchors.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (anchors[mid]!.proj <= target) lo = mid;
+      else hi = mid - 1;
+    }
+    const cur = anchors[lo]!;
+    const next = anchors[lo + 1];
+    if (!next || next.proj === cur.proj) {
+      return clamp(cur.orig, 0, origDoc.content.size);
+    }
+    const projDelta = next.proj - cur.proj;
+    const origDelta = next.orig - cur.orig;
+    const offset = target - cur.proj;
+    if (projDelta === origDelta) {
+      return clamp(cur.orig + offset, 0, origDoc.content.size);
+    }
+    const scaled = Math.round((offset / projDelta) * origDelta);
+    return clamp(cur.orig + scaled, 0, origDoc.content.size);
+  };
+
+  const remappedSpans: MarkdownSourceMapSpan[] = rawMap.spans.map((span) => {
+    const pmFrom = mapProjToOrig(span.pmFrom);
+    const pmTo = Math.max(pmFrom, mapProjToOrig(span.pmTo));
+    return {
+      pmFrom,
+      pmTo,
+      mdFrom: span.mdFrom,
+      mdTo: span.mdTo,
+      isText: span.isText,
+    };
+  });
+
+  return buildSourceMapObject(rawMap.markdown, remappedSpans, origDoc.content.size);
+}

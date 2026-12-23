@@ -30,12 +30,22 @@ import {
 import type { CommentsPanelFilter, CommentsPanelHandle, CommentsPanelOptions } from "./panel";
 import { resolveAnnotatableSelection, sameSelectionSnapshot } from "./selection";
 import { createDefaultSelectionActionRenderer } from "./selectionPopover";
+import {
+  extractMentionsFromText,
+  type MentionItem,
+  type MentionSource,
+} from "../mentions/types";
+import type {
+  RenderRichCommentOptions,
+  RichCommentMentionClickEvent,
+} from "./richText";
 import type {
   AddCommentReplyInput,
   CommentAuthor,
   CommentHighlightClickEvent,
   CommentHighlightDeleteReason,
   CommentHighlightHoverEvent,
+  CommentMentionedEvent,
   CommentMessage,
   CommentQuote,
   CommentSelectionActionOptions,
@@ -70,6 +80,7 @@ export {
   trimRangeWhitespace,
 } from "./anchor";
 export { createCommentsPanel } from "./panel";
+export { renderRichCommentBody } from "./richText";
 export { HIGHLIGHT_COLOR_PRESETS } from "./types";
 
 export type {
@@ -78,6 +89,7 @@ export type {
   CommentHighlightClickEvent,
   CommentHighlightDeleteReason,
   CommentHighlightHoverEvent,
+  CommentMentionedEvent,
   CommentMessage,
   CommentQuote,
   CommentSelectionActionOptions,
@@ -97,7 +109,11 @@ export type {
   HighlightColor,
   HighlightColorPreset,
   HighlightSegment,
+  MentionItem,
+  MentionSource,
   OverlappingHighlightPolicy,
+  RenderRichCommentOptions,
+  RichCommentMentionClickEvent,
   SerializedCommentThread,
 };
 
@@ -726,6 +742,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                   : undefined,
                 portalRoot: options.portalRoot,
                 useInlineComposer: typeof options.onRequestCreateComment !== "function",
+                mentions: options.mentions,
               });
 
       const updateSelectionOverlay = () => {
@@ -855,13 +872,15 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             : [];
 
           const trimmedBody = typeof input.body === "string" ? input.body.trim() : "";
+          let initialComment: CommentMessage | null = null;
           if (trimmedBody) {
-            mergedComments.push(Object.freeze({
+            initialComment = Object.freeze({
               id: createCommentId("msg"),
               author: normalizeAuthor(input.author, resolveCurrentUser()),
               body: trimmedBody,
               createdAt: now,
-            }));
+            });
+            mergedComments.push(initialComment);
           }
 
           const created: CommentThread = Object.freeze({
@@ -885,6 +904,19 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             threads: [...remaining, created],
             activeThreadId: nextActive,
           });
+
+          if (initialComment && options.onMentioned) {
+            const handles = extractMentionsFromText(initialComment.body);
+            if (handles.length > 0) {
+              options.onMentioned(Object.freeze({
+                threadId,
+                commentId: initialComment.id,
+                handles,
+                body: initialComment.body,
+                author: initialComment.author,
+              }));
+            }
+          }
 
           if (overlap.deletedThreads.length > 0 && options.onHighlightDeleted) {
             const reason: CommentHighlightDeleteReason =
@@ -919,7 +951,20 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           });
           const nextThreads = [...current.threads];
           nextThreads[idx] = updated;
-          return dispatchMeta({ type: "set-threads", threads: nextThreads });
+          const ok = dispatchMeta({ type: "set-threads", threads: nextThreads });
+          if (ok && options.onMentioned) {
+            const handles = extractMentionsFromText(msg.body);
+            if (handles.length > 0) {
+              options.onMentioned(Object.freeze({
+                threadId,
+                commentId: msg.id,
+                handles,
+                body: msg.body,
+                author: msg.author,
+              }));
+            }
+          }
+          return ok;
         },
 
         editComment(threadId: string, commentId: string, body: string) {
@@ -944,7 +989,21 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             comments: Object.freeze(nextComments),
             updatedAt: now,
           });
-          return dispatchMeta({ type: "set-threads", threads: nextThreads });
+          const ok = dispatchMeta({ type: "set-threads", threads: nextThreads });
+          if (ok && options.onMentioned) {
+            const prevSet = new Set(extractMentionsFromText(prevMsg.body).map((h) => h.toLowerCase()));
+            const added = extractMentionsFromText(trimmed).filter((h) => !prevSet.has(h.toLowerCase()));
+            if (added.length > 0) {
+              options.onMentioned(Object.freeze({
+                threadId,
+                commentId,
+                handles: Object.freeze(added),
+                body: trimmed,
+                author: prevMsg.author,
+              }));
+            }
+          }
+          return ok;
         },
 
         deleteComment(threadId: string, commentId: string) {

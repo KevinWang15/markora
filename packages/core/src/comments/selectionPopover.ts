@@ -1,4 +1,10 @@
+import {
+  attachMentionAutocomplete,
+  type InputMentionAutocompleteHandle,
+} from "../mentions/inputAutocomplete";
+import type { MentionSource } from "../mentions/types";
 import { getOverlayPortalRoot, isEventInside, syncOverlayTheme } from "../overlayTheme";
+import { bindCommentFormattingShortcuts } from "./richText";
 import {
   HIGHLIGHT_COLOR_PRESETS,
   type CommentSelectionActionOptions,
@@ -19,6 +25,7 @@ export function createDefaultSelectionActionRenderer(
     actionOptions?: CommentSelectionActionOptions;
     portalRoot?: HTMLElement | ShadowRoot;
     useInlineComposer: boolean;
+    mentions?: MentionSource;
   }>,
 ): CommentSelectionActionRenderer {
   const showCommentButton = options.actionOptions?.showCommentButton !== false;
@@ -38,6 +45,7 @@ export function createDefaultSelectionActionRenderer(
   let composerColor: HighlightColor = colors[0] ?? "yellow";
   let currentProps: Parameters<CommentSelectionActionRenderer>[0] | null = null;
   let cleanupListeners: (() => void) | null = null;
+  let mentionCleanup: InputMentionAutocompleteHandle | null = null;
 
   const teardown = (restoreFocus = false) => {
     const editorDom = currentProps?.editor.view.dom ?? null;
@@ -45,6 +53,8 @@ export function createDefaultSelectionActionRenderer(
       rootEl && (rootEl.getRootNode() as Document | ShadowRoot).activeElement
       && rootEl.contains((rootEl.getRootNode() as Document | ShadowRoot).activeElement),
     );
+    mentionCleanup?.destroy();
+    mentionCleanup = null;
     cleanupListeners?.();
     cleanupListeners = null;
     rootEl?.remove();
@@ -121,11 +131,11 @@ export function createDefaultSelectionActionRenderer(
       const handleOutsidePointer = (event: Event) => {
         if (!rootEl) return;
         if (composerOpen) {
-          if (isEventInside(event, [rootEl])) return;
+          if (isEventInside(event, [rootEl], ".mdw-mention-menu")) return;
           currentProps?.dismiss();
           teardown();
         } else {
-          if (isEventInside(event, [rootEl, editorDom])) return;
+          if (isEventInside(event, [rootEl, editorDom], ".mdw-mention-menu")) return;
           currentProps?.dismiss();
           teardown();
         }
@@ -133,6 +143,10 @@ export function createDefaultSelectionActionRenderer(
 
       const handleKeyDown = (event: KeyboardEvent) => {
         if (!rootEl || event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
+          return;
+        }
+        // Let an open @mention autocomplete dropdown consume Escape first without tearing down the composer.
+        if (mentionCleanup?.isOpen()) {
           return;
         }
         const rootNode = rootEl.getRootNode() as Document | ShadowRoot;
@@ -248,6 +262,15 @@ export function createDefaultSelectionActionRenderer(
     textarea.rows = 3;
     textarea.placeholder = composerPlaceholder;
     textarea.setAttribute("aria-label", composerPlaceholder);
+    bindCommentFormattingShortcuts(textarea);
+
+    mentionCleanup?.destroy();
+    mentionCleanup = options.mentions
+      ? attachMentionAutocomplete(textarea, {
+          items: options.mentions,
+          portalRoot: options.portalRoot,
+        })
+      : null;
 
     const footer = ownerDocument.createElement("div");
     footer.className = "mdw-comment-composer__footer";
