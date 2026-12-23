@@ -115,17 +115,6 @@ export function setMarkdownEditorExternalUpdatePermission(
   return transaction;
 }
 
-/**
- * Mark a transaction as a trusted external/remote sync update (e.g., CRDT
- * convergence from a remote collaborator) so read-only editors still accept
- * the synchronized document change.
- */
-export function allowMarkdownEditorExternalTransaction(
-  transaction: Transaction,
-): Transaction {
-  return setMarkdownEditorExternalUpdatePermission(transaction);
-}
-
 /** @internal */
 export function hasMarkdownEditorExternalUpdatePermission(
   transaction: Transaction,

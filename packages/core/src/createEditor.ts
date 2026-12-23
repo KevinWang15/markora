@@ -599,7 +599,6 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
   const resolvedPreset = resolveEditorPresetWithCallouts({
     basePreset: extensionPreset,
     callouts,
-    defaultEnabled: true,
     defaultPreset: createDefaultMarkdownEditorPreset(),
     extensions: effectiveExtensions,
   });
@@ -2366,6 +2365,9 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
         isActive: () => lifecycle === "active",
         isPasting: () => clipboard.isPasting(),
         classifyRemoteTransaction: extensionHistory?.classifyRemoteTransaction,
+        defaultRemoteOrigin: extensionAssembly.contributions.historyOwner
+          ? `extension:${extensionAssembly.contributions.historyOwner}`
+          : undefined,
         onTransaction: (transaction, activeView, context) => runtimeOptions.onTransaction?.(transaction, activeView, context),
         scheduleChange: (doc, context) => changeEmitter.schedule(doc, context),
         emitStateEvents,

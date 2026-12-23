@@ -105,7 +105,7 @@
 }
 
 .mdw-alert-picker {
-  z-index: 10000;
+  z-index: var(--mdw-alert-picker-z-index, var(--mdw-ui-z-index, 1000));
   min-width: 176px;
   padding: 5px;
   border-radius: 10px;
@@ -137,7 +137,7 @@
   color: var(--mdw-color-text, #1f2328);
   font: inherit;
   font-size: 13px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -163,11 +163,11 @@
   flex-shrink: 0;
 }
 
-.mdw-alert-picker__item[data-mdw-alert-kind="note"] .mdw-alert-picker__icon { color: var(--mdw-alert-note-color, #0969da); }
-.mdw-alert-picker__item[data-mdw-alert-kind="tip"] .mdw-alert-picker__icon { color: var(--mdw-alert-tip-color, #1a7f37); }
-.mdw-alert-picker__item[data-mdw-alert-kind="important"] .mdw-alert-picker__icon { color: var(--mdw-alert-important-color, #8250df); }
-.mdw-alert-picker__item[data-mdw-alert-kind="warning"] .mdw-alert-picker__icon { color: var(--mdw-alert-warning-color, #9a6700); }
-.mdw-alert-picker__item[data-mdw-alert-kind="caution"] .mdw-alert-picker__icon { color: var(--mdw-alert-caution-color, #cf222e); }
+.mdw-alert-picker__item[data-mdw-alert-kind="note"] .mdw-alert-picker__icon { color: var(--mdw-alert-note-color, var(--mdw-color-accent, #0969da)); }
+.mdw-alert-picker__item[data-mdw-alert-kind="tip"] .mdw-alert-picker__icon { color: var(--mdw-alert-tip-color, var(--mdw-color-success, #1a7f37)); }
+.mdw-alert-picker__item[data-mdw-alert-kind="important"] .mdw-alert-picker__icon { color: var(--mdw-alert-important-color, var(--mdw-color-important, #8250df)); }
+.mdw-alert-picker__item[data-mdw-alert-kind="warning"] .mdw-alert-picker__icon { color: var(--mdw-alert-warning-color, var(--mdw-color-warning, #9a6700)); }
+.mdw-alert-picker__item[data-mdw-alert-kind="caution"] .mdw-alert-picker__icon { color: var(--mdw-alert-caution-color, var(--mdw-color-danger, #cf222e)); }
 
 .mdw-alert-picker__divider {
   height: 1px;
@@ -188,6 +188,12 @@
   color: var(--mdw-color-muted, #9198a1);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .mdw-alert__header {
+    transition: none;
+  }
+}
+
 @media (forced-colors: active) {
   .mdw-alert {
     background: Canvas;
@@ -197,5 +203,16 @@
 
   .mdw-alert__header {
     color: CanvasText;
+  }
+
+  .mdw-alert-picker {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  .mdw-alert-picker__item[data-active="true"] {
+    background: Highlight;
+    color: HighlightText;
   }
 }

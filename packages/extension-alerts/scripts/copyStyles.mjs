@@ -5,4 +5,4 @@ import { fileURLToPath } from "node:url";
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const outputPath = resolve(scriptDir, "../dist/styles.css");
 await mkdir(dirname(outputPath), { recursive: true });
-await copyFile(resolve(scriptDir, "../src/styles.css"), outputPath);
+await copyFile(resolve(scriptDir, "../../core/src/alerts.css"), outputPath);

@@ -25,7 +25,7 @@ import "markora-extension-math/styles.css";
 import "@markora/react-ui/styles.css";
 import { createDefaultUi } from "markora-ui";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { initialMarkdown } from "../lib/content";
 
 const CollaborativePlayground = lazy(async () => ({
@@ -565,19 +565,9 @@ export function EditorPlayground({
   initialMode = "solo",
 }: Readonly<{ initialMode?: "solo" | "collab" }> = {}) {
   const location = useLocation();
-  const navigate = useNavigate();
   const mode: "solo" | "collab" = initialMode === "collab" || location.pathname.replace(/\/+$/u, "") === "/docs/collab"
     ? "collab"
     : "solo";
-
-  const switchMode = (next: "solo" | "collab") => {
-    if (next === mode) return;
-    if (next === "collab") {
-      navigate("/docs/collab");
-    } else {
-      navigate("/demo");
-    }
-  };
 
   return (
     <div className="playground-shell">
@@ -595,26 +585,22 @@ export function EditorPlayground({
         </div>
 
         <div className="playground-intro-right">
-          <div className="playground-mode-tabs" role="tablist" aria-label="Playground mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "solo"}
+          <nav className="playground-mode-tabs" aria-label="Playground mode">
+            <Link
+              to="/demo"
+              aria-current={mode === "solo" ? "page" : undefined}
               className={mode === "solo" ? "playground-mode-tab is-active" : "playground-mode-tab"}
-              onClick={() => switchMode("solo")}
             >
               Solo editor
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "collab"}
+            </Link>
+            <Link
+              to="/docs/collab"
+              aria-current={mode === "collab" ? "page" : undefined}
               className={mode === "collab" ? "playground-mode-tab is-active" : "playground-mode-tab"}
-              onClick={() => switchMode("collab")}
             >
               Collaborative
-            </button>
-          </div>
+            </Link>
+          </nav>
           <div className="playground-meta" aria-hidden="true">
             {mode === "collab" ? (
               <>

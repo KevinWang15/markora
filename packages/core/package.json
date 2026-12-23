@@ -74,7 +74,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css",
+    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css src/alerts.css src/slash.css src/collab.css",
     "build": "node ./scripts/cleanDist.mjs && tsc -p tsconfig.json && node ./scripts/copyStyles.mjs && node ../../scripts/fix-node-esm-specifiers.mjs dist",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack": "npm pack",

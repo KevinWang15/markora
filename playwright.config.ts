@@ -1,11 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = "http://127.0.0.1:4173";
-const isCI = Boolean(
-  (globalThis as typeof globalThis & {
-    process?: { env?: Record<string, string | undefined> };
-  }).process?.env?.CI,
-);
+const isCI = Boolean(process.env.CI);
+const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() || "";
+const disableVideo = process.env.PLAYWRIGHT_VIDEO?.trim().toLowerCase() === "off";
 
 export default defineConfig({
   expect: {
@@ -19,8 +17,8 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-          ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+        ...(chromiumExecutablePath
+          ? { launchOptions: { executablePath: chromiumExecutablePath } }
           : {}),
       },
     },
@@ -45,7 +43,7 @@ export default defineConfig({
     // Recording every passing case adds browser and disk work to the first run.
     // Keep first-failure screenshots and record the first retry for diagnosis.
     trace: isCI ? "on-first-retry" : "retain-on-failure",
-    video: process.env.PLAYWRIGHT_VIDEO === "off"
+    video: disableVideo
       ? "off"
       : isCI
         ? "on-first-retry"

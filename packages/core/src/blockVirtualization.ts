@@ -748,6 +748,25 @@ export function createBlockVirtualization(options: {
           }
         }
 
+        // Detect whole-document replacement steps (e.g. y-prosemirror remote Yjs
+        // convergence) where `tr.mapping` would collapse every interval to [0, size].
+        // Keep the user's clamped viewport window intact instead of materializing
+        // the entire document or jumping back to selection on every remote edit.
+        const isWholeDocReplace = tr.steps.some((step) => {
+          const map = step.getMap();
+          let spansWhole = false;
+          map.forEach((oldStart, oldEnd) => {
+            if (oldStart === 0 && oldEnd === oldState.doc.content.size && oldEnd > 0) {
+              spansWhole = true;
+            }
+          });
+          return spansWhole;
+        });
+
+        if (isWholeDocReplace && !prev.forceMaterializeAll && count >= config.minBlocks) {
+          return createState(newState.doc, newState.selection, prev.viewportRange, true, false);
+        }
+
         // Preserve all previously-live blocks across structural edits (Enter, Backspace,
         // Undo, Paste) by mapping their positions through `tr.mapping` instead of dropping
         // distant ranges simultaneously with the edit (which could trigger ViewTreeUpdater

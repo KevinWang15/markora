@@ -12,10 +12,13 @@ export interface CollabServerOptions {
   maxRooms?: number;
   maxClientsPerRoom?: number;
   maxTotalConnections?: number;
+  maxConnectionsPerIp?: number;
   maxPayloadBytes?: number;
   maxDocBytes?: number;
+  maxAwarenessBytes?: number;
   roomIdleTtlMs?: number;
   heartbeatMs?: number;
+  trustProxy?: boolean;
 }
 
 export interface CollabServerInstance {

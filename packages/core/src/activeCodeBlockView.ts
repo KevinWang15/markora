@@ -233,6 +233,18 @@ class RemoteCodeBlockCaretWidget extends WidgetType {
 
 const setCodeBlockRemoteCursorsEffect = StateEffect.define<readonly ActiveCodeBlockRemoteCursor[]>();
 
+const SAFE_REMOTE_COLOR_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\(\s*(?:\d+(?:\.\d+)?%?)(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?%?)(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?%?)(?:\s*(?:,|\/)\s*(?:\d+(?:\.\d+)?%?|\.\d+))?\s*\)|hsla?\(\s*(?:\d+(?:\.\d+)?(?:deg)?)(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?%)(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?%)(?:\s*(?:,|\/)\s*(?:\d+(?:\.\d+)?%?|\.\d+))?\s*\))$/i;
+
+function sanitizeRemoteColor(raw: string | undefined, fallback: string): string {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.length > 0 && trimmed.length <= 64 && SAFE_REMOTE_COLOR_RE.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  return fallback;
+}
+
 function buildRemoteCursorDecorations(
   cursors: readonly ActiveCodeBlockRemoteCursor[],
   docLength: number,
@@ -241,20 +253,23 @@ function buildRemoteCursorDecorations(
     return CodeMirrorDecoration.none;
   }
 
-  type Entry = { from: number; to: number; deco: CodeMirrorDecoration; order: number };
+  type Entry = { from: number; to: number; deco: CodeMirrorDecoration };
   const entries: Entry[] = [];
 
   for (const cursor of cursors) {
     const from = Math.max(0, Math.min(docLength, cursor.from));
     const to = Math.max(from, Math.min(docLength, cursor.to));
+    const safeColor = sanitizeRemoteColor(cursor.color, "#2563eb");
+    const safeColorLight = cursor.colorLight
+      ? sanitizeRemoteColor(cursor.colorLight, "")
+      : "";
 
     if (to > from) {
-      const bg = cursor.colorLight
-        ?? `color-mix(in srgb, ${cursor.color} 24%, transparent)`;
+      const bg = safeColorLight
+        || `color-mix(in srgb, ${safeColor} 24%, transparent)`;
       entries.push({
         from,
         to,
-        order: 0,
         deco: CodeMirrorDecoration.mark({
           class: "mdw-collab-cm-selection",
           attributes: { style: `background-color: ${bg};` },
@@ -267,13 +282,12 @@ function buildRemoteCursorDecorations(
       entries.push({
         from: head,
         to: head,
-        order: 1,
         deco: CodeMirrorDecoration.widget({
           widget: new RemoteCodeBlockCaretWidget(
             cursor.clientId,
             cursor.name,
-            cursor.color,
-            cursor.labelTextColor ?? "#ffffff",
+            safeColor,
+            sanitizeRemoteColor(cursor.labelTextColor, "#ffffff"),
             cursor.labelVisible ?? true,
           ),
           side: 1,
@@ -282,7 +296,9 @@ function buildRemoteCursorDecorations(
     }
   }
 
-  entries.sort((a, b) => a.from - b.from || a.order - b.order || a.to - b.to);
+  // Sort by CodeMirror's required RangeSetBuilder order (from, startSide, to)
+  // so backward selections (widget and mark sharing `from`) never throw.
+  entries.sort((a, b) => a.from - b.from || a.deco.startSide - b.deco.startSide || a.to - b.to);
   const builder = new RangeSetBuilder<CodeMirrorDecoration>();
   for (const entry of entries) {
     builder.add(entry.from, entry.to, entry.deco);
@@ -1083,6 +1099,9 @@ export function createActiveCodeBlockViewClass(options: CreateCodeBlockViewClass
             effects: syncGeneratedClosers.of(historyAction),
           });
         });
+        if (this.lastRemoteCursors.length > 0) {
+          this.lastRemoteCursors = [];
+        }
       }
 
       const selection = this.outerView.state.selection;

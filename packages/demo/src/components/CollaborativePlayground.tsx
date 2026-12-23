@@ -48,7 +48,11 @@ function generateRandomName(): string {
 }
 
 function sanitizeRoomId(raw: string | null): string {
-  const cleaned = (raw ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  const cleaned = (raw ?? "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, "")
+    .replace(/^[_-]+/, "")
+    .slice(0, 48);
   return cleaned || PUBLIC_ROOM_ID;
 }
 
@@ -102,14 +106,33 @@ const CUSTOM_SLASH_ITEMS: readonly SlashCommandItem[] = Object.freeze([
 ]);
 
 function resolveWebSocketRoomUrl(wsParam: string | null, room: string): string | null {
-  if (wsParam === "off" || wsParam === "none" || wsParam === "local") {
+  const trimmed = wsParam?.trim() ?? "";
+  if (/^(?:off|none|local)$/i.test(trimmed)) {
     return null;
   }
-  const base = (wsParam?.trim() || DEFAULT_PLAYGROUND_WS_BASE).replace(/\/+$/, "");
-  if (!/^wss?:\/\//i.test(base)) {
+  let base = DEFAULT_PLAYGROUND_WS_BASE;
+  if (trimmed) {
+    // Only allow loopback `?ws=` overrides so links can't redirect edits to arbitrary hosts.
+    try {
+      const parsed = new URL(trimmed);
+      const isWs = parsed.protocol === "ws:" || parsed.protocol === "wss:";
+      const isLoopback =
+        parsed.hostname === "localhost"
+        || parsed.hostname === "127.0.0.1"
+        || parsed.hostname === "[::1]";
+      if (!isWs || !isLoopback) {
+        return null;
+      }
+      base = trimmed;
+    } catch {
+      return null;
+    }
+  }
+  const normalized = base.replace(/\/+$/, "");
+  if (!/^wss?:\/\//i.test(normalized)) {
     return null;
   }
-  return `${base}/rooms/${encodeURIComponent(room)}`;
+  return `${normalized}/rooms/${encodeURIComponent(room)}`;
 }
 
 export function CollaborativePlayground() {
@@ -174,6 +197,7 @@ export function CollaborativePlayground() {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MarkdownEditor | null>(null);
   const collabCommandsRef = useRef<CollabCommands | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialIdentityRef = useRef({ name: effectiveName, color: userColor });
 
   const [peers, setPeers] = useState<readonly CollabPeer[]>([]);
@@ -192,10 +216,14 @@ export function CollaborativePlayground() {
     const host = hostRef.current;
     if (!host) return;
 
+    setPeers([]);
     const doc = new Y.Doc();
     const awareness = new Awareness(doc);
+    // Use BroadcastChannel ONLY in local-only (`?ws=off`) mode; when connected
+    // to a WebSocket relay, all tabs sync through the server without echoing or
+    // tangling awareness ownership across dual transports.
     const localChannel = `markora-playground-collab:${urlConfig.room}`;
-    const bcSync = createBroadcastChannelSync(doc, awareness, localChannel);
+    const bcSync = wsUrl ? null : createBroadcastChannelSync(doc, awareness, localChannel);
 
     const collab = createCollabExtension({
       doc,
@@ -246,20 +274,10 @@ export function CollaborativePlayground() {
         onStatusChange: setWsStatus,
         onSynced: (synced) => {
           if (synced) {
-            if (fallbackSeedTimer !== null) {
-              clearTimeout(fallbackSeedTimer);
-              fallbackSeedTimer = null;
-            }
             maybeSeedDefault();
           }
         },
       });
-      // If the remote server is unreachable or slow, still seed locally if empty
-      // so the playground remains immediately usable offline / across local tabs.
-      fallbackSeedTimer = setTimeout(() => {
-        fallbackSeedTimer = null;
-        maybeSeedDefault();
-      }, 1500);
     } else {
       setWsStatus("disconnected");
       if (!urlConfig.joinOnly) {
@@ -278,9 +296,10 @@ export function CollaborativePlayground() {
       stopState();
       collabCommandsRef.current = null;
       editorRef.current = null;
+      setPeers([]);
       editor.destroy();
       wsSync?.destroy();
-      bcSync.destroy();
+      bcSync?.destroy();
       awareness.destroy();
       doc.destroy();
     };
@@ -331,12 +350,31 @@ export function CollaborativePlayground() {
     navigate(qs ? `${location.pathname}?${qs}` : location.pathname, { replace: false });
   };
 
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
   const handleCopyLink = async () => {
-    const shareUrl = window.location.href;
+    const shareUrl = new URL(window.location.href);
+    const cleanParams = new URLSearchParams();
+    if (urlConfig.room !== PUBLIC_ROOM_ID) {
+      cleanParams.set("room", urlConfig.room);
+    }
+    if (!wsUrl) {
+      cleanParams.set("ws", "off");
+    }
+    shareUrl.search = cleanParams.toString();
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(shareUrl.toString());
       setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 1800);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedLink(false);
+      }, 1800);
     } catch {
       // Clipboard API may be blocked in non-secure contexts
     }
@@ -480,7 +518,13 @@ export function CollaborativePlayground() {
           <h2>Live canonical Markdown</h2>
           <p>Shared CRDT document serialized continuously as collaborators edit.</p>
         </div>
-        <pre className="collab-markdown-preview" data-collab-markdown="true" role="region" tabIndex={0}>
+        <pre
+          className="collab-markdown-preview"
+          data-collab-markdown="true"
+          role="region"
+          aria-label="Live canonical Markdown"
+          tabIndex={0}
+        >
           <code>{markdown}</code>
         </pre>
       </section>

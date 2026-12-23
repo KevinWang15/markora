@@ -1,4 +1,4 @@
-import type { AlertKind } from "markora-extension-alerts";
+import type { AlertKind } from "markora";
 import type { BuiltInThemeId } from "markora/themes";
 import type { RecoveryRecord } from "../src/documentSession";
 import type { FolderSearchOptions, FolderSearchResult } from "../src/folderSearch";
@@ -147,6 +147,7 @@ export type NativeMenuState = Readonly<{
   canUndo: boolean;
   canRedo: boolean;
   canFormat: boolean;
+  canInsertAlert?: boolean;
   canInsertMath: boolean;
   canInsertLink: boolean;
   showToolbar: boolean;

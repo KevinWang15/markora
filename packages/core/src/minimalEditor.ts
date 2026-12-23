@@ -726,6 +726,9 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
         isActive: () => lifecycle === "active",
         isPasting: () => clipboard.isPasting(),
         classifyRemoteTransaction: extensionHistory?.classifyRemoteTransaction,
+        defaultRemoteOrigin: extensionAssembly.contributions.historyOwner
+          ? `extension:${extensionAssembly.contributions.historyOwner}`
+          : undefined,
         onTransaction: (transaction, activeView, context) => runtimeOptions.onTransaction?.(transaction, activeView, context),
         scheduleChange: (doc, context) => changeEmitter.schedule(doc, context),
         emitStateEvents,
@@ -1261,11 +1264,11 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       },
       undo() {
         assertActive("query whether undo is available");
-        return canRunInteractiveCommand() && undo(view.state);
+        return canRunInteractiveCommand() && trackedUndo(view.state);
       },
       redo() {
         assertActive("query whether redo is available");
-        return canRunInteractiveCommand() && redo(view.state);
+        return canRunInteractiveCommand() && trackedRedo(view.state);
       },
     },
     isActive: {

@@ -2,7 +2,7 @@ import { DOMSerializer, type Node as MarkdownNode } from "prosemirror-model";
 import DOMPurify from "dompurify";
 import { createRenderers } from "markora-renderers";
 import rendererStyles from "markora-renderers/styles.css?inline";
-import alertStyles from "markora-extension-alerts/styles.css?inline";
+import alertStyles from "markora/alerts.css?inline";
 import type { ExportTheme } from "./exportTheme";
 
 export const exportStyles = `

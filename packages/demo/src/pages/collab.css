@@ -110,7 +110,7 @@
   padding: 2px 6px;
   border-radius: 5px;
   background: var(--surface-subtle, rgba(15, 23, 42, 0.05));
-  color: var(--text);
+  color: var(--mdw-color-text, #0f172a);
 }
 
 .collab-pane {
@@ -192,6 +192,12 @@
   background: var(--surface-subtle, rgba(15, 23, 42, 0.06));
 }
 
+.collab-mini-btn:focus-visible,
+.collab-markdown-preview:focus-visible {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
 .collab-mini-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -200,10 +206,14 @@
 .collab-editor-host {
   min-height: 400px;
   padding: 1.5rem 1.5rem 1.25rem;
+  background: var(--mdw-editor-background, var(--surface, #ffffff));
 }
 
 .collab-editor-host .ProseMirror {
   min-height: 360px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 
 .collab-markdown-preview {
@@ -213,4 +223,22 @@
   line-height: 1.5;
   overflow-x: auto;
   max-height: 220px;
+}
+
+@media (max-width: 720px) {
+  .collab-editor-host {
+    padding: 1rem 0.9rem;
+  }
+
+  .collab-name-input {
+    font-size: 1rem;
+    width: min(160px, 46vw);
+  }
+}
+
+@media (pointer: coarse) {
+  .collab-mini-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
 }

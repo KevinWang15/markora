@@ -48,12 +48,11 @@ function hasExplicitAlertsExtension(
 /** @internal */
 export function resolveEditorPresetWithCallouts(options: Readonly<{
   basePreset: MarkdownEditorExtensionPreset | undefined;
-  defaultEnabled: boolean;
   defaultPreset: MarkdownEditorExtensionPreset;
   callouts: boolean | AlertsExtensionOptions | undefined;
   extensions: readonly AnyMarkdownEditorExtension[] | undefined;
 }>): MarkdownEditorExtensionPreset {
-  const { basePreset, callouts, defaultEnabled, defaultPreset: fallbackPreset, extensions } = options;
+  const { basePreset, callouts, defaultPreset: fallbackPreset, extensions } = options;
 
   if (
     callouts !== undefined
@@ -66,24 +65,6 @@ export function resolveEditorPresetWithCallouts(options: Readonly<{
   const explicitAlerts = hasExplicitAlertsExtension(extensions);
 
   if (basePreset === undefined) {
-    if (!defaultEnabled) {
-      if (callouts === true && !explicitAlerts) {
-        return defineMarkdownEditorPreset({
-          name: "markora/minimal",
-          version: MARKORA_VERSION,
-          extensions: [defaultAlertsExtension],
-        });
-      }
-      if (typeof callouts === "object" && !explicitAlerts) {
-        return defineMarkdownEditorPreset({
-          name: "markora/minimal",
-          version: MARKORA_VERSION,
-          extensions: [createAlertsExtension(callouts)],
-        });
-      }
-      return fallbackPreset;
-    }
-
     if (callouts === false || explicitAlerts) {
       return defaultPresetWithoutCallouts;
     }

@@ -4,7 +4,7 @@ import type {
   ContextMenuItem,
   ContextMenuPresentationHandle,
 } from "markora-ui";
-import type { AlertKind } from "markora-extension-alerts";
+import type { AlertKind } from "markora";
 import type {
   AcceptTransferRequest,
   DragItemIdentity,
@@ -140,6 +140,7 @@ export type DesktopMenuActions = Readonly<{
   toggleOrderedList: () => void;
   toggleTaskList: () => void;
   insertAlert: (kind: AlertKind) => void;
+  canInsertAlert?: boolean;
   insertTable: () => void;
   insertHorizontalRule: () => void;
   insertFrontmatter: () => void;
@@ -903,6 +904,7 @@ export const desktop = {
       canUndo: actions.canUndo,
       canRedo: actions.canRedo,
       canFormat: actions.canFormat,
+      canInsertAlert: actions.canInsertAlert ?? actions.canFormat,
       canInsertMath: actions.canInsertMath,
       canInsertLink: actions.canInsertLink,
       showToolbar: actions.showToolbar,

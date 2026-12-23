@@ -348,4 +348,38 @@ describe("markora/slash extensible slash commands", () => {
     expect(insideCallout.view.state.selection.empty).toBe(true);
     expect(insideCallout.getMarkdown()).toContain("> /");
   });
+
+  it("executes built-in /link, /image, and /callout-tip (including switching kind inside an alert) and keeps light mode on transparent hosts", () => {
+    // 1) Transparent host in light mode must NOT force dark appearance on slash menu.
+    const host = createHost();
+    host.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    const editor = track(createEditor({
+      element: host,
+      slashCommands: true,
+    }));
+    typeInEditor(editor, "/");
+    const menu = document.querySelector<HTMLElement>(".mdw-slash-menu");
+    expect(menu).not.toBeNull();
+    expect(menu?.dataset.mdwAppearance).toBeUndefined();
+
+    // 2) Built-in /link inserts a valid link (normalized through resource policy).
+    typeInEditor(editor, "link");
+    pressKey(editor, "Enter");
+    expect(editor.getMarkdown()).toBe("[Link](https://example.com/)");
+
+    // 3) Built-in /image inserts a valid image.
+    editor.commands.resetMarkdown("");
+    typeInEditor(editor, "/image");
+    pressKey(editor, "Enter");
+    expect(editor.getMarkdown()).toContain("![Image](https://example.com/image.png)");
+
+    // 4) Built-in /callout-tip inside an existing Note callout switches its kind to tip.
+    editor.commands.resetMarkdown("> [!NOTE]\n> placeholder");
+    const end = editor.view.state.doc.content.size - 2;
+    const tr = editor.view.state.tr.insertText("/tip", end - "placeholder".length, end);
+    tr.setSelection(TextSelection.create(tr.doc, end - "placeholder".length + 4));
+    editor.view.dispatch(tr);
+    pressKey(editor, "Enter");
+    expect(editor.getMarkdown()).toContain("> [!TIP]");
+  });
 });

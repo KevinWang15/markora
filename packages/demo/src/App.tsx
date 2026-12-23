@@ -21,9 +21,6 @@ const ExamplesPage = lazy(async () => ({
 const ComponentsPage = lazy(async () => ({
   default: (await import("./pages/ComponentsPage")).ComponentsPage,
 }));
-const CollabPage = lazy(async () => ({
-  default: (await import("./pages/CollabPage")).CollabPage,
-}));
 
 const loadEditorPlayground = () => import("./components/EditorPlayground");
 const EditorPlayground = lazy(async () => ({
@@ -413,14 +410,14 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
           id={isInternalLabRoute ? undefined : "main-content"}
           tabIndex={isInternalLabRoute ? undefined : -1}
         >
-          <RouteErrorBoundary key={pathname}>
+          <RouteErrorBoundary key={isPlaygroundRoute ? "playground" : pathname}>
             <Suspense fallback={<div className="panel route-loading" role="status">Loading page…</div>}>
               <Routes>
                 <Route path="/" element={<EditorPlayground />} />
                 <Route path="/docs/getting-started" element={<GettingStartedPage />} />
                 <Route path="/docs/markdown" element={<MarkdownCompatibilityPage />} />
                 <Route path="/docs/components" element={<ComponentsPage />} />
-                <Route path="/docs/collab" element={<CollabPage />} />
+                <Route path="/docs/collab" element={<EditorPlayground initialMode="collab" />} />
                 <Route path="/docs/api" element={<ApiPage />} />
                 <Route path="/docs/examples" element={<ExamplesPage />} />
                 <Route path="/demo" element={<EditorPlayground />} />

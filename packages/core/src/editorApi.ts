@@ -59,7 +59,7 @@ export type CreateEditorOptions = {
   extensionPreset?: MarkdownEditorExtensionPreset;
   extensions?: readonly AnyMarkdownEditorExtension[];
   /** Set `false` to disable Markora's built-in ProseMirror history plugin (e.g., when using external history). */
-  history?: false;
+  history?: boolean;
   initialSelection?: MarkdownEditorSelectionTarget;
   markdown?: string;
   /** Creation-time text and accessible-label overrides for core-owned UI. */

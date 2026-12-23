@@ -25,7 +25,6 @@
     "@markora/react-ui": "workspace:*",
     "dompurify": "^3.4.15",
     "markora": "workspace:*",
-    "markora-extension-alerts": "workspace:*",
     "markora-extension-diagrams": "workspace:^",
     "markora-extension-footnotes": "workspace:*",
     "markora-extension-frontmatter": "workspace:*",

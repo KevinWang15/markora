@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
-import type { AlertKind } from "markora-extension-alerts";
+import type { AlertKind } from "markora";
 import type { NativeContextMenuItem, NativeMenuCommand, NativeMenuState, NativeRecentFile } from "./protocol";
 
 function formatRecentFileMenuLabels(files: readonly NativeRecentFile[]): readonly string[] {
@@ -215,7 +215,7 @@ export function buildApplicationMenuTemplate(
         label: "Alert",
         submenu: ALERT_KINDS.map(([alertKind, label]) =>
           item(`paragraph.alert.${alertKind}`, label, { kind: "insertAlert", alertKind }, {
-            enabled: state.canFormat,
+            enabled: state.canInsertAlert ?? state.canFormat,
           }),
         ),
       },

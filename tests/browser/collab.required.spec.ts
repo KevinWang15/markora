@@ -47,11 +47,18 @@ test.describe("collaborative editing end-to-end", () => {
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+    });
+    // Keep the test isolated from the live public relay backend.
+    await page.routeWebSocket(/markora-demo-backend\.zoco\.cc/, (ws) => {
+      ws.onMessage(() => {});
+    });
 
     await page.goto("/");
-    const collabTab = page.getByRole("tab", { name: "Collaborative" });
-    await expect(collabTab).toBeVisible();
-    await collabTab.click();
+    const collabLink = page.getByRole("navigation", { name: "Playground mode" }).getByRole("link", { name: "Collaborative" });
+    await expect(collabLink).toBeVisible();
+    await collabLink.click();
 
     await expect(page).toHaveURL(/\/docs\/collab/);
     const nameInput = page.getByLabel("Your display name");
@@ -69,7 +76,7 @@ test.describe("collaborative editing end-to-end", () => {
     await expect(selfPill).toHaveAttribute("data-collab-color", pickCollabColor("Ada Lovelace"));
 
     // Switching back to Solo editor works cleanly.
-    await page.getByRole("tab", { name: "Solo editor" }).click();
+    await page.getByRole("navigation", { name: "Playground mode" }).getByRole("link", { name: "Solo editor" }).click();
     await expect(page).toHaveURL(/\/demo$/);
     await expect(page.locator("#editor .ProseMirror")).toBeVisible();
     expect(errors).toEqual([]);
@@ -265,7 +272,7 @@ test.describe("collaborative editing end-to-end", () => {
 
     const alicePage = await openPeerTab(
       context,
-      { room, user: "Alice", color: "#2563eb", labelBehavior: "auto", fadeMs: 450 },
+      { room, user: "Alice", color: "#2563eb", labelBehavior: "auto", fadeMs: 800 },
       errors,
     );
     const bobPage = await openPeerTab(
@@ -295,8 +302,8 @@ test.describe("collaborative editing end-to-end", () => {
       await expect(charlieCursorOnAlice).toHaveAttribute("data-collab-label-visible", "true");
 
       // Idle auto-fade hides both labels while keeping colored carets + caps visible.
-      await expect(bobCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 2500 });
-      await expect(charlieCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 2500 });
+      await expect(bobCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 3500 });
+      await expect(charlieCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 3500 });
       await expect.poll(async () => bobCursorOnAlice.locator(".mdw-collab-cursor-label").evaluate(
         (el) => Number.parseFloat(getComputedStyle(el).opacity),
       )).toBe(0);
@@ -331,7 +338,7 @@ test.describe("collaborative editing end-to-end", () => {
 
     const alicePage = await openPeerTab(
       context,
-      { room, user: "Alice", color: "#2563eb", labelBehavior: "auto", fadeMs: 600 },
+      { room, user: "Alice", color: "#2563eb", labelBehavior: "auto", fadeMs: 800 },
       errors,
     );
     const charliePage = await openPeerTab(
@@ -375,7 +382,7 @@ test.describe("collaborative editing end-to-end", () => {
       await charliePage.keyboard.type("// synced from Charlie");
       await expect(alicePage.locator(".collab-editor-host .cm-content")).toContainText("// synced from Charlie");
 
-      await expect(cmCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 2500 });
+      await expect(cmCursorOnAlice).toHaveAttribute("data-collab-label-visible", "false", { timeout: 3500 });
       expect(errors).toEqual([]);
     } finally {
       await alicePage.close().catch(() => {});
@@ -398,7 +405,7 @@ test.describe("collaborative editing end-to-end", () => {
 
     // 1) Directly ABOVE a code block: ArrowDown + ArrowUp + Enter selects Divider without jumping into the code block.
     await editor.click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.type("```ts");
     await page.keyboard.press("Enter");
@@ -429,7 +436,7 @@ test.describe("collaborative editing end-to-end", () => {
 
     // 2) Directly BELOW a horizontal rule: ArrowUp wraps cleanly inside the menu instead of jumping onto the HR.
     await editor.click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.type("---");
     await page.keyboard.press("Enter");

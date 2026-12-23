@@ -25,6 +25,7 @@ export function createTransactionDispatcher(options: {
   classifyRemoteTransaction?(
     transaction: Transaction,
   ): boolean | `extension:${string}` | null | undefined;
+  defaultRemoteOrigin?: `extension:${string}`;
   onTransaction(transaction: Transaction, view: EditorView, context: MarkdownEditorChangeContext): void;
   scheduleChange(doc: Node, context: MarkdownEditorChangeContext): void;
   emitStateEvents(previous: EditorState, next: EditorState, changed: boolean, origin: MarkdownEditorChangeOrigin): void;
@@ -39,8 +40,14 @@ export function createTransactionDispatcher(options: {
     if (remoteClassification) {
       setMarkdownEditorExternalUpdatePermission(transaction);
       if (!getMarkdownEditorTransactionOrigin(transaction)) {
-        if (typeof remoteClassification === "string" && remoteClassification.startsWith("extension:")) {
+        if (
+          typeof remoteClassification === "string"
+          && remoteClassification.startsWith("extension:")
+          && remoteClassification.length > "extension:".length
+        ) {
           setMarkdownEditorTransactionOrigin(transaction, remoteClassification);
+        } else if (options.defaultRemoteOrigin) {
+          setMarkdownEditorTransactionOrigin(transaction, options.defaultRemoteOrigin);
         } else {
           setBuiltinMarkdownEditorTransactionOrigin(transaction, "external");
         }

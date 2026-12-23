@@ -512,4 +512,94 @@ describe("markora/collab CRDT collaborative editing", () => {
     const activeAgain = editorA.view.dom.querySelector<HTMLElement>(".mdw-collab-cursor");
     expect(activeAgain?.dataset.collabLabelVisible).toBe("true");
   });
+
+  it("sanitizes malicious remote CSS colors, supports custom cursorStateField, and blocks undo in read-only mode", async () => {
+    const { docA, docB, awarenessA, awarenessB } = makeRoom("test-hardening");
+
+    const collabA = createCollabExtension({
+      doc: docA,
+      awareness: awarenessA,
+      cursorStateField: "customCursor",
+      user: { name: "Alice", color: "#2563eb" },
+      initialMarkdown: "Safe collaborative paragraph.",
+    });
+    const collabB = createCollabExtension({
+      doc: docB,
+      awareness: awarenessB,
+      cursorStateField: "customCursor",
+      user: { name: "Mallory", color: "#db2777" },
+    });
+
+    const editorA = trackEditor(createEditor({ element: createHost(), extensions: [collabA] }));
+    const editorB = trackEditor(createEditor({ element: createHost(), extensions: [collabB] }));
+    await flushSync();
+
+    // Simulate untrusted remote peer injecting CSS into color/colorLight.
+    awarenessB.setLocalStateField("user", {
+      name: "Mallory",
+      color: "red; position: fixed; background: url(https://evil.example/)",
+      colorLight: "blue; z-index: 999999",
+    });
+    editorB.focus();
+    editorB.view.dispatch(
+      editorB.view.state.tr.setSelection(TextSelection.create(editorB.view.state.doc, 10, 4)),
+    );
+    await flushSync(20);
+
+    // Custom cursorStateField renders in outer ProseMirror AND sanitizes injected CSS.
+    const cursorEl = editorA.view.dom.querySelector<HTMLElement>(".mdw-collab-cursor");
+    expect(cursorEl).not.toBeNull();
+    expect(cursorEl?.style.getPropertyValue("--mdw-collab-color")).toMatch(/^#[0-9a-f]{6}$/i);
+    const selEl = editorA.view.dom.querySelector<HTMLElement>(".ProseMirror-yjs-selection");
+    expect(selEl?.getAttribute("style") ?? "").not.toContain("z-index");
+    expect(selEl?.getAttribute("style") ?? "").not.toContain("url(");
+
+    // Local edit by Alice, then switch Alice read-only -> undo must NOT mutate doc.
+    editorA.view.dispatch(editorA.view.state.tr.insertText(" Edited", 1, 1));
+    await flushSync(20);
+    const beforeReadOnly = editorA.getMarkdown();
+    editorA.updateOptions({ editable: false });
+    expect(editorA.commands.undo()).toBe(false);
+    expect(editorA.getMarkdown()).toBe(beforeReadOnly);
+    expect(editorB.getMarkdown()).toBe(beforeReadOnly);
+  });
+
+  it("renders backward remote selections inside active CodeMirror code blocks without crashing", async () => {
+    const { docA, docB, awarenessA, awarenessB } = makeRoom("test-cm-backward");
+
+    const editorA = trackEditor(createEditor({
+      element: createHost(),
+      extensions: [createCollabExtension({
+        doc: docA,
+        awareness: awarenessA,
+        user: { name: "Alice", color: "#2563eb" },
+        initialMarkdown: "```ts\nconst greeting = 'hello world';\n```",
+      })],
+    }));
+    const editorB = trackEditor(createEditor({
+      element: createHost(),
+      extensions: [createCollabExtension({
+        doc: docB,
+        awareness: awarenessB,
+        user: { name: "Bob", color: "#db2777" },
+      })],
+    }));
+    await flushSync();
+
+    // Activate CodeMirror on editorA.
+    editorA.view.dispatch(
+      editorA.view.state.tr.setSelection(TextSelection.create(editorA.view.state.doc, 2)),
+    );
+    await flushSync(20);
+
+    // Backward selection (anchor > head) on editorB inside the same code block.
+    editorB.focus();
+    editorB.view.dispatch(
+      editorB.view.state.tr.setSelection(TextSelection.create(editorB.view.state.doc, 16, 4)),
+    );
+    await flushSync(20);
+
+    expect(editorA.view.dom.querySelector(".mdw-collab-cm-cursor")).not.toBeNull();
+    expect(editorA.view.dom.querySelector(".mdw-collab-cm-selection")).not.toBeNull();
+  });
 });

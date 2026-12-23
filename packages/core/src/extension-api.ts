@@ -109,7 +109,6 @@ export type {
 export { createMarkdownRenderScheduler } from "./renderScheduler";
 export type { MarkdownRenderTask, MarkdownRenderSchedulerOptions } from "./renderScheduler";
 export {
-  allowMarkdownEditorExternalTransaction,
   getMarkdownEditorTransactionOrigin,
   setMarkdownEditorTransactionOrigin,
 } from "./transactionOrigin";

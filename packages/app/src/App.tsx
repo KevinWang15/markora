@@ -37,7 +37,7 @@ import TextSearch from "@lucide/icons/icons/text-search";
 import Undo2 from "@lucide/icons/icons/undo-2";
 import X from "@lucide/icons/icons/x";
 import type { MarkdownEditorHeadingLevel } from "markora";
-import type { AlertKind } from "markora-extension-alerts";
+import type { AlertKind } from "markora";
 import { createRenderers, type MarkoraRenderers } from "markora-renderers";
 import "markora-renderers/styles.css";
 import {
@@ -2310,7 +2310,12 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const activeHandle = getActiveHandle();
-      if (event.key === "Escape" && searchOpen && !event.isComposing && !document.querySelector("dialog[open]")) {
+      if (
+        event.key === "Escape"
+        && searchOpen
+        && !event.isComposing
+        && !document.querySelector("dialog[open], .mdw-slash-menu, .mdw-alert-picker")
+      ) {
         event.preventDefault();
         activeHandle?.closeSearch();
         return;
@@ -2516,6 +2521,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       toggleOrderedList: () => { actions.run("orderedList"); },
       toggleTaskList: () => { actions.run("taskList"); },
       insertAlert: (kind: AlertKind) => { getActiveHandle()?.insertAlert(kind); },
+      canInsertAlert: canFormat && preferences.callouts,
       insertTable: () => { actions.run("table"); },
       insertHorizontalRule: () => { actions.run("horizontalRule"); },
       insertFrontmatter: () => { getActiveHandle()?.insertFrontmatter(); },
@@ -2569,6 +2575,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
       handleReloadUserThemes,
       runUpdateCheck,
       preferences.typewriterMode,
+      preferences.callouts,
       showToolbar,
       canUndo,
       canRedo,
@@ -2819,6 +2826,7 @@ export function App({ themeController }: Readonly<{ themeController: MarkdownThe
     handleOpenThemesFolder,
     handleReloadUserThemes,
     paneState.root,
+    preferences.callouts,
     preferences.typewriterMode,
     runUpdateCheck,
     selectTheme,

@@ -1,3 +1,4 @@
+import { getOverlayPortalRoot, syncOverlayTheme } from "../overlayTheme";
 import { createSlashCommandIcon } from "./icons";
 import type {
   SlashCommandActiveState,
@@ -79,8 +80,8 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
       if (event.clientX === lastPointerX && event.clientY === lastPointerY) return;
       lastPointerX = event.clientX;
       lastPointerY = event.clientY;
-      const target = event.target instanceof Element
-        ? event.target.closest<HTMLButtonElement>(".mdw-slash-item")
+      const target = typeof (event.target as Element | null)?.closest === "function"
+        ? (event.target as Element).closest<HTMLButtonElement>(".mdw-slash-item")
         : null;
       if (!target || target.disabled) return;
       const idx = renderedButtons.indexOf(target);
@@ -88,36 +89,25 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
         currentSetActiveIndex?.(idx);
       }
     });
-    const rootNode = options.hostElement.getRootNode();
-    const portal = options.portalRoot
-      ?? (rootNode instanceof ShadowRoot ? rootNode : options.ownerDocument.body);
+    el.addEventListener("click", (event) => {
+      const target = typeof (event.target as Element | null)?.closest === "function"
+        ? (event.target as Element).closest<HTMLButtonElement>(".mdw-slash-item")
+        : null;
+      if (!target || target.disabled || !renderedItems) return;
+      const idx = renderedButtons.indexOf(target);
+      const item = idx >= 0 ? renderedItems[idx] : undefined;
+      if (item) {
+        currentSelect?.(item);
+      }
+    });
+    const portal = getOverlayPortalRoot(
+      options.hostElement,
+      options.ownerDocument,
+      options.portalRoot,
+    );
     portal.append(el);
     menuEl = el;
     return el;
-  };
-
-  const syncTheme = (el: HTMLDivElement) => {
-    const themed = options.hostElement.closest<HTMLElement>("[data-mdw-theme]");
-    if (themed?.dataset.mdwTheme) {
-      el.dataset.mdwTheme = themed.dataset.mdwTheme;
-    } else {
-      delete el.dataset.mdwTheme;
-    }
-    if (themed?.dataset.mdwAppearance) {
-      el.dataset.mdwAppearance = themed.dataset.mdwAppearance;
-      return;
-    }
-    const ownerWindow = options.ownerDocument.defaultView;
-    const bg = ownerWindow ? ownerWindow.getComputedStyle(options.hostElement).backgroundColor : "";
-    const rgb = bg.match(/\d+/g)?.map(Number);
-    if (rgb && rgb.length >= 3) {
-      const luma = (0.299 * rgb[0]! + 0.587 * rgb[1]! + 0.114 * rgb[2]!) / 255;
-      if (luma < 0.45) {
-        el.dataset.mdwAppearance = "dark";
-        return;
-      }
-    }
-    delete el.dataset.mdwAppearance;
   };
 
   const positionMenu = (
@@ -125,23 +115,30 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
     coords: SlashCommandActiveState["coords"],
   ) => {
     const win = options.ownerDocument.defaultView;
-    const viewportW = win?.innerWidth ?? 1024;
-    const viewportH = win?.innerHeight ?? 768;
+    const vv = win?.visualViewport;
+    const viewportW = vv?.width ?? win?.innerWidth ?? 1024;
+    const viewportH = vv?.height ?? win?.innerHeight ?? 768;
     const rect = el.getBoundingClientRect();
     const menuWidth = Math.max(224, rect.width || 240);
     const menuHeight = Math.min(320, rect.height || 260);
-    const left = Math.max(10, Math.min(viewportW - menuWidth - 10, Math.round(coords.left)));
-    const placeAbove = coords.bottom + menuHeight + 10 > viewportH && coords.top > menuHeight + 10;
+    const isRtl = el.dir === "rtl";
+    const anchorX = isRtl ? coords.right - menuWidth : coords.left;
+    const left = Math.max(10, Math.min(viewportW - menuWidth - 10, Math.round(anchorX)));
+    const spaceBelow = viewportH - coords.bottom - 10;
+    const spaceAbove = coords.top - 10;
+    const placeAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow;
 
     el.style.left = `${left}px`;
     if (placeAbove) {
       el.dataset.above = "true";
       el.style.top = "";
       el.style.bottom = `${Math.max(10, Math.round(viewportH - coords.top + 6))}px`;
+      el.style.maxHeight = `${Math.max(120, Math.min(320, Math.floor(spaceAbove - 6)))}px`;
     } else {
       delete el.dataset.above;
       el.style.bottom = "";
       el.style.top = `${Math.round(coords.bottom + 6)}px`;
+      el.style.maxHeight = `${Math.max(120, Math.min(320, Math.floor(spaceBelow - 6)))}px`;
     }
   };
 
@@ -182,7 +179,7 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
     }
 
     const el = ensureMenu();
-    syncTheme(el);
+    syncOverlayTheme(el, options.hostElement);
 
     if (state.items.length === 0) {
       if (renderedItems === null || renderedItems.length > 0) {
@@ -197,7 +194,7 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
         renderedActiveIndex = -1;
       }
       positionMenu(el, state.coords);
-      return;
+      return teardownMenu;
     }
 
     const showGroups = state.query.trim().length === 0;
@@ -265,12 +262,6 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
           btn.append(badge);
         }
 
-        btn.addEventListener("click", () => {
-          if (!btn.disabled) {
-            currentSelect?.(item);
-          }
-        });
-
         renderedButtons.push(btn);
         el.append(btn);
       });
@@ -278,7 +269,8 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
       renderedItems = state.items;
       renderedShowGroups = showGroups;
     } else {
-      // Refresh dynamic enabled states in place without rebuilding DOM.
+      // Refresh dynamic enabled states & live item references without rebuilding DOM.
+      renderedItems = state.items;
       state.items.forEach((item, index) => {
         const btn = renderedButtons[index];
         if (!btn) return;

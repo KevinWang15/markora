@@ -356,6 +356,7 @@ export const EditorPane = memo(function EditorPane({
       enabled: preferences.slashCommands && !hasOpenDialog,
       extraItems: createAppSlashExtraItems({
         createTable: () => { handleRef.current.createTable(); },
+        insertLink: () => { handleRef.current.insertLink(); },
         insertImage: () => { void handleRef.current.insertImage(); },
         insertMath: () => { onRunMathActionRef.current(); },
         insertDiagram: (kind) => { handleRef.current.insertDiagram(kind); },
@@ -1540,7 +1541,7 @@ export const EditorPane = memo(function EditorPane({
     current.extensions.get(slashExtension).commands.setEnabled(
       preferences.slashCommands && !sourceMode && !hasOpenDialog,
     );
-  }, [sourceMode, hasOpenDialog, preferences.slashCommands, preferences.callouts, slashExtension]);
+  }, [editorVersion, sourceMode, hasOpenDialog, preferences.slashCommands, preferences.callouts, slashExtension]);
 
   return (
     <section

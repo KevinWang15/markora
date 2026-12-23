@@ -1,3 +1,9 @@
 node_modules
 test
+tsconfig.json
+Dockerfile
+.dockerignore
+.env*
+*.d.mts
 *.log
+.DS_Store

@@ -9,6 +9,7 @@ export { detectSlashQuery, filterSlashCommands, type SlashCommandItem };
 
 export type AppSlashCommandActions = Readonly<{
   createTable: () => void;
+  insertLink?: () => void;
   insertImage: () => void | Promise<void>;
   insertMath: () => void;
   insertDiagram: (kind: "mermaid" | "plantuml") => void;
@@ -24,6 +25,18 @@ export function createAppSlashExtraItems(
   actions: AppSlashCommandActions,
 ): readonly SlashCommandItem[] {
   return Object.freeze<readonly SlashCommandItem[]>([
+    ...(actions.insertLink
+      ? [{
+          id: "link",
+          label: "Link",
+          group: "",
+          order: 60,
+          keywords: "url href hyperlink anchor",
+          icon: "link" as const,
+          tone: "blue" as const,
+          run: () => { actions.insertLink?.(); },
+        }]
+      : []),
     {
       id: "table",
       label: "Table",

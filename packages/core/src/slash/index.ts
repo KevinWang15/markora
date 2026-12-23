@@ -1,6 +1,7 @@
 import {
   Decoration,
   DecorationSet,
+  NodeSelection,
   Plugin,
   PluginKey,
   TextSelection,
@@ -10,8 +11,9 @@ import {
   type MarkdownEditorExtensionRuntime,
 } from "../extension-api";
 import type { MarkdownEditor } from "../editorApi";
-import type { AlertKind, AlertsCommands } from "../alerts/index";
+import type { AlertKind, AlertsCommands, AlertsState } from "../alerts/index";
 import { MARKORA_VERSION } from "../extensionVersion";
+import { isEventInside } from "../overlayTheme";
 import {
   SLASH_COMMAND_ICONS,
   createSlashCommandIcon,
@@ -182,7 +184,7 @@ const DEFAULT_GROUP_ORDER: readonly string[] = Object.freeze([
 ]);
 
 function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 }
 
 /**
@@ -260,6 +262,10 @@ function runCalloutWrap(editor: MarkdownEditor, kind: AlertKind): boolean {
   }
   const alertsHandle = editor.extensions.get("markora-extension-alerts");
   const commands = alertsHandle.commands as unknown as Partial<AlertsCommands>;
+  const state = alertsHandle.state as unknown as Partial<AlertsState>;
+  if (typeof state.isActive === "function" && state.isActive()) {
+    return typeof commands.setKind === "function" ? commands.setKind(kind) : false;
+  }
   return typeof commands.wrap === "function" ? commands.wrap(kind) : false;
 }
 
@@ -272,14 +278,35 @@ function insertEditableLink({ editor, view }: SlashCommandRunContext): boolean {
   if (!linkMarkType) return false;
   const label = "Link";
   const from = view.state.selection.from;
-  const mark = linkMarkType.create({ href: "https://" });
-  const tr = view.state.tr
-    .insertText(label, from, view.state.selection.to)
-    .addMark(from, from + label.length, mark);
-  tr.setSelection(TextSelection.create(tr.doc, from, from + label.length));
-  view.dispatch(tr.scrollIntoView());
+  const insertTr = view.state.tr.insertText(label, from, view.state.selection.to);
+  insertTr.setSelection(TextSelection.create(insertTr.doc, from, from + label.length));
+  view.dispatch(insertTr.scrollIntoView());
+  if (!editor.commands.setLink("https://example.com")) {
+    return false;
+  }
+  // Collapse caret inside the new link so `editor.ui.editLink()` finds the active mark.
+  const collapsedPos = Math.min(from + label.length, view.state.doc.content.size);
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, collapsedPos)));
   if (editor.ui) {
     editor.ui.editLink();
+  }
+  return true;
+}
+
+function insertEditableImage({ editor, view }: SlashCommandRunContext): boolean {
+  const beforePos = view.state.selection.from;
+  const inserted = editor.commands.insertImage({
+    src: "https://example.com/image.png",
+    alt: "Image",
+  });
+  if (!inserted) return false;
+  if (editor.ui) {
+    const imagePos = Math.max(0, Math.min(beforePos, view.state.doc.content.size - 1));
+    const node = view.state.doc.nodeAt(imagePos);
+    if (node?.type === view.state.schema.nodes.image) {
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, imagePos)));
+      editor.ui.editImage();
+    }
   }
   return true;
 }
@@ -359,6 +386,7 @@ export function createDefaultSlashCommands(): readonly SlashCommandItem[] {
       keywords: "todo checklist checkbox task list",
       icon: "task-list",
       tone: "indigo",
+      isVisible: ({ state }) => Boolean(state.schema.nodes.list_item?.spec.attrs?.checked),
       run: ({ editor }) => editor.commands.toggleTaskList(),
     },
     {
@@ -411,12 +439,8 @@ export function createDefaultSlashCommands(): readonly SlashCommandItem[] {
       icon: "image",
       tone: "purple",
       isVisible: ({ state }) => Boolean(state.schema.nodes.image),
-      run: ({ editor }) => {
-        if (editor.ui) {
-          return editor.ui.editImage();
-        }
-        return editor.commands.insertImage({ src: "https://", alt: "Image" });
-      },
+      isEnabled: ({ editor }) => editor.state.can.insertImage(),
+      run: insertEditableImage,
     },
     {
       id: "callout-note",
@@ -650,6 +674,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         if (!selection.empty) return null;
         const { $from } = selection;
         if ($from.parent.type.name !== "paragraph") return null;
+        if ($from.marks().some((mark) => mark.type.name === "code")) return null;
 
         const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\ufffc", "\ufffc");
         const matched = detectSlashQuery(textBefore, { trigger, allowInline });
@@ -786,16 +811,13 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
 
         let clampedIndex = items.length > 0
           ? Math.max(0, Math.min(pState?.activeIndex ?? 0, items.length - 1))
-          : 0;
+          : -1;
         if (items.length > 0) {
           const candidate = items[clampedIndex];
           if (candidate?.isEnabled && !candidate.isEnabled({ editor, state: view.state })) {
-            const firstEnabled = items.findIndex((item) => (
+            clampedIndex = items.findIndex((item) => (
               !item.isEnabled || item.isEnabled({ editor, state: view.state })
             ));
-            if (firstEnabled >= 0) {
-              clampedIndex = firstEnabled;
-            }
           }
         }
         const nextActive: SlashCommandActiveState = Object.freeze({
@@ -906,6 +928,8 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         },
       };
 
+      let lastCompositionEndAt = 0;
+
       const handleSlashKeyDown = (view: EditorView, event: KeyboardEvent): boolean => {
         if (
           !activeState
@@ -921,6 +945,11 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         ) {
           return false;
         }
+        // Safari fires `compositionend` immediately before the confirming `Enter`
+        // keydown (`isComposing === false`); skip menu activation in that window.
+        if (event.key === "Enter" && Date.now() - lastCompositionEndAt < 50) {
+          return false;
+        }
         const { items, activeIndex } = activeState;
 
         if (event.key === "Escape") {
@@ -930,7 +959,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           return true;
         }
 
-        if (items.length === 0) return false;
+        if (items.length === 0 || activeIndex < 0) return false;
 
         if (event.key === "ArrowDown") {
           event.preventDefault();
@@ -1015,7 +1044,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
             },
             props: {
               decorations(editorState) {
-                if (!placeholder) return null;
+                if (!placeholder || attachedView?.editable === false) return null;
                 const pState = slashPluginKey.getState(editorState);
                 if (
                   !pState
@@ -1047,10 +1076,22 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
                 // interaction ArrowUp/ArrowDown/Escape around managed blocks)
                 // whenever the slash menu is visibly open.
                 keydown: handleSlashKeyDown,
-                blur() {
-                  if (activeState) {
-                    closeMenu(true);
+                compositionend() {
+                  lastCompositionEndAt = Date.now();
+                  queueMicrotask(() => {
+                    if (attachedView && !attachedView.isDestroyed) {
+                      refreshView();
+                    }
+                  });
+                  return false;
+                },
+                blur(_view, event) {
+                  if (!activeState) return false;
+                  const related = (event as FocusEvent).relatedTarget as Element | null;
+                  if (related && typeof related.closest === "function" && related.closest(".mdw-slash-menu")) {
+                    return false;
                   }
+                  closeMenu(true);
                   return false;
                 },
               },
@@ -1083,16 +1124,17 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           });
 
           const ownerWindow = ownerDocument.defaultView;
-          const handleScrollOrResize = () => {
-            if (activeState && attachedView && !attachedView.isDestroyed) {
-              renderCurrent(attachedView);
+          const handleScrollOrResize = (event: Event) => {
+            if (!activeState || !attachedView || attachedView.isDestroyed) return;
+            // Scrolling inside the slash menu itself must not re-render or reposition it.
+            if (event.type === "scroll" && isEventInside(event, [], ".mdw-slash-menu")) {
+              return;
             }
+            renderCurrent(attachedView);
           };
           const handleOutsidePointer = (event: Event) => {
             if (!activeState) return;
-            const target = event.target as Node | null;
-            if (target && view.dom.contains(target)) return;
-            if (target instanceof Element && target.closest(".mdw-slash-menu")) {
+            if (isEventInside(event, [view.dom], ".mdw-slash-menu")) {
               return;
             }
             closeMenu(true);

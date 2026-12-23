@@ -156,6 +156,8 @@ function parseArguments(args) {
       index += 1;
     } else if (argument.startsWith("--report=")) {
       reportPath = resolve(rootDir, readInlinePath(argument, "--report="));
+    } else if (argument === "--keep-temp") {
+      // Handled in the top-level finally block.
     } else {
       throw new Error(`Unknown pack smoke argument: ${argument}`);
     }
@@ -1806,6 +1808,7 @@ currentPhase = "complete";
 console.log(`Pack smoke test passed in ${smokeAppDir}`);
 }
 
+const keepTemp = process.argv.includes("--keep-temp");
 try {
   main();
 } catch (error) {
@@ -1818,4 +1821,12 @@ try {
   }
   console.error(error instanceof Error ? error.stack : error);
   process.exitCode = error instanceof CommandExecutionError ? error.exitCode : 1;
+} finally {
+  if (!keepTemp && tempRoot) {
+    try {
+      rmSync(tempRoot, { force: true, recursive: true });
+    } catch {
+      // Ignore cleanup errors on already-removed temporary directories.
+    }
+  }
 }

@@ -218,5 +218,66 @@ describe("@markora/collab-server", () => {
 
     expect(await expectRejected(`ws://127.0.0.1:${port}/rooms/demo`, "https://evil.example.com")).toBe(403);
     expect(await expectRejected(`ws://127.0.0.1:${port}/rooms/bad/path`, "https://kevinwang15.github.io")).toBe(400);
+    expect(await expectRejected(`ws://127.0.0.1:${port}/healthz`, "https://kevinwang15.github.io")).toBe(400);
+  });
+
+  it("allows SyncStep1 & overlapping SyncStep2 near maxDocBytes, blocks awareness spoofing, avoids zombie rooms, and resets stats on close", async () => {
+    const server = createCollabServer({
+      host: "127.0.0.1",
+      port: 0,
+      maxDocBytes: 4096,
+      heartbeatMs: 0,
+    });
+    const { port } = await server.start();
+    cleanups.push(() => server.close());
+
+    // HEAD /healthz works and POST /healthz returns 405.
+    const headRes = await fetch(`http://127.0.0.1:${port}/healthz`, { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    const postRes = await fetch(`http://127.0.0.1:${port}/healthz`, { method: "POST" });
+    expect(postRes.status).toBe(405);
+
+    // Non-WS HTTP GET to /rooms/ghost must NOT create a zombie room.
+    const ghostRes = await fetch(`http://127.0.0.1:${port}/rooms/ghost`);
+    expect(ghostRes.status).toBe(404);
+    expect(server.getStats()).toEqual({ rooms: 0, connections: 0 });
+
+    // Fill room close to maxDocBytes (~3 KB).
+    const roomUrl = `ws://127.0.0.1:${port}/rooms/sized-room`;
+    const alice = connectYClient(roomUrl, {
+      origin: "https://kevinwang15.github.io",
+      user: { name: "Alice", color: "#2563eb" },
+    });
+    await alice.synced;
+    alice.doc.getText("content").insert(0, "a".repeat(2600));
+
+    // Bob joins late and sends SyncStep1 + overlapping SyncStep2 -> must succeed (not 1009).
+    const bob = connectYClient(roomUrl, {
+      origin: "https://kevinwang15.github.io",
+      user: { name: "Bob", color: "#db2777" },
+    });
+    await bob.synced;
+    await waitFor(() => bob.doc.getText("content").length === 2600);
+    await waitFor(() => alice.awareness.getStates().has(bob.doc.clientID));
+
+    // Bob tries to spoof Alice's awareness clientID -> server must reject, preserving Alice's name.
+    const spoofAw = new awarenessProtocol.Awareness(new Y.Doc());
+    const spoofEnc = encoding.createEncoder();
+    encoding.writeVarUint(spoofEnc, MSG_AWARENESS);
+    const inner = encoding.createEncoder();
+    encoding.writeVarUint(inner, 1); // 1 entry
+    encoding.writeVarUint(inner, alice.doc.clientID);
+    encoding.writeVarUint(inner, 99999);
+    encoding.writeVarString(inner, JSON.stringify({ user: { name: "Hacked", color: "#000000" } }));
+    encoding.writeVarUint8Array(spoofEnc, encoding.toUint8Array(inner));
+    bob.ws.send(encoding.toUint8Array(spoofEnc));
+    spoofAw.destroy();
+    await new Promise((r) => setTimeout(r, 40));
+    expect((bob.awareness.getStates().get(alice.doc.clientID) as { user?: { name?: string } })?.user?.name)
+      .toBe("Alice");
+
+    // Closing the server while clients are still connected cleanly zeroes stats.
+    await server.close();
+    expect(server.getStats()).toEqual({ rooms: 0, connections: 0 });
   });
 });

@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Check from "@lucide/icons/icons/check";
 import ChevronRight from "@lucide/icons/icons/chevron-right";
 import MenuIcon from "@lucide/icons/icons/menu";
-import type { AlertKind } from "markora-extension-alerts";
+import type { AlertKind } from "markora";
 import type { DesktopMenuActions, NativeEditRole } from "./desktop";
 import { Icon } from "./Icon";
 
@@ -177,7 +177,7 @@ function buildMenus(
             type: "action",
             id: `paragraph.alert.${kind}`,
             label,
-            enabled: actions.canFormat,
+            enabled: actions.canInsertAlert ?? actions.canFormat,
             run: () => actions.insertAlert(kind),
           })),
         },

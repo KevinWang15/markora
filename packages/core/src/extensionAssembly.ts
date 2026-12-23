@@ -70,6 +70,7 @@ export type MarkdownEditorRuntimeContributions = Readonly<{
   nestedClipboard: MarkdownEditorNestedClipboardPipeline | null;
   takeClipboardFailure: () => MarkdownEditorExtensionError | null;
   history: MarkdownEditorHistoryContribution | null;
+  historyOwner: string | null;
   uiActions: readonly MarkdownEditorCompiledUiAction[];
 }>;
 
@@ -1649,6 +1650,7 @@ export function createMarkdownEditorExtensionAssembly(
       nestedClipboard,
       takeClipboardFailure,
       history: historyContribution,
+      historyOwner,
       uiActions: Object.freeze(uiActions),
     });
     publishedUiActions = contributions.uiActions;

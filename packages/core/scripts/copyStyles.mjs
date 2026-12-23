@@ -94,9 +94,6 @@ function isRootOnlySelector(selector) {
     || selector.includes(".mdw-task-")
     || selector.includes(".mdw-table-")
     || selector.includes(".mdw-vblock")
-    || selector.includes(".mdw-alert")
-    || selector.includes(".mdw-slash")
-    || selector.includes(".mdw-collab")
     || selector.includes("[data-task=")
     || /(^|[^\w-])(table|thead|tbody|tr|th|td)(?=$|[^\w-])/.test(selector)
   );
