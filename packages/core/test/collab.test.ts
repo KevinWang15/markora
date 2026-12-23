@@ -6,9 +6,12 @@ import {
 } from "../src";
 import {
   Awareness,
+  COLLAB_CURSOR_PALETTE,
   Y,
   createBroadcastChannelSync,
   createCollabExtension,
+  pickCollabColor,
+  pickCollabContrastColor,
   seedYDocFromMarkdown,
   yFragmentToMarkdown,
   type BroadcastChannelSyncHandle,
@@ -417,5 +420,96 @@ describe("markora/collab CRDT collaborative editing", () => {
     expect(seedYDocFromMarkdown(capturedCodec!, doc2, "> [!TIP]\n> Standalone seed.")).toBe(true);
     expect(seedYDocFromMarkdown(capturedCodec!, doc2, "# Ignored")).toBe(false);
     expect(yFragmentToMarkdown(capturedCodec!, doc2)).toBe("> [!TIP]\n> Standalone seed.");
+  });
+
+  it("assigns deterministic distinct colors per user and picks high-contrast white/black label text", async () => {
+    expect(COLLAB_CURSOR_PALETTE.length).toBeGreaterThanOrEqual(8);
+    expect(pickCollabColor("alice")).toBe(pickCollabColor("alice"));
+    expect(pickCollabColor("alice")).not.toBe(pickCollabColor("bob"));
+
+    // Dark/saturated colors get white text; bright colors get black text.
+    expect(pickCollabContrastColor("#2563eb")).toBe("#ffffff");
+    expect(pickCollabContrastColor("#db2777")).toBe("#ffffff");
+    expect(pickCollabContrastColor("#7c3aed")).toBe("#ffffff");
+    expect(pickCollabContrastColor("#facc15")).toBe("#000000");
+    expect(pickCollabContrastColor("#38bdf8")).toBe("#000000");
+    expect(pickCollabContrastColor("rgb(250, 204, 21)")).toBe("#000000");
+    expect(pickCollabContrastColor("hsl(221, 83%, 53%)")).toBe("#ffffff");
+
+    // Omitting `user.color` assigns distinct colors automatically per peer.
+    const { docA, docB, awarenessA, awarenessB } = makeRoom("test-auto-colors");
+    const collabA = createCollabExtension({
+      doc: docA,
+      awareness: awarenessA,
+      user: { name: "Alice" },
+      initialMarkdown: "Hello collaborative world.",
+    });
+    const collabB = createCollabExtension({
+      doc: docB,
+      awareness: awarenessB,
+      user: { name: "Bob" },
+    });
+
+    const editorA = trackEditor(createEditor({ element: createHost(), extensions: [collabA] }));
+    const editorB = trackEditor(createEditor({ element: createHost(), extensions: [collabB] }));
+    await flushSync();
+
+    const userA = editorA.extensions.get(collabA).state.getUser();
+    const userB = editorB.extensions.get(collabB).state.getUser();
+    expect(userA?.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(userB?.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(userA?.color).not.toBe(userB?.color);
+  });
+
+  it("shows remote cursor name pill when active, auto-fades after idle delay, and re-shows on movement", async () => {
+    const { docA, docB, awarenessA, awarenessB } = makeRoom("test-label-autofade");
+
+    const editorA = trackEditor(createEditor({
+      element: createHost(),
+      extensions: [createCollabExtension({
+        doc: docA,
+        awareness: awarenessA,
+        user: { name: "Alice", color: "#2563eb" },
+        cursors: { labelBehavior: "auto", labelFadeDelayMs: 80 },
+        initialMarkdown: "Hello collaborative cursor world.",
+      })],
+    }));
+    const editorB = trackEditor(createEditor({
+      element: createHost(),
+      extensions: [createCollabExtension({
+        doc: docB,
+        awareness: awarenessB,
+        user: { name: "Charlie", color: "#facc15" },
+      })],
+    }));
+    await flushSync();
+
+    // Bob/Charlie focuses and puts cursor in editor -> name pill is visible with black text on yellow.
+    editorB.focus();
+    editorB.view.dispatch(
+      editorB.view.state.tr.setSelection(TextSelection.create(editorB.view.state.doc, 6)),
+    );
+    await flushSync(20);
+
+    const cursorEl = editorA.view.dom.querySelector<HTMLElement>(".mdw-collab-cursor");
+    expect(cursorEl).not.toBeNull();
+    expect(cursorEl?.dataset.collabLabelVisible).toBe("true");
+    const labelEl = cursorEl?.querySelector<HTMLElement>(".mdw-collab-cursor-label");
+    expect(labelEl?.textContent).toBe("Charlie");
+    expect(labelEl?.style.color).toBe("rgb(0, 0, 0)");
+    expect(cursorEl?.querySelector(".mdw-collab-cursor-cap")).not.toBeNull();
+
+    // After idle fade delay, the label transitions to hidden while caret remains mounted.
+    await flushSync(120);
+    const fadedCursorEl = editorA.view.dom.querySelector<HTMLElement>(".mdw-collab-cursor");
+    expect(fadedCursorEl?.dataset.collabLabelVisible).toBe("false");
+
+    // Moving Charlie's cursor immediately pops the label back into view.
+    editorB.view.dispatch(
+      editorB.view.state.tr.setSelection(TextSelection.create(editorB.view.state.doc, 12)),
+    );
+    await flushSync(20);
+    const activeAgain = editorA.view.dom.querySelector<HTMLElement>(".mdw-collab-cursor");
+    expect(activeAgain?.dataset.collabLabelVisible).toBe("true");
   });
 });

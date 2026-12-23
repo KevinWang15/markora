@@ -1,3 +1,5 @@
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
 import * as Y from "yjs";
 import {
   absolutePositionToRelativePosition,
@@ -19,6 +21,7 @@ import {
   encodeAwarenessUpdate,
   removeAwarenessStates,
 } from "y-protocols/awareness";
+import * as syncProtocol from "y-protocols/sync";
 import {
   Plugin,
   codeBlockRemoteCursorsPluginKey,
@@ -42,17 +45,39 @@ export type CollabUser = Readonly<{
   id?: string;
 }>;
 
+export type CollabUserInput = Readonly<{
+  name: string;
+  /** Optional cursor color; when omitted, a distinct color is deterministically assigned per user. */
+  color?: string;
+  colorLight?: string;
+  avatar?: string;
+  id?: string;
+}>;
+
 export type CollabPeer = Readonly<{
   clientId: number;
   user: CollabUser;
   hasCursor: boolean;
 }>;
 
+export type CollabCursorLabelBehavior = "auto" | "always" | "hover";
+
 export type CollabCursorOptions = Readonly<{
   /** Custom DOM factory for outer ProseMirror remote cursor carets. */
   renderCursor?: (user: CollabUser, clientId: number) => HTMLElement;
   /** Render remote collaborator carets & selections inside active CodeMirror code blocks. Default: true. */
   showCodeBlockCursors?: boolean;
+  /**
+   * Controls when a remote collaborator's floating name badge is displayed above
+   * their cursor:
+   * - `"auto"` (default): shows when the peer moves or edits, then fades out
+   *   after `labelFadeDelayMs` of inactivity (hovering the cursor cap reveals it).
+   * - `"always"`: keeps the name badge permanently visible.
+   * - `"hover"`: shows the name badge only while hovered.
+   */
+  labelBehavior?: CollabCursorLabelBehavior;
+  /** Idle delay in milliseconds before fading the name badge in `"auto"` mode. Default: 2400. */
+  labelFadeDelayMs?: number;
   /** Filter which remote awareness states render cursors. */
   awarenessStateFilter?: (
     currentClientId: number,
@@ -80,7 +105,7 @@ export type CollabExtensionOptions = Readonly<{
   /** Yjs Awareness instance (e.g., `provider.awareness` or `new Awareness(doc)`). */
   awareness?: Awareness;
   /** Local collaborator identity broadcast via Awareness. */
-  user?: CollabUser;
+  user?: CollabUserInput;
   /** Awareness field name storing cursor positions. Default: `"cursor"`. */
   cursorStateField?: string;
   /** Configure or disable remote cursors. Default: enabled when `awareness` is provided. */
@@ -102,7 +127,7 @@ export type CollabExtensionOptions = Readonly<{
 
 export type CollabCommands = Readonly<{
   /** Update the local collaborator's awareness user profile (name/color/avatar). */
-  setUser(user: CollabUser): boolean;
+  setUser(user: CollabUserInput): boolean;
   /**
    * Seed the shared Y.XmlFragment from Markdown. By default only seeds when
    * the fragment is empty (`force: true` replaces existing shared content).
@@ -138,10 +163,177 @@ export type BroadcastChannelSyncHandle = Readonly<{
   destroy(): void;
 }>;
 
+export type WebSocketSyncStatus = "connecting" | "connected" | "disconnected";
+
+export type WebSocketSyncOptions = Readonly<{
+  /** Called whenever the WebSocket connection state changes. */
+  onStatusChange?: (status: WebSocketSyncStatus) => void;
+  /** Called when the initial Yjs sync completes (`true`) or resets on disconnect (`false`). */
+  onSynced?: (synced: boolean) => void;
+  /** Minimum reconnect backoff delay in milliseconds. Default: 500. */
+  reconnectMinDelayMs?: number;
+  /** Maximum reconnect backoff delay in milliseconds. Default: 10000. */
+  reconnectMaxDelayMs?: number;
+  /** Custom WebSocket constructor (defaults to global `WebSocket`). */
+  WebSocket?: typeof WebSocket;
+}>;
+
+export type WebSocketSyncHandle = Readonly<{
+  /** Close the WebSocket connection, cancel reconnects, and clear local awareness. */
+  destroy(): void;
+  /** Current connection status. */
+  getStatus(): WebSocketSyncStatus;
+  /** Whether the initial Yjs sync step with the server has completed. */
+  isSynced(): boolean;
+}>;
+
 const DEFAULT_FIELD_NAME = "prosemirror";
 const DEFAULT_CURSOR_STATE_FIELD = "cursor";
-const DEFAULT_PEER_COLOR = "#2563eb";
+const DEFAULT_LABEL_FADE_DELAY_MS = 2400;
 const SEED_ORIGIN = Symbol("markora-collab-seed");
+
+/**
+ * Curated high-distinctiveness collaborator cursor palette spanning both dark
+ * saturated accents (white label text) and bright accents (black label text).
+ */
+export const COLLAB_CURSOR_PALETTE: readonly string[] = Object.freeze([
+  "#2563eb",
+  "#db2777",
+  "#0d9488",
+  "#facc15",
+  "#7c3aed",
+  "#ea580c",
+  "#38bdf8",
+  "#16a34a",
+  "#e11d48",
+  "#a3e635",
+  "#0891b2",
+  "#d97706",
+]);
+
+/**
+ * Deterministically select a distinct collaborator cursor color from
+ * `COLLAB_CURSOR_PALETTE` for a given user ID, name, or client ID. When
+ * `usedColors` is supplied, probes forward to avoid colliding with colors
+ * already held by active peers in the same room.
+ */
+export function pickCollabColor(
+  seed: string | number,
+  usedColors?: Iterable<string>,
+): string {
+  let hash: number;
+  if (typeof seed === "number" && Number.isFinite(seed)) {
+    hash = Math.abs(Math.trunc(seed));
+  } else {
+    const str = String(seed);
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    hash = h >>> 0;
+  }
+  const start = hash % COLLAB_CURSOR_PALETTE.length;
+  if (!usedColors) {
+    return COLLAB_CURSOR_PALETTE[start]!;
+  }
+  const taken = new Set<string>();
+  for (const c of usedColors) {
+    if (typeof c === "string" && c.trim()) {
+      taken.add(c.trim().toLowerCase());
+    }
+  }
+  for (let offset = 0; offset < COLLAB_CURSOR_PALETTE.length; offset += 1) {
+    const candidate = COLLAB_CURSOR_PALETTE[(start + offset) % COLLAB_CURSOR_PALETTE.length]!;
+    if (!taken.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return COLLAB_CURSOR_PALETTE[start]!;
+}
+
+function parseRgbChannels(color: string): readonly [number, number, number] | null {
+  const trimmed = color.trim().toLowerCase();
+  if (trimmed.startsWith("#")) {
+    const hex = trimmed.slice(1);
+    if (hex.length === 3 || hex.length === 4) {
+      const r = Number.parseInt(hex[0]! + hex[0]!, 16);
+      const g = Number.parseInt(hex[1]! + hex[1]!, 16);
+      const b = Number.parseInt(hex[2]! + hex[2]!, 16);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        return [r, g, b];
+      }
+    } else if (hex.length === 6 || hex.length === 8) {
+      const r = Number.parseInt(hex.slice(0, 2), 16);
+      const g = Number.parseInt(hex.slice(2, 4), 16);
+      const b = Number.parseInt(hex.slice(4, 6), 16);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        return [r, g, b];
+      }
+    }
+    return null;
+  }
+
+  const rgbMatch = trimmed.match(
+    /^rgba?\(\s*([\d.]+)%?\s*[,\s]\s*([\d.]+)%?\s*[,\s]\s*([\d.]+)%?/,
+  );
+  if (rgbMatch) {
+    const isPercent = trimmed.includes("%");
+    const scale = isPercent ? 2.55 : 1;
+    return [
+      Math.max(0, Math.min(255, Number(rgbMatch[1]) * scale)),
+      Math.max(0, Math.min(255, Number(rgbMatch[2]) * scale)),
+      Math.max(0, Math.min(255, Number(rgbMatch[3]) * scale)),
+    ];
+  }
+
+  const hslMatch = trimmed.match(
+    /^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%/,
+  );
+  if (hslMatch) {
+    const h = ((Number(hslMatch[1]) % 360) + 360) % 360;
+    const s = Math.max(0, Math.min(1, Number(hslMatch[2]) / 100));
+    const l = Math.max(0, Math.min(1, Number(hslMatch[3]) / 100));
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r1 = 0;
+    let g1 = 0;
+    let b1 = 0;
+    if (h < 60) [r1, g1, b1] = [c, x, 0];
+    else if (h < 120) [r1, g1, b1] = [x, c, 0];
+    else if (h < 180) [r1, g1, b1] = [0, c, x];
+    else if (h < 240) [r1, g1, b1] = [0, x, c];
+    else if (h < 300) [r1, g1, b1] = [x, 0, c];
+    else [r1, g1, b1] = [c, 0, x];
+    return [
+      Math.round((r1 + m) * 255),
+      Math.round((g1 + m) * 255),
+      Math.round((b1 + m) * 255),
+    ];
+  }
+
+  return null;
+}
+
+function linearizeSrgb(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+/**
+ * Pick `"#ffffff"` or `"#000000"` for maximum WCAG contrast against a
+ * collaborator's cursor badge background color.
+ */
+export function pickCollabContrastColor(backgroundColor: string): "#ffffff" | "#000000" {
+  const rgb = parseRgbChannels(backgroundColor);
+  if (!rgb) return "#ffffff";
+  const luminance =
+    0.2126 * linearizeSrgb(rgb[0])
+    + 0.7152 * linearizeSrgb(rgb[1])
+    + 0.0722 * linearizeSrgb(rgb[2]);
+  return luminance > 0.179 ? "#000000" : "#ffffff";
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -178,13 +370,24 @@ function resolveFragment(options: CollabExtensionOptions): Readonly<{
   throw new TypeError("Collab extension requires either `doc` or `fragment`.");
 }
 
-function normalizeUser(user: CollabUser): CollabUser {
-  if (!isPlainObject(user) || typeof user.name !== "string" || typeof user.color !== "string") {
-    throw new TypeError("Collab user must specify string `name` and `color`.");
+function normalizeUser(
+  user: CollabUserInput,
+  fallbackSeed: string | number,
+  usedColors?: Iterable<string>,
+): CollabUser {
+  if (
+    !isPlainObject(user)
+    || typeof user.name !== "string"
+    || (user.color !== undefined && typeof user.color !== "string")
+  ) {
+    throw new TypeError("Collab user must specify string `name` and optional string `color`.");
   }
+  const color = user.color && user.color.trim()
+    ? user.color.trim()
+    : pickCollabColor(user.id || user.name || fallbackSeed, usedColors);
   return Object.freeze({
     name: user.name,
-    color: user.color,
+    color,
     ...(typeof user.colorLight === "string" ? { colorLight: user.colorLight } : {}),
     ...(typeof user.avatar === "string" ? { avatar: user.avatar } : {}),
     ...(typeof user.id === "string" ? { id: user.id } : {}),
@@ -194,18 +397,31 @@ function normalizeUser(user: CollabUser): CollabUser {
 function buildDefaultCursorElement(
   ownerDocument: Document,
   user: CollabUser,
+  clientId: number,
+  labelVisible: boolean,
 ): HTMLElement {
-  const color = user.color || DEFAULT_PEER_COLOR;
+  const color = user.color || pickCollabColor(user.id || user.name || clientId);
+  const textColor = pickCollabContrastColor(color);
   const cursor = ownerDocument.createElement("span");
   cursor.className = "ProseMirror-yjs-cursor mdw-collab-cursor";
   cursor.style.setProperty("--mdw-collab-color", color);
+  cursor.style.setProperty("--mdw-collab-label-text", textColor);
   cursor.style.borderColor = color;
+  cursor.dataset.collabClient = String(clientId);
+  cursor.dataset.collabLabelVisible = labelVisible ? "true" : "false";
   cursor.setAttribute("aria-hidden", "true");
+
+  const cap = ownerDocument.createElement("span");
+  cap.className = "mdw-collab-cursor-cap";
+  cap.style.backgroundColor = color;
+  cap.setAttribute("aria-hidden", "true");
+  cursor.append(cap);
 
   if (user.name) {
     const label = ownerDocument.createElement("span");
     label.className = "mdw-collab-cursor-label";
     label.style.backgroundColor = color;
+    label.style.color = textColor;
     label.textContent = user.name;
     cursor.append(label);
   }
@@ -213,21 +429,22 @@ function buildDefaultCursorElement(
   return cursor;
 }
 
-function extractUserFromAwarenessState(rawState: unknown): CollabUser | null {
+function extractUserFromAwarenessState(rawState: unknown, clientId: number): CollabUser | null {
   if (!rawState || typeof rawState !== "object") return null;
   const rawUser = (rawState as Record<string, unknown>).user;
   if (!rawUser || typeof rawUser !== "object") return null;
   const candidate = rawUser as Record<string, unknown>;
   const name = typeof candidate.name === "string" ? candidate.name : "";
+  const id = typeof candidate.id === "string" ? candidate.id : undefined;
   const color = typeof candidate.color === "string" && candidate.color.trim()
-    ? candidate.color
-    : DEFAULT_PEER_COLOR;
+    ? candidate.color.trim()
+    : pickCollabColor(id || name || clientId);
   return Object.freeze({
     name,
     color,
     ...(typeof candidate.colorLight === "string" ? { colorLight: candidate.colorLight } : {}),
     ...(typeof candidate.avatar === "string" ? { avatar: candidate.avatar } : {}),
-    ...(typeof candidate.id === "string" ? { id: candidate.id } : {}),
+    ...(id !== undefined ? { id } : {}),
   });
 }
 
@@ -240,7 +457,7 @@ function readPeers(
   const peers: CollabPeer[] = [];
   awareness.getStates().forEach((rawState, clientId) => {
     if (clientId === localClientId) return;
-    const user = extractUserFromAwarenessState(rawState);
+    const user = extractUserFromAwarenessState(rawState, clientId);
     if (!user) return;
     const cursor = (rawState as Record<string, unknown> | null)?.[cursorStateField];
     peers.push(Object.freeze({
@@ -287,12 +504,138 @@ function sameCodeBlockCursors(
       || a.head !== b.head
       || a.color !== b.color
       || a.colorLight !== b.colorLight
+      || a.labelTextColor !== b.labelTextColor
+      || a.labelVisible !== b.labelVisible
       || a.name !== b.name
     ) {
       return false;
     }
   }
   return true;
+}
+
+type CursorActivityTracker = Readonly<{
+  syncFromAwareness(): void;
+  isLabelVisible(clientId: number): boolean;
+  subscribe(listener: () => void): () => void;
+  destroy(): void;
+}>;
+
+function createCursorActivityTracker(options: Readonly<{
+  awareness: Awareness;
+  localClientId: number;
+  cursorStateField: string;
+  labelBehavior: CollabCursorLabelBehavior;
+  labelFadeDelayMs: number;
+  getHostDom: () => HTMLElement | null;
+}>): CursorActivityTracker {
+  type Entry = {
+    fingerprint: string;
+    active: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  };
+  const entries = new Map<number, Entry>();
+  const listeners = new Set<() => void>();
+  let destroyed = false;
+
+  const notify = () => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  const updateOuterDomVisibility = (clientId: number, visible: boolean) => {
+    const dom = options.getHostDom();
+    if (!dom) return;
+    const elements = dom.querySelectorAll<HTMLElement>(
+      `.mdw-collab-cursor[data-collab-client="${clientId}"]`,
+    );
+    for (const el of elements) {
+      el.dataset.collabLabelVisible = visible ? "true" : "false";
+    }
+  };
+
+  const clearEntryTimer = (entry: Entry) => {
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+  };
+
+  const syncFromAwareness = () => {
+    if (destroyed) return;
+    const seen = new Set<number>();
+
+    options.awareness.getStates().forEach((rawState, clientId) => {
+      if (clientId === options.localClientId) return;
+      if (!rawState || typeof rawState !== "object") return;
+      const rawCursor = (rawState as Record<string, unknown>)[options.cursorStateField];
+      if (!rawCursor || typeof rawCursor !== "object") return;
+
+      seen.add(clientId);
+      let fingerprint = "";
+      try {
+        fingerprint = JSON.stringify(rawCursor);
+      } catch {
+        fingerprint = String(Date.now());
+      }
+
+      const existing = entries.get(clientId);
+      if (existing && existing.fingerprint === fingerprint) {
+        return;
+      }
+
+      if (existing) {
+        clearEntryTimer(existing);
+      }
+
+      const active = options.labelBehavior !== "hover";
+      const entry: Entry = { fingerprint, active, timer: null };
+      entries.set(clientId, entry);
+      updateOuterDomVisibility(clientId, active);
+
+      if (options.labelBehavior === "auto" && options.labelFadeDelayMs > 0) {
+        entry.timer = setTimeout(() => {
+          entry.timer = null;
+          if (destroyed) return;
+          entry.active = false;
+          updateOuterDomVisibility(clientId, false);
+          notify();
+        }, options.labelFadeDelayMs);
+      }
+    });
+
+    for (const [clientId, entry] of [...entries]) {
+      if (!seen.has(clientId)) {
+        clearEntryTimer(entry);
+        entries.delete(clientId);
+      }
+    }
+  };
+
+  return Object.freeze({
+    syncFromAwareness,
+    isLabelVisible(clientId: number) {
+      if (options.labelBehavior === "always") return true;
+      if (options.labelBehavior === "hover") return false;
+      syncFromAwareness();
+      return entries.get(clientId)?.active ?? true;
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    destroy() {
+      destroyed = true;
+      for (const entry of entries.values()) {
+        clearEntryTimer(entry);
+      }
+      entries.clear();
+      listeners.clear();
+    },
+  });
 }
 
 function computeRemoteCodeBlockCursors(
@@ -302,6 +645,7 @@ function computeRemoteCodeBlockCursors(
   fragment: Y.XmlFragment,
   cursorStateField: string,
   awarenessStateFilter?: CollabCursorOptions["awarenessStateFilter"],
+  isLabelVisible?: (clientId: number) => boolean,
 ): readonly CodeBlockRemoteCursor[] {
   const syncState = ySyncPluginKey.getState(state) as
     | { binding?: { mapping?: Map<Y.AbstractType<unknown>, unknown> } }
@@ -340,12 +684,15 @@ function computeRemoteCodeBlockCursors(
       );
       if (anchor == null || head == null) return;
 
-      const user = extractUserFromAwarenessState(rawState);
+      const user = extractUserFromAwarenessState(rawState, clientId);
+      const color = user?.color ?? pickCollabColor(clientId);
       cursors.push(Object.freeze({
         clientId,
         name: user?.name ?? "",
-        color: user?.color ?? DEFAULT_PEER_COLOR,
+        color,
         ...(user?.colorLight ? { colorLight: user.colorLight } : {}),
+        labelTextColor: pickCollabContrastColor(color),
+        labelVisible: isLabelVisible ? isLabelVisible(clientId) : true,
         anchor: Math.max(0, Math.min(maxPos, anchor)),
         head: Math.max(0, Math.min(maxPos, head)),
       }));
@@ -378,20 +725,26 @@ function createCodeBlockCursorSyncPlugin(options: Readonly<{
   fragment: Y.XmlFragment;
   cursorStateField: string;
   awarenessStateFilter?: CollabCursorOptions["awarenessStateFilter"];
+  activityTracker?: CursorActivityTracker;
   onAttachView?: (view: { dom: HTMLElement; hasFocus(): boolean } | null) => void;
 }>): ProseMirrorPlugin<readonly CodeBlockRemoteCursor[]> {
+  const readCursors = (state: EditorState) => computeRemoteCodeBlockCursors(
+    state,
+    options.awareness,
+    options.doc,
+    options.fragment,
+    options.cursorStateField,
+    options.awarenessStateFilter,
+    options.activityTracker
+      ? (clientId) => options.activityTracker!.isLabelVisible(clientId)
+      : undefined,
+  );
+
   return new Plugin<readonly CodeBlockRemoteCursor[]>({
     key: codeBlockRemoteCursorsPluginKey,
     state: {
       init(_config, state) {
-        return computeRemoteCodeBlockCursors(
-          state,
-          options.awareness,
-          options.doc,
-          options.fragment,
-          options.cursorStateField,
-          options.awarenessStateFilter,
-        );
+        return readCursors(state);
       },
       apply(tr, prev, _oldState, newState) {
         const meta = tr.getMeta(codeBlockRemoteCursorsPluginKey) as
@@ -401,14 +754,7 @@ function createCodeBlockCursorSyncPlugin(options: Readonly<{
           return sameCodeBlockCursors(prev, meta) ? prev : meta;
         }
         if (tr.docChanged) {
-          const next = computeRemoteCodeBlockCursors(
-            newState,
-            options.awareness,
-            options.doc,
-            options.fragment,
-            options.cursorStateField,
-            options.awarenessStateFilter,
-          );
+          const next = readCursors(newState);
           return sameCodeBlockCursors(prev, next) ? prev : next;
         }
         return prev;
@@ -455,14 +801,7 @@ function createCodeBlockCursorSyncPlugin(options: Readonly<{
 
       const syncFromAwareness = () => {
         if (editorView.isDestroyed || editorView.composing) return;
-        const next = computeRemoteCodeBlockCursors(
-          editorView.state,
-          options.awareness,
-          options.doc,
-          options.fragment,
-          options.cursorStateField,
-          options.awarenessStateFilter,
-        );
+        const next = readCursors(editorView.state);
         const prev = codeBlockRemoteCursorsPluginKey.getState(editorView.state) ?? [];
         if (sameCodeBlockCursors(prev, next)) return;
 
@@ -485,6 +824,7 @@ function createCodeBlockCursorSyncPlugin(options: Readonly<{
         }
       };
 
+      const unsubscribeActivity = options.activityTracker?.subscribe(syncFromAwareness);
       options.awareness.on("change", syncFromAwareness);
       editorView.dom.addEventListener("focusin", syncLocalNestedCursor);
       editorView.dom.addEventListener("focusout", handleFocusOut);
@@ -494,6 +834,7 @@ function createCodeBlockCursorSyncPlugin(options: Readonly<{
         },
         destroy() {
           options.onAttachView?.(null);
+          unsubscribeActivity?.();
           options.awareness.off("change", syncFromAwareness);
           editorView.dom.removeEventListener("focusin", syncLocalNestedCursor);
           editorView.dom.removeEventListener("focusout", handleFocusOut);
@@ -579,7 +920,22 @@ export function createCollabExtension(options: CollabExtensionOptions) {
     : isPlainObject(options.cursors)
       ? options.cursors
       : {};
-  let currentUser: CollabUser | null = options.user ? normalizeUser(options.user) : null;
+  const labelBehavior: CollabCursorLabelBehavior = cursorConfig?.labelBehavior ?? "auto";
+  const labelFadeDelayMs = typeof cursorConfig?.labelFadeDelayMs === "number"
+    && Number.isFinite(cursorConfig.labelFadeDelayMs)
+    && cursorConfig.labelFadeDelayMs >= 0
+    ? cursorConfig.labelFadeDelayMs
+    : DEFAULT_LABEL_FADE_DELAY_MS;
+  let autoAssignedColor = Boolean(options.user && !(options.user.color && options.user.color.trim()));
+  let currentUser: CollabUser | null = options.user
+    ? normalizeUser(
+        options.user,
+        yDoc.clientID,
+        awareness
+          ? readPeers(awareness, yDoc.clientID, cursorStateField).map((p) => p.user.color)
+          : undefined,
+      )
+    : null;
 
   return defineMarkdownEditorExtension({
     name: "markora-collab",
@@ -614,8 +970,19 @@ export function createCollabExtension(options: CollabExtensionOptions) {
         }) as ProseMirrorPlugin,
       }];
 
+      let activityTracker: CursorActivityTracker | null = null;
+      let hostDomForCursors: HTMLElement | null = null;
+
       if (awareness && cursorConfig) {
         let activeViewForCursor: { dom: HTMLElement; hasFocus(): boolean } | null = null;
+        activityTracker = createCursorActivityTracker({
+          awareness,
+          localClientId: yDoc.clientID,
+          cursorStateField,
+          labelBehavior,
+          labelFadeDelayMs,
+          getHostDom: () => hostDomForCursors ?? activeViewForCursor?.dom ?? null,
+        });
         // Guard yCursorPlugin against clearing local cursor awareness when focus
         // moves from outer `.ProseMirror` into an embedded CodeMirror code block
         // (ProseMirror's `view.hasFocus()` checks strict `activeElement === view.dom`).
@@ -650,23 +1017,27 @@ export function createCollabExtension(options: CollabExtensionOptions) {
                 ? { awarenessStateFilter: cursorConfig.awarenessStateFilter }
                 : {}),
               cursorBuilder: (rawUser: unknown, clientId: number) => {
-                const user = extractUserFromAwarenessState({ user: rawUser }) ?? {
+                const user = extractUserFromAwarenessState({ user: rawUser }, clientId) ?? {
                   name: "",
-                  color: DEFAULT_PEER_COLOR,
+                  color: pickCollabColor(clientId),
                 };
-                return cursorConfig.renderCursor
-                  ? cursorConfig.renderCursor(user, clientId)
-                  : buildDefaultCursorElement(ownerDocument, user);
+                if (cursorConfig.renderCursor) {
+                  return cursorConfig.renderCursor(user, clientId);
+                }
+                const labelVisible = activityTracker
+                  ? activityTracker.isLabelVisible(clientId)
+                  : true;
+                return buildDefaultCursorElement(ownerDocument, user, clientId, labelVisible);
               },
-              selectionBuilder: (rawUser: unknown) => {
-                const user = extractUserFromAwarenessState({ user: rawUser });
+              selectionBuilder: (rawUser: unknown, clientId: number) => {
+                const user = extractUserFromAwarenessState({ user: rawUser }, clientId);
                 if (user?.colorLight) {
                   return {
                     class: "ProseMirror-yjs-selection",
                     style: `background-color: ${user.colorLight};`,
                   };
                 }
-                const color = user?.color ?? DEFAULT_PEER_COLOR;
+                const color = user?.color ?? pickCollabColor(clientId);
                 return {
                   ...defaultSelectionBuilder({ color }),
                   style: `background-color: color-mix(in srgb, ${color} 24%, transparent);`,
@@ -687,7 +1058,11 @@ export function createCollabExtension(options: CollabExtensionOptions) {
               fragment,
               cursorStateField,
               awarenessStateFilter: cursorConfig.awarenessStateFilter,
-              onAttachView: (v) => { activeViewForCursor = v; },
+              activityTracker: activityTracker ?? undefined,
+              onAttachView: (v) => {
+                activeViewForCursor = v;
+                if (v) hostDomForCursors = v.dom;
+              },
             }),
           });
         }
@@ -725,7 +1100,14 @@ export function createCollabExtension(options: CollabExtensionOptions) {
 
       const commands: CollabCommands = {
         setUser(nextUser) {
-          const normalized = normalizeUser(nextUser);
+          autoAssignedColor = !(nextUser.color && nextUser.color.trim());
+          const normalized = normalizeUser(
+            nextUser,
+            yDoc.clientID,
+            awareness
+              ? readPeers(awareness, yDoc.clientID, cursorStateField).map((p) => p.user.color)
+              : undefined,
+          );
           currentUser = normalized;
           awareness?.setLocalStateField("user", normalized);
           return true;
@@ -781,16 +1163,42 @@ export function createCollabExtension(options: CollabExtensionOptions) {
           },
         },
         setup({ lifecycle, view }) {
+          hostDomForCursors = view.dom;
           if (!awareness) return;
 
+          activityTracker?.syncFromAwareness();
+
+          const resolveAutoColorCollision = (peers: readonly CollabPeer[]) => {
+            if (!autoAssignedColor || !currentUser) return;
+            const myColor = currentUser.color.toLowerCase();
+            // Deterministic tie-breaker: only the higher clientID steps forward
+            // so concurrent peers never ping-pong.
+            const hasLowerClientConflict = peers.some(
+              (peer) => peer.clientId < yDoc.clientID && peer.user.color.toLowerCase() === myColor,
+            );
+            if (!hasLowerClientConflict) return;
+            const taken = peers.map((peer) => peer.user.color);
+            const nextColor = pickCollabColor(
+              currentUser.id || currentUser.name || yDoc.clientID,
+              taken,
+            );
+            if (nextColor.toLowerCase() !== myColor) {
+              currentUser = Object.freeze({ ...currentUser, color: nextColor });
+              awareness.setLocalStateField("user", currentUser);
+            }
+          };
+
           let lastPeers = readPeers(awareness, yDoc.clientID, cursorStateField);
+          resolveAutoColorCollision(lastPeers);
           if (options.onPeersChange && lastPeers.length > 0) {
             options.onPeersChange(lastPeers);
           }
 
           const handleAwarenessChange = () => {
-            if (!options.onPeersChange) return;
+            activityTracker?.syncFromAwareness();
             const nextPeers = readPeers(awareness, yDoc.clientID, cursorStateField);
+            resolveAutoColorCollision(nextPeers);
+            if (!options.onPeersChange) return;
             if (!samePeers(lastPeers, nextPeers)) {
               lastPeers = nextPeers;
               options.onPeersChange(nextPeers);
@@ -811,6 +1219,9 @@ export function createCollabExtension(options: CollabExtensionOptions) {
               fragment,
               cursorStateField,
               cursorConfig.awarenessStateFilter,
+              activityTracker
+                ? (clientId) => activityTracker!.isLabelVisible(clientId)
+                : undefined,
             );
             if (next.length > 0) {
               const tr = setMarkdownEditorSilentViewTransaction(
@@ -824,6 +1235,8 @@ export function createCollabExtension(options: CollabExtensionOptions) {
           ensureInitialCursors();
 
           lifecycle.addCleanup(() => {
+            hostDomForCursors = null;
+            activityTracker?.destroy();
             awareness.off("change", handleAwarenessChange);
             try {
               awareness.setLocalStateField(cursorStateField, null);
@@ -965,25 +1378,281 @@ export function createBroadcastChannelSync(
     });
   }
 
-  return Object.freeze({
-    destroy() {
-      if (destroyed) return;
-      doc.off("update", onDocUpdate);
-      if (awareness) {
-        removeAwarenessStates(awareness, [doc.clientID], "local");
-        awareness.off("update", onAwarenessUpdate);
+  const teardown = () => {
+    if (destroyed) return;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
+    }
+    doc.off("update", onDocUpdate);
+    if (awareness) {
+      removeAwarenessStates(awareness, [doc.clientID], "local");
+      awareness.off("update", onAwarenessUpdate);
+    }
+    destroyed = true;
+    if (bc) {
+      bc.close();
+    } else {
+      const set = localChannelRegistry.get(channelName);
+      set?.delete(handleMessage);
+      if (set && set.size === 0) {
+        localChannelRegistry.delete(channelName);
       }
-      destroyed = true;
-      if (bc) {
-        bc.close();
-      } else {
-        const set = localChannelRegistry.get(channelName);
-        set?.delete(handleMessage);
-        if (set && set.size === 0) {
-          localChannelRegistry.delete(channelName);
+    }
+  };
+
+  const handleUnload = () => {
+    teardown();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
+  }
+
+  return Object.freeze({
+    destroy: teardown,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Standard Yjs WebSocket sync transport (`y-protocols` binary framing)
+// ---------------------------------------------------------------------------
+
+const WS_MSG_SYNC = 0;
+const WS_MSG_AWARENESS = 1;
+const WS_ORIGIN = Symbol("markora-collab-websocket");
+
+/**
+ * Connect a Y.Doc + optional Awareness to a standard Yjs WebSocket room
+ * endpoint (compatible with `@markora/collab-server`, `y-websocket`, and any
+ * server speaking `y-protocols` binary framing).
+ */
+export function createWebSocketSync(
+  doc: Y.Doc,
+  awareness: Awareness | undefined,
+  url: string,
+  options: WebSocketSyncOptions = {},
+): WebSocketSyncHandle {
+  if (typeof url !== "string" || !url.trim()) {
+    throw new TypeError("WebSocket sync URL must be a non-empty string.");
+  }
+
+  const WebSocketCtor = options.WebSocket ?? globalThis.WebSocket;
+  if (typeof WebSocketCtor !== "function") {
+    throw new Error("WebSocket is not available in this environment.");
+  }
+
+  const minDelay = Math.max(50, options.reconnectMinDelayMs ?? 500);
+  const maxDelay = Math.max(minDelay, options.reconnectMaxDelayMs ?? 10_000);
+
+  let destroyed = false;
+  let status: WebSocketSyncStatus = "disconnected";
+  let synced = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let ws: WebSocket | null = null;
+
+  const setStatus = (next: WebSocketSyncStatus) => {
+    if (status === next) return;
+    status = next;
+    options.onStatusChange?.(next);
+  };
+
+  const setSynced = (next: boolean) => {
+    if (synced === next) return;
+    synced = next;
+    options.onSynced?.(next);
+  };
+
+  const sendBinary = (payload: Uint8Array) => {
+    if (!ws || ws.readyState !== 1 /* WebSocket.OPEN */) return;
+    try {
+      ws.send(payload);
+    } catch {
+      // Close handler will trigger reconnect.
+    }
+  };
+
+  const handleBinaryPayload = (data: Uint8Array) => {
+    if (destroyed || data.byteLength === 0) return;
+    try {
+      const decoder = decoding.createDecoder(data);
+      const messageType = decoding.readVarUint(decoder);
+
+      if (messageType === WS_MSG_SYNC) {
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, WS_MSG_SYNC);
+        const syncType = syncProtocol.readSyncMessage(decoder, encoder, doc, WS_ORIGIN);
+        if (encoding.length(encoder) > 1) {
+          sendBinary(encoding.toUint8Array(encoder));
+        }
+        if (syncType === syncProtocol.messageYjsSyncStep2) {
+          setSynced(true);
+        }
+      } else if (messageType === WS_MSG_AWARENESS && awareness) {
+        applyAwarenessUpdate(awareness, decoding.readVarUint8Array(decoder), WS_ORIGIN);
+      }
+    } catch {
+      // Ignore malformed frames without disrupting the editor.
+    }
+  };
+
+  const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+    if (destroyed || origin === WS_ORIGIN) return;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, WS_MSG_SYNC);
+    syncProtocol.writeUpdate(encoder, update);
+    sendBinary(encoding.toUint8Array(encoder));
+  };
+
+  const onAwarenessUpdate = (
+    changes: { added: number[]; updated: number[]; removed: number[] },
+    origin: unknown,
+  ) => {
+    if (destroyed || !awareness || origin === WS_ORIGIN) return;
+    const changed = [...changes.added, ...changes.updated, ...changes.removed];
+    if (changed.length === 0) return;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, WS_MSG_AWARENESS);
+    encoding.writeVarUint8Array(encoder, encodeAwarenessUpdate(awareness, changed));
+    sendBinary(encoding.toUint8Array(encoder));
+  };
+
+  doc.on("update", onDocUpdate);
+  awareness?.on("update", onAwarenessUpdate);
+
+  const scheduleReconnect = () => {
+    if (destroyed || reconnectTimer !== null) return;
+    const baseDelay = Math.min(maxDelay, minDelay * (2 ** Math.min(reconnectAttempt, 6)));
+    const jitter = Math.round(baseDelay * 0.2 * Math.random());
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, baseDelay + jitter);
+  };
+
+  const connect = () => {
+    if (destroyed) return;
+    setStatus("connecting");
+    let socket: WebSocket;
+    try {
+      socket = new WebSocketCtor(url);
+    } catch {
+      setStatus("disconnected");
+      scheduleReconnect();
+      return;
+    }
+    ws = socket;
+    socket.binaryType = "arraybuffer";
+
+    socket.addEventListener("open", () => {
+      if (destroyed || ws !== socket) {
+        try { socket.close(); } catch { /* ignore */ }
+        return;
+      }
+      reconnectAttempt = 0;
+      setStatus("connected");
+
+      const syncEnc = encoding.createEncoder();
+      encoding.writeVarUint(syncEnc, WS_MSG_SYNC);
+      syncProtocol.writeSyncStep1(syncEnc, doc);
+      sendBinary(encoding.toUint8Array(syncEnc));
+
+      if (awareness && awareness.getLocalState() !== null) {
+        const awEnc = encoding.createEncoder();
+        encoding.writeVarUint(awEnc, WS_MSG_AWARENESS);
+        encoding.writeVarUint8Array(awEnc, encodeAwarenessUpdate(awareness, [doc.clientID]));
+        sendBinary(encoding.toUint8Array(awEnc));
+      }
+    });
+
+    socket.addEventListener("message", (event: MessageEvent) => {
+      if (destroyed || ws !== socket) return;
+      const raw = event.data;
+      if (raw instanceof ArrayBuffer) {
+        handleBinaryPayload(new Uint8Array(raw));
+      } else if (ArrayBuffer.isView(raw)) {
+        handleBinaryPayload(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+      } else if (typeof Blob !== "undefined" && raw instanceof Blob) {
+        void raw.arrayBuffer().then((buf) => handleBinaryPayload(new Uint8Array(buf)));
+      }
+    });
+
+    const handleCloseOrError = () => {
+      if (ws !== socket) return;
+      ws = null;
+      setSynced(false);
+      setStatus("disconnected");
+      if (awareness && !destroyed) {
+        const remoteIds = [...awareness.getStates().keys()].filter((id) => id !== doc.clientID);
+        if (remoteIds.length > 0) {
+          removeAwarenessStates(awareness, remoteIds, WS_ORIGIN);
         }
       }
-    },
+      if (!destroyed) {
+        scheduleReconnect();
+      }
+    };
+
+    socket.addEventListener("close", handleCloseOrError);
+    socket.addEventListener("error", () => {
+      // Browser fires `close` right after `error`; ensure socket closes cleanly.
+      if (socket.readyState === 0 || socket.readyState === 1) {
+        try { socket.close(); } catch { /* ignore */ }
+      }
+    });
+  };
+
+  const teardown = () => {
+    if (destroyed) return;
+    destroyed = true;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
+    }
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    doc.off("update", onDocUpdate);
+    if (awareness) {
+      try {
+        removeAwarenessStates(awareness, [doc.clientID], "local");
+      } catch {
+        // Awareness may already be destroyed.
+      }
+      awareness.off("update", onAwarenessUpdate);
+    }
+    if (ws) {
+      const active = ws;
+      ws = null;
+      try {
+        active.close(1000, "Client disconnected");
+      } catch {
+        // ignore
+      }
+    }
+    setSynced(false);
+    setStatus("disconnected");
+  };
+
+  const handleUnload = () => {
+    teardown();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
+  }
+
+  connect();
+
+  return Object.freeze({
+    destroy: teardown,
+    getStatus: () => status,
+    isSynced: () => synced,
   });
 }
 

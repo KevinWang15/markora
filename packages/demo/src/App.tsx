@@ -113,7 +113,7 @@ export function App({ themeController }: Readonly<{ themeController?: MarkdownTh
   const currentEntryKeyRef = useRef(location.key);
   const scrollPositionsRef = useRef(new Map<string, { left: number; top: number }>());
   const showHeroBanner = pathname === "/docs/getting-started";
-  const isPlaygroundRoute = pathname === "/" || pathname === "/demo";
+  const isPlaygroundRoute = pathname === "/" || pathname === "/demo" || pathname === "/docs/collab";
   const isInternalLabRoute = pathname === "/__dev" || pathname === "/__browser";
   const skipTargetId = showHeroBanner ? "site-hero" : "main-content";
 

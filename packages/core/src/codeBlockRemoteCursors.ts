@@ -5,6 +5,10 @@ export type CodeBlockRemoteCursor = Readonly<{
   name: string;
   color: string;
   colorLight?: string;
+  /** Contrasting text color (`#ffffff` or `#000000`) for the floating name pill. */
+  labelTextColor?: string;
+  /** Whether the floating name pill is currently active/visible (false when idle-faded). */
+  labelVisible?: boolean;
   /** Outer ProseMirror document anchor position. */
   anchor: number;
   /** Outer ProseMirror document head (caret) position. */

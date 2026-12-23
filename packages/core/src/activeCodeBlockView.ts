@@ -168,6 +168,8 @@ export type ActiveCodeBlockRemoteCursor = Readonly<{
   name: string;
   color: string;
   colorLight?: string;
+  labelTextColor?: string;
+  labelVisible?: boolean;
   /** Local code-block character range for selection highlight (from <= to). */
   from: number;
   to: number;
@@ -177,26 +179,47 @@ export type ActiveCodeBlockRemoteCursor = Readonly<{
 
 class RemoteCodeBlockCaretWidget extends WidgetType {
   constructor(
+    private readonly clientId: number,
     private readonly name: string,
     private readonly color: string,
+    private readonly labelTextColor: string,
+    private readonly labelVisible: boolean,
   ) {
     super();
   }
 
   eq(other: RemoteCodeBlockCaretWidget) {
-    return this.name === other.name && this.color === other.color;
+    return (
+      this.clientId === other.clientId
+      && this.name === other.name
+      && this.color === other.color
+      && this.labelTextColor === other.labelTextColor
+      && this.labelVisible === other.labelVisible
+    );
   }
 
   toDOM(view: CodeMirrorView) {
     const doc = view.dom.ownerDocument;
     const caret = doc.createElement("span");
     caret.className = "mdw-collab-cm-cursor";
+    caret.style.setProperty("--mdw-collab-color", this.color);
+    caret.style.setProperty("--mdw-collab-label-text", this.labelTextColor);
     caret.style.borderColor = this.color;
+    caret.dataset.collabClient = String(this.clientId);
+    caret.dataset.collabLabelVisible = this.labelVisible ? "true" : "false";
     caret.setAttribute("aria-hidden", "true");
+
+    const cap = doc.createElement("span");
+    cap.className = "mdw-collab-cursor-cap";
+    cap.style.backgroundColor = this.color;
+    cap.setAttribute("aria-hidden", "true");
+    caret.append(cap);
+
     if (this.name) {
       const label = doc.createElement("span");
       label.className = "mdw-collab-cm-cursor-label";
       label.style.backgroundColor = this.color;
+      label.style.color = this.labelTextColor;
       label.textContent = this.name;
       caret.append(label);
     }
@@ -246,7 +269,13 @@ function buildRemoteCursorDecorations(
         to: head,
         order: 1,
         deco: CodeMirrorDecoration.widget({
-          widget: new RemoteCodeBlockCaretWidget(cursor.name, cursor.color),
+          widget: new RemoteCodeBlockCaretWidget(
+            cursor.clientId,
+            cursor.name,
+            cursor.color,
+            cursor.labelTextColor ?? "#ffffff",
+            cursor.labelVisible ?? true,
+          ),
           side: 1,
         }),
       });
@@ -303,6 +332,8 @@ function sameRemoteCursors(
       || a.head !== b.head
       || a.color !== b.color
       || a.colorLight !== b.colorLight
+      || a.labelTextColor !== b.labelTextColor
+      || a.labelVisible !== b.labelVisible
       || a.name !== b.name
     ) {
       return false;

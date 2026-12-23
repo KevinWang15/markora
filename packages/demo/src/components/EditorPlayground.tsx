@@ -24,8 +24,13 @@ import "markora-renderers/styles.css";
 import "markora-extension-math/styles.css";
 import "@markora/react-ui/styles.css";
 import { createDefaultUi } from "markora-ui";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { initialMarkdown } from "../lib/content";
+
+const CollaborativePlayground = lazy(async () => ({
+  default: (await import("./CollaborativePlayground")).CollaborativePlayground,
+}));
 
 type TooltipContent = {
   label: string;
@@ -556,7 +561,91 @@ function createToolbarPopover(
   };
 }
 
-export function EditorPlayground() {
+export function EditorPlayground({
+  initialMode = "solo",
+}: Readonly<{ initialMode?: "solo" | "collab" }> = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const mode: "solo" | "collab" = initialMode === "collab" || location.pathname.replace(/\/+$/u, "") === "/docs/collab"
+    ? "collab"
+    : "solo";
+
+  const switchMode = (next: "solo" | "collab") => {
+    if (next === mode) return;
+    if (next === "collab") {
+      navigate("/docs/collab");
+    } else {
+      navigate("/demo");
+    }
+  };
+
+  return (
+    <div className="playground-shell">
+      <div className="playground-intro">
+        <div className="playground-intro-copy">
+          <div className="playground-intro-title-row">
+            <span className="eyebrow">{mode === "collab" ? "Live multiplayer" : "Core playground"}</span>
+            <h1>{mode === "collab" ? "Collaborate in real time." : "Try the Markora editor."}</h1>
+          </div>
+          <p>
+            {mode === "collab"
+              ? "Everyone joining gets a random editable name with a deterministic cursor color — synced via Yjs CRDT."
+              : "Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar."}
+          </p>
+        </div>
+
+        <div className="playground-intro-right">
+          <div className="playground-mode-tabs" role="tablist" aria-label="Playground mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "solo"}
+              className={mode === "solo" ? "playground-mode-tab is-active" : "playground-mode-tab"}
+              onClick={() => switchMode("solo")}
+            >
+              Solo editor
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "collab"}
+              className={mode === "collab" ? "playground-mode-tab is-active" : "playground-mode-tab"}
+              onClick={() => switchMode("collab")}
+            >
+              Collaborative
+            </button>
+          </div>
+          <div className="playground-meta" aria-hidden="true">
+            {mode === "collab" ? (
+              <>
+                <span>Yjs CRDT</span>
+                <span>Live cursors</span>
+                <span>Slash · Callouts</span>
+              </>
+            ) : (
+              <>
+                <span>CommonMark + GFM</span>
+                <span>Math · Diagrams</span>
+                <span>Virtualized</span>
+                <span>8 Themes</span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {mode === "collab" ? (
+        <Suspense fallback={<div className="panel route-loading" role="status">Connecting collaborative playground…</div>}>
+          <CollaborativePlayground />
+        </Suspense>
+      ) : (
+        <SoloPlaygroundBody />
+      )}
+    </div>
+  );
+}
+
+function SoloPlaygroundBody() {
   const editorRef = useRef<MarkdownEditor | null>(null);
   const editorElementRef = useRef<HTMLDivElement | null>(null);
   const toolbarElementRef = useRef<HTMLDivElement | null>(null);
@@ -970,25 +1059,7 @@ export function EditorPlayground() {
   };
 
   return (
-    <div className="playground-shell">
-      <div className="playground-intro">
-        <div className="playground-intro-copy">
-          <div className="playground-intro-title-row">
-            <span className="eyebrow">Core playground</span>
-            <h1>Try the Markora editor.</h1>
-          </div>
-          <p>
-            Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar.
-          </p>
-        </div>
-        <div className="playground-meta" aria-hidden="true">
-          <span>CommonMark + GFM</span>
-          <span>Math · Diagrams</span>
-          <span>Virtualized</span>
-          <span>8 Themes</span>
-        </div>
-      </div>
-
+    <>
       <div className="playground-layout">
         <section className="panel panel-editor">
           <div className="panel-header">
@@ -1054,6 +1125,6 @@ export function EditorPlayground() {
         </div>
         <pre id="output" role="region" tabIndex={0} aria-label="Serialized Markdown output">{output}</pre>
       </section>
-    </div>
+    </>
   );
 }

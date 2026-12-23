@@ -81,7 +81,7 @@
     "publish:public": "node ../../scripts/release-core.mjs publish",
     "prepack": "pnpm run build && pnpm run typecheck && pnpm run typecheck:api && pnpm run smoke:node-esm",
     "typecheck:api": "tsc -p tsconfig.api.json --noEmit",
-    "smoke:node-esm": "node --input-type=module -e \"const [root, minimal, extensionApi, themes, alerts, slash, collab] = await Promise.all([import('./dist/index.js'), import('./dist/minimal.js'), import('./dist/extension-api.js'), import('./dist/themes.js'), import('./dist/alerts/index.js'), import('./dist/slash.js'), import('./dist/collab.js')]); if (typeof themes.defineTheme !== 'function' || typeof themes.createThemeController !== 'function' || themes.builtInThemes.length !== 8) throw new Error('theme API export missing'); if (typeof root.createEditor !== 'function') throw new Error('createEditor export missing'); if (typeof root.createAlertsExtension !== 'function') throw new Error('createAlertsExtension export missing'); if (typeof alerts.createAlertsExtension !== 'function' || !Object.isFrozen(alerts.defaultAlertsMessages)) throw new Error('alerts subpath export missing'); if (typeof minimal.createEditor !== 'function') throw new Error('minimal createEditor export missing'); if (typeof extensionApi.defineMarkdownEditorExtension !== 'function') throw new Error('extension API export missing'); if (typeof extensionApi.closeHistory !== 'function') throw new Error('closeHistory export missing'); if (typeof extensionApi.readMarkdownEditorOpaqueTokenSource !== 'function') throw new Error('opaque token source export missing'); if (typeof slash.createSlashCommandsExtension !== 'function' || typeof slash.createDefaultSlashCommands !== 'function') throw new Error('slash export missing'); if (typeof collab.createCollabExtension !== 'function' || typeof collab.createBroadcastChannelSync !== 'function') throw new Error('collab export missing');\""
+    "smoke:node-esm": "node --input-type=module -e \"const [root, minimal, extensionApi, themes, alerts, slash, collab] = await Promise.all([import('./dist/index.js'), import('./dist/minimal.js'), import('./dist/extension-api.js'), import('./dist/themes.js'), import('./dist/alerts/index.js'), import('./dist/slash.js'), import('./dist/collab.js')]); if (typeof themes.defineTheme !== 'function' || typeof themes.createThemeController !== 'function' || themes.builtInThemes.length !== 8) throw new Error('theme API export missing'); if (typeof root.createEditor !== 'function') throw new Error('createEditor export missing'); if (typeof root.createAlertsExtension !== 'function') throw new Error('createAlertsExtension export missing'); if (typeof alerts.createAlertsExtension !== 'function' || !Object.isFrozen(alerts.defaultAlertsMessages)) throw new Error('alerts subpath export missing'); if (typeof minimal.createEditor !== 'function') throw new Error('minimal createEditor export missing'); if (typeof extensionApi.defineMarkdownEditorExtension !== 'function') throw new Error('extension API export missing'); if (typeof extensionApi.closeHistory !== 'function') throw new Error('closeHistory export missing'); if (typeof extensionApi.readMarkdownEditorOpaqueTokenSource !== 'function') throw new Error('opaque token source export missing'); if (typeof slash.createSlashCommandsExtension !== 'function' || typeof slash.createDefaultSlashCommands !== 'function') throw new Error('slash export missing'); if (typeof collab.createCollabExtension !== 'function' || typeof collab.createBroadcastChannelSync !== 'function' || typeof collab.createWebSocketSync !== 'function') throw new Error('collab export missing');\""
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",
@@ -115,11 +115,15 @@
     "prosemirror-view": "^1.41.0"
   },
   "peerDependencies": {
+    "lib0": "^0.2.99",
     "y-prosemirror": "^1.3.0",
     "y-protocols": "^1.0.1",
     "yjs": "^13.5.38"
   },
   "peerDependenciesMeta": {
+    "lib0": {
+      "optional": true
+    },
     "y-prosemirror": {
       "optional": true
     },
@@ -131,6 +135,7 @@
     }
   },
   "devDependencies": {
+    "lib0": "^0.2.121",
     "y-prosemirror": "^1.3.7",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"

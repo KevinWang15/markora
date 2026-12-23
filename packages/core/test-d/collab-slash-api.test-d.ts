@@ -7,13 +7,21 @@ import {
 } from "../src/alerts";
 import {
   Awareness,
+  COLLAB_CURSOR_PALETTE,
   Y,
   createBroadcastChannelSync,
   createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+  pickCollabContrastColor,
   seedYDocFromMarkdown,
   yFragmentToMarkdown,
+  type CollabCursorLabelBehavior,
   type CollabPeer,
   type CollabUser,
+  type CollabUserInput,
+  type WebSocketSyncHandle,
+  type WebSocketSyncStatus,
 } from "../src/collab";
 import {
   createDefaultSlashCommands,
@@ -111,10 +119,17 @@ void wrapped;
 const yDoc = new Y.Doc();
 const awareness = new Awareness(yDoc);
 const user: CollabUser = { name: "Alice", color: "#2563eb" };
+const userWithoutColor: CollabUserInput = { name: "Bob" };
+const paletteColor: string = COLLAB_CURSOR_PALETTE[0] ?? pickCollabColor("bob");
+const contrastText: "#ffffff" | "#000000" = pickCollabContrastColor(paletteColor);
+const labelMode: CollabCursorLabelBehavior = "auto";
+void userWithoutColor;
+void contrastText;
 const collabExt = createCollabExtension({
   doc: yDoc,
   awareness,
   user,
+  cursors: { labelBehavior: labelMode, labelFadeDelayMs: 2400 },
   onPeersChange: (peers: readonly CollabPeer[]) => {
     void peers;
   },
@@ -126,6 +141,20 @@ const canUndo: boolean = collabHandle.state.canUndo();
 const didUndo: boolean = collabHandle.commands.undo();
 const channel = createBroadcastChannelSync(yDoc, awareness, "type-test-room");
 channel.destroy();
+const wsSync: WebSocketSyncHandle = createWebSocketSync(
+  yDoc,
+  awareness,
+  "wss://example.com/rooms/demo",
+  {
+    onStatusChange: (status: WebSocketSyncStatus) => {
+      void status;
+    },
+    onSynced: (synced: boolean) => {
+      void synced;
+    },
+  },
+);
+wsSync.destroy();
 void seedYDocFromMarkdown;
 void yFragmentToMarkdown;
 void peers;

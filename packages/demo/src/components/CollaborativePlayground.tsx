@@ -1,0 +1,489 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { createEditor, type MarkdownEditor } from "markora";
+import {
+  Awareness,
+  Y,
+  createBroadcastChannelSync,
+  createCollabExtension,
+  createWebSocketSync,
+  pickCollabColor,
+  pickCollabContrastColor,
+  type CollabCommands,
+  type CollabCursorLabelBehavior,
+  type CollabPeer,
+  type WebSocketSyncHandle,
+  type WebSocketSyncStatus,
+} from "markora/collab";
+import type { SlashCommandItem } from "markora/slash";
+import { createDefaultUi } from "markora-ui";
+import "markora/collab.css";
+import "../pages/collab.css";
+
+const DEFAULT_PLAYGROUND_WS_BASE =
+  (import.meta.env.VITE_COLLAB_WS_URL as string | undefined)?.trim()
+  || "wss://markora-demo-backend.zoco.cc";
+
+const PUBLIC_ROOM_ID = "playground";
+const NAME_STORAGE_KEY = "markora-playground-collab-name";
+
+const ADJECTIVES = [
+  "Swift", "Cobalt", "Amber", "Velvet", "Coral",
+  "Cedar", "Indigo", "Solar", "Misty", "Silver",
+  "Crimson", "Golden", "Alpine", "Breezy", "Harbor",
+  "Quartz", "Saffron", "Verdant", "Lunar", "Crisp",
+] as const;
+
+const ANIMALS = [
+  "Otter", "Fox", "Heron", "Lynx", "Finch",
+  "Owl", "Panda", "Crane", "Badger", "Robin",
+  "Wren", "Seal", "Hare", "Koi", "Gull",
+  "Newt", "Moth", "Jay", "Elk", "Falcon",
+] as const;
+
+function generateRandomName(): string {
+  const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]!;
+  const animal = ANIMALS[Math.floor(Math.random() * ANIMALS.length)]!;
+  return `${adj} ${animal}`;
+}
+
+function sanitizeRoomId(raw: string | null): string {
+  const cleaned = (raw ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  return cleaned || PUBLIC_ROOM_ID;
+}
+
+function generatePrivateRoomId(): string {
+  const bytes = new Uint8Array(4);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `room-${hex}`;
+}
+
+const INITIAL_COLLAB_MARKDOWN = [
+  "# Collaborative Markora Playground",
+  "",
+  "Everyone on this page edits the same live document via **Yjs CRDT** — open this link in another tab or share it with a teammate to see colored remote cursors, live edits, and per-user undo in action.",
+  "",
+  "> [!NOTE]",
+  "> Edit your display name above — your cursor color automatically hashes from your name, with high-contrast white or black badge text.",
+  "",
+  "> [!TIP]",
+  "> Start an empty line and type `/` to open Markora's extensible slash command menu (try `/callout`, `/table`, or `/timestamp`).",
+  "",
+  "```typescript",
+  "// Remote cursors also sync inside embedded CodeMirror code blocks!",
+  "export function greet(collaborator: string): string {",
+  "  return `Welcome, ${collaborator}!`;",
+  "}",
+  "```",
+].join("\n");
+
+const CUSTOM_SLASH_ITEMS: readonly SlashCommandItem[] = Object.freeze([
+  {
+    id: "insert-timestamp",
+    label: "Insert timestamp",
+    group: "Custom",
+    icon: "sparkles",
+    tone: "purple",
+    keywords: "date time now stamp custom",
+    run: ({ view }) => {
+      const stamp = new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC";
+      view.dispatch(view.state.tr.insertText(stamp));
+      view.focus();
+      return true;
+    },
+  },
+]);
+
+function resolveWebSocketRoomUrl(wsParam: string | null, room: string): string | null {
+  if (wsParam === "off" || wsParam === "none" || wsParam === "local") {
+    return null;
+  }
+  const base = (wsParam?.trim() || DEFAULT_PLAYGROUND_WS_BASE).replace(/\/+$/, "");
+  if (!/^wss?:\/\//i.test(base)) {
+    return null;
+  }
+  return `${base}/rooms/${encodeURIComponent(room)}`;
+}
+
+export function CollaborativePlayground() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const urlConfig = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    const room = sanitizeRoomId(params.get("room"));
+    const explicitUser = params.get("user")?.trim() || null;
+    const explicitColor = params.get("color")?.trim() || null;
+    const wsParam = params.get("ws");
+    const joinOnly = params.get("join") === "1";
+    const readOnly = params.get("readonly") === "1";
+    const rawBehavior = params.get("labelBehavior");
+    const labelBehavior: CollabCursorLabelBehavior | undefined =
+      rawBehavior === "auto" || rawBehavior === "always" || rawBehavior === "hover"
+        ? rawBehavior
+        : undefined;
+    const rawFade = params.get("fadeMs");
+    const parsedFade = rawFade !== null ? Number(rawFade) : Number.NaN;
+    return {
+      room,
+      explicitUser,
+      explicitColor,
+      wsParam,
+      joinOnly,
+      readOnly,
+      labelBehavior,
+      fadeMs: Number.isFinite(parsedFade) && parsedFade >= 0 ? parsedFade : undefined,
+    };
+  }, [location.search]);
+
+  const [displayName, setDisplayName] = useState<string>(() => {
+    if (urlConfig.explicitUser) return urlConfig.explicitUser;
+    try {
+      const saved = window.sessionStorage.getItem(NAME_STORAGE_KEY)?.trim();
+      if (saved) return saved;
+    } catch {
+      // sessionStorage may be unavailable in restricted frames
+    }
+    const generated = generateRandomName();
+    try {
+      window.sessionStorage.setItem(NAME_STORAGE_KEY, generated);
+    } catch {
+      // ignore
+    }
+    return generated;
+  });
+
+  // Sync displayName if URL query explicitly overrides it.
+  useEffect(() => {
+    if (urlConfig.explicitUser) {
+      setDisplayName(urlConfig.explicitUser);
+    }
+  }, [urlConfig.explicitUser]);
+
+  const effectiveName = displayName.trim() || "Anonymous";
+  const userColor = urlConfig.explicitColor || pickCollabColor(effectiveName);
+  const userTextColor = pickCollabContrastColor(userColor);
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<MarkdownEditor | null>(null);
+  const collabCommandsRef = useRef<CollabCommands | null>(null);
+  const initialIdentityRef = useRef({ name: effectiveName, color: userColor });
+
+  const [peers, setPeers] = useState<readonly CollabPeer[]>([]);
+  const [wsStatus, setWsStatus] = useState<WebSocketSyncStatus>("disconnected");
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [markdown, setMarkdown] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const wsUrl = resolveWebSocketRoomUrl(urlConfig.wsParam, urlConfig.room);
+
+  // Keep latest identity in ref for room remounts.
+  initialIdentityRef.current = { name: effectiveName, color: userColor };
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const localChannel = `markora-playground-collab:${urlConfig.room}`;
+    const bcSync = createBroadcastChannelSync(doc, awareness, localChannel);
+
+    const collab = createCollabExtension({
+      doc,
+      awareness,
+      user: initialIdentityRef.current,
+      cursors: {
+        ...(urlConfig.labelBehavior ? { labelBehavior: urlConfig.labelBehavior } : {}),
+        ...(urlConfig.fadeMs !== undefined ? { labelFadeDelayMs: urlConfig.fadeMs } : {}),
+      },
+      onPeersChange: setPeers,
+    });
+
+    const editor = createEditor({
+      element: host,
+      ariaLabel: "Collaborative Markdown document editor",
+      editable: !urlConfig.readOnly,
+      slashCommands: { extraItems: CUSTOM_SLASH_ITEMS },
+      ui: createDefaultUi(),
+      extensions: [collab],
+      onChange: (nextMd) => setMarkdown(nextMd),
+    });
+
+    editorRef.current = editor;
+    const handle = editor.extensions.get(collab);
+    collabCommandsRef.current = handle.commands;
+
+    const updateHistoryButtons = () => {
+      setCanUndo(editor.state.can.undo());
+      setCanRedo(editor.state.can.redo());
+    };
+    const stopState = editor.subscribe("state", updateHistoryButtons);
+    updateHistoryButtons();
+
+    let seededOrSynced = false;
+    const maybeSeedDefault = () => {
+      if (seededOrSynced || urlConfig.joinOnly) return;
+      seededOrSynced = true;
+      handle.commands.seedFromMarkdown(INITIAL_COLLAB_MARKDOWN, { force: false });
+      setMarkdown(editor.getMarkdown());
+    };
+
+    let wsSync: WebSocketSyncHandle | null = null;
+    let fallbackSeedTimer: ReturnType<typeof setTimeout> | null = null;
+
+    if (wsUrl) {
+      setWsStatus("connecting");
+      wsSync = createWebSocketSync(doc, awareness, wsUrl, {
+        onStatusChange: setWsStatus,
+        onSynced: (synced) => {
+          if (synced) {
+            if (fallbackSeedTimer !== null) {
+              clearTimeout(fallbackSeedTimer);
+              fallbackSeedTimer = null;
+            }
+            maybeSeedDefault();
+          }
+        },
+      });
+      // If the remote server is unreachable or slow, still seed locally if empty
+      // so the playground remains immediately usable offline / across local tabs.
+      fallbackSeedTimer = setTimeout(() => {
+        fallbackSeedTimer = null;
+        maybeSeedDefault();
+      }, 1500);
+    } else {
+      setWsStatus("disconnected");
+      if (!urlConfig.joinOnly) {
+        // Give local BroadcastChannel peers a brief tick to respond before seeding.
+        fallbackSeedTimer = setTimeout(() => {
+          fallbackSeedTimer = null;
+          maybeSeedDefault();
+        }, 120);
+      }
+    }
+
+    setMarkdown(editor.getMarkdown());
+
+    return () => {
+      if (fallbackSeedTimer !== null) clearTimeout(fallbackSeedTimer);
+      stopState();
+      collabCommandsRef.current = null;
+      editorRef.current = null;
+      editor.destroy();
+      wsSync?.destroy();
+      bcSync.destroy();
+      awareness.destroy();
+      doc.destroy();
+    };
+  }, [
+    urlConfig.room,
+    urlConfig.joinOnly,
+    urlConfig.readOnly,
+    urlConfig.labelBehavior,
+    urlConfig.fadeMs,
+    wsUrl,
+  ]);
+
+  // Live-update name and name-hashed color whenever the user edits their display name.
+  useEffect(() => {
+    const cmds = collabCommandsRef.current;
+    if (!cmds) return;
+    cmds.setUser({ name: effectiveName, color: userColor });
+  }, [effectiveName, userColor]);
+
+  const handleNameChange = (nextValue: string) => {
+    setDisplayName(nextValue);
+    if (!urlConfig.explicitUser) {
+      try {
+        window.sessionStorage.setItem(NAME_STORAGE_KEY, nextValue);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleRandomizeName = () => {
+    let next = generateRandomName();
+    if (next === displayName) {
+      next = generateRandomName();
+    }
+    handleNameChange(next);
+  };
+
+  const switchRoom = (nextRoom: string) => {
+    const params = new URLSearchParams(location.search);
+    if (nextRoom === PUBLIC_ROOM_ID) {
+      params.delete("room");
+    } else {
+      params.set("room", nextRoom);
+    }
+    params.delete("join");
+    const qs = params.toString();
+    navigate(qs ? `${location.pathname}?${qs}` : location.pathname, { replace: false });
+  };
+
+  const handleCopyLink = async () => {
+    const shareUrl = window.location.href;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Clipboard API may be blocked in non-secure contexts
+    }
+  };
+
+  const statusLabel = !wsUrl
+    ? "Local tabs only"
+    : wsStatus === "connected"
+      ? "Live sync"
+      : wsStatus === "connecting"
+        ? "Connecting…"
+        : "Reconnecting…";
+
+  const statusTone = !wsUrl
+    ? "local"
+    : wsStatus === "connected"
+      ? "connected"
+      : "connecting";
+
+  return (
+    <div className="collab-playground">
+      <section className="panel collab-session-bar" aria-label="Collaboration session controls">
+        <div className="collab-identity-group">
+          <label className="collab-name-field">
+            <span className="collab-field-label">You</span>
+            <span className="collab-name-input-wrap">
+              <span
+                className="collab-color-badge"
+                style={{ backgroundColor: userColor, color: userTextColor }}
+                data-collab-self-color={userColor}
+                aria-hidden="true"
+              >
+                {effectiveName.slice(0, 1).toUpperCase()}
+              </span>
+              <input
+                type="text"
+                className="collab-name-input"
+                aria-label="Your display name"
+                value={displayName}
+                maxLength={32}
+                placeholder="Enter your name…"
+                onChange={(e) => handleNameChange(e.target.value)}
+              />
+            </span>
+          </label>
+          <button
+            type="button"
+            className="collab-mini-btn"
+            onClick={handleRandomizeName}
+            title="Generate a new random name"
+          >
+            Shuffle name
+          </button>
+        </div>
+
+        <div className="collab-room-group">
+          <span className={`collab-status-pill collab-status-pill--${statusTone}`} data-collab-status={statusTone}>
+            <span className="collab-status-dot" aria-hidden="true" />
+            {statusLabel}
+          </span>
+          <span className="collab-room-badge" title="Active collaboration room">
+            Room: <code>{urlConfig.room}</code>
+          </span>
+          <button type="button" className="collab-mini-btn" onClick={handleCopyLink}>
+            {copiedLink ? "Copied link!" : "Copy invite link"}
+          </button>
+          {urlConfig.room === PUBLIC_ROOM_ID ? (
+            <button
+              type="button"
+              className="collab-mini-btn"
+              onClick={() => switchRoom(generatePrivateRoomId())}
+            >
+              New private room
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="collab-mini-btn"
+              onClick={() => switchRoom(PUBLIC_ROOM_ID)}
+            >
+              Public room
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="collab-pane" aria-label="Collaborative editor">
+        <div className="collab-pane-bar">
+          <div className="collab-presence-list" aria-label="Online collaborators">
+            <span
+              className="collab-pill"
+              data-collab-self-pill="true"
+              data-collab-color={userColor}
+            >
+              <span className="collab-dot" style={{ background: userColor }} />
+              {effectiveName} (You)
+            </span>
+            {peers.map((peer) => (
+              <span
+                className="collab-pill"
+                key={peer.clientId}
+                data-collab-peer-pill={peer.user.name}
+                data-collab-color={peer.user.color}
+              >
+                <span className="collab-dot" style={{ background: peer.user.color }} />
+                {peer.user.name || `Guest ${peer.clientId}`}
+              </span>
+            ))}
+            {peers.length === 0 && (
+              <span className="collab-presence-hint">
+                Open this URL in another tab or share the invite link to collaborate live.
+              </span>
+            )}
+          </div>
+
+          <span className="collab-pane-actions">
+            <button
+              type="button"
+              className="collab-mini-btn"
+              disabled={!canUndo || urlConfig.readOnly}
+              onClick={() => editorRef.current?.commands.undo()}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="collab-mini-btn"
+              disabled={!canRedo || urlConfig.readOnly}
+              onClick={() => editorRef.current?.commands.redo()}
+            >
+              Redo
+            </button>
+          </span>
+        </div>
+
+        <div className="collab-editor-host" ref={hostRef} />
+      </section>
+
+      <section className="panel panel-output">
+        <div className="panel-header">
+          <h2>Live canonical Markdown</h2>
+          <p>Shared CRDT document serialized continuously as collaborators edit.</p>
+        </div>
+        <pre className="collab-markdown-preview" data-collab-markdown="true" role="region" tabIndex={0}>
+          <code>{markdown}</code>
+        </pre>
+      </section>
+    </div>
+  );
+}

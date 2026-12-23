@@ -1683,6 +1683,8 @@ export function createCodeBlockViewClass(options: CreateCodeBlockViewClassOption
           name: cursor.name,
           color: cursor.color,
           ...(cursor.colorLight ? { colorLight: cursor.colorLight } : {}),
+          ...(cursor.labelTextColor ? { labelTextColor: cursor.labelTextColor } : {}),
+          ...(cursor.labelVisible !== undefined ? { labelVisible: cursor.labelVisible } : {}),
           from: selectionOverlaps
             ? Math.max(0, Math.min(textLength, rangeFrom - codeStart))
             : Math.max(0, Math.min(textLength, cursor.head - codeStart)),

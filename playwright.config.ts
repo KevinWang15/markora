@@ -17,7 +17,12 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+          : {}),
+      },
     },
     {
       name: "firefox",
@@ -40,7 +45,11 @@ export default defineConfig({
     // Recording every passing case adds browser and disk work to the first run.
     // Keep first-failure screenshots and record the first retry for diagnosis.
     trace: isCI ? "on-first-retry" : "retain-on-failure",
-    video: isCI ? "on-first-retry" : "retain-on-failure",
+    video: process.env.PLAYWRIGHT_VIDEO === "off"
+      ? "off"
+      : isCI
+        ? "on-first-retry"
+        : "retain-on-failure",
   },
   webServer: {
     command: (process.env.MARKORA_BROWSER_BUILD === "reuse" ? "" : "pnpm build:packages && pnpm --filter demo build && ")
