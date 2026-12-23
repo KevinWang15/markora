@@ -67,11 +67,13 @@ export function GettingStartedPage() {
           </p>
         </article>
         <article className="feature-card">
-          <h3>Real-time collaboration &amp; opt-in syntax</h3>
+          <h3>Collaboration, review &amp; opt-in syntax</h3>
           <p>
-            Pair <code>markora/collab</code> with Yjs for conflict-free multi-user editing, colored remote
-            {" "}cursors, and per-user undo — and add optional packages for front matter, footnotes, math,
-            {" "}TOCs, HTML, diagrams, and custom components without bloating the base bundle.
+            Opt into <code>markora/collab</code> (Yjs CRDT + colored cursors), <code>markora/comments</code>{" "}
+            (Google Docs–style highlights &amp; threads in editing and read-only modes),{" "}
+            <code>markora/suggestions</code> (tracked changes), and <code>markora/mentions</code> — plus optional
+            {" "}packages for front matter, footnotes, math, TOCs, HTML, diagrams, and custom components without
+            {" "}bloating the base bundle.
           </p>
         </article>
         <article className="feature-card">

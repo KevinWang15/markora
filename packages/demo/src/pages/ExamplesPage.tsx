@@ -101,6 +101,80 @@ const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms
 });`,
   },
   {
+    title: "Google Docs–style highlights & comments",
+    summary: "Add opt-in highlights, rich Markdown comment threads, and read-only reviewing without polluting Markdown.",
+    snippet: `import { createEditor } from "markora";
+import { createCommentsExtension, createCommentsPanel } from "markora/comments";
+import "markora/styles.css";
+import "markora/comments.css";
+
+const comments = createCommentsExtension({
+  currentUser: { name: "Ada", color: "#2563eb" },
+  overlappingHighlight: "allow",
+  allowInReadOnly: true,
+  mentions: teamDirectory,
+  onThreadsChange: () => {
+    saveThreads(editor.extensions.get(comments).state.serializeThreads());
+  },
+  onRequestCreateComment: (selection) => panel.openComposer(selection),
+});
+
+const editor = createEditor({
+  element,
+  markdown,
+  editable: false, // Strip editing controls while keeping highlight/comment review active
+  attributes: { role: "document", tabindex: "-1" },
+  extensions: [comments],
+});
+
+const panel = createCommentsPanel({
+  editor,
+  comments,
+  container: sidebarElement,
+  mentions: teamDirectory,
+});`,
+  },
+  {
+    title: "Inline suggestions / tracked changes",
+    summary: "Enable Suggesting mode with native ProseMirror marks, Accept/Reject UI, CJK/IME support, and clean canonical Markdown.",
+    snippet: `import { createEditor } from "markora";
+import { createSuggestionsExtension, createSuggestionsPanel } from "markora/suggestions";
+import "markora/styles.css";
+import "markora/suggestions.css";
+
+const suggestions = createSuggestionsExtension({
+  initialMode: "suggesting",
+  currentUser: { id: "u-ada", name: "Ada", color: "#2563eb" },
+});
+
+const editor = createEditor({ element, markdown, extensions: [suggestions] });
+const api = editor.extensions.get(suggestions);
+
+// Canonical Markdown stays clean; preview or accept on demand:
+const canonical = editor.getMarkdown();
+const acceptedPreview = api.state.getMarkdown("accepted");
+
+const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarElement });`,
+  },
+  {
+    title: "@mentions in editor & comment boxes",
+    summary: "Wire sync or async @mention autocomplete into both the Markora editor and standalone comment inputs.",
+    snippet: `import { createEditor } from "markora";
+import { attachMentionAutocomplete, createMentionsExtension } from "markora/mentions";
+import "markora/styles.css";
+import "markora/mentions.css";
+
+const mentions = createMentionsExtension({
+  items: async (query) => searchTeammates(query),
+  onMentionClick: ({ handle }) => openProfile(handle),
+});
+
+const editor = createEditor({ element, markdown, extensions: [mentions] });
+const stopInputPicker = attachMentionAutocomplete(replyTextarea, {
+  items: async (query) => searchTeammates(query),
+});`,
+  },
+  {
     title: "Extensible slash commands & native callouts",
     summary: "Enable the / command palette, add or override items, and configure or opt out of built-in GitHub-style callouts.",
     snippet: `import { createEditor } from "markora";

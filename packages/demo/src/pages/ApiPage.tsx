@@ -290,6 +290,91 @@ const plain = createEditor({ element: otherHost, callouts: false });
 // import { createAlertsExtension } from "markora/alerts";
 // import "markora/alerts.css";`;
 
+const commentsCode = `import { createEditor } from "markora";
+import { createCommentsExtension, createCommentsPanel } from "markora/comments";
+import "markora/styles.css";
+import "markora/comments.css";
+
+const comments = createCommentsExtension({
+  currentUser: { name: "Ada Lovelace", color: "#2563eb" },
+  overlappingHighlight: "allow", // "allow" | "merge" | "deleteOverlappedHighlight" | "dontCreateNewHighlight"
+  allowInReadOnly: true,
+  mentions: teamDirectory,
+  onThreadsChange: () => {
+    saveThreads(editor.extensions.get(comments).state.serializeThreads());
+  },
+  onMentioned: ({ handles, threadId }) => notifyTeam(handles, threadId),
+  onRequestCreateComment: (selection) => panel.openComposer(selection),
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown,
+  editable: false, // Clean read-only reviewing with zero editing visuals
+  attributes: { role: "document", tabindex: "-1" },
+  extensions: [comments],
+});
+
+const panel = createCommentsPanel({
+  editor,
+  comments,
+  container: sidebarHost,
+  mentions: teamDirectory,
+  richBody: true, // Safe inline Markdown + @handle pills (zero innerHTML)
+});
+
+// Optional: sync comments live over Yjs with createYjsCommentsSync(doc, editor, comments) from "markora/collab".`;
+
+const suggestionsCode = `import { createEditor } from "markora";
+import { createSuggestionsExtension, createSuggestionsPanel } from "markora/suggestions";
+import "markora/styles.css";
+import "markora/suggestions.css";
+
+const suggestions = createSuggestionsExtension({
+  initialMode: "suggesting",
+  currentUser: () => getCurrentReviewer(),
+  markdownMode: "original", // Default: editor.getMarkdown() excludes unaccepted edits
+  onSuggestionAccept: (s) => audit("accepted", s.id),
+  onSuggestionReject: (s) => audit("rejected", s.id),
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown: "Ship **alpha** soon.",
+  extensions: [suggestions],
+});
+
+const api = editor.extensions.get(suggestions);
+api.commands.setMode("editing");       // Switch without losing pending suggestions
+api.state.getMarkdown("accepted");     // Preview Markdown with all suggestions accepted
+api.commands.acceptAll();              // Single atomic undoable transaction
+
+const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarHost });`;
+
+const mentionsCode = `import { createEditor } from "markora";
+import {
+  attachMentionAutocomplete,
+  createMentionsExtension,
+  extractMentionsFromText,
+} from "markora/mentions";
+import "markora/styles.css";
+import "markora/mentions.css";
+
+const mentions = createMentionsExtension({
+  items: async (query) => searchDirectory(query), // Stale async results cancel automatically
+  onMentionClick: ({ handle, item }) => openProfile(handle, item),
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown: "Ping @ada for review.",
+  extensions: [mentions],
+});
+
+// Reuse the same autocomplete on any standalone <textarea> or <input>:
+const inputPicker = attachMentionAutocomplete(replyTextarea, { items: searchDirectory });
+const handles = extractMentionsFromText(replyTextarea.value);`;
+
 const createEditorOptionsType = `type MarkdownEditorDomAttributes = Readonly<Record<string, string>>;
 
 type MarkdownEditorSelectionTarget =
@@ -703,6 +788,46 @@ export function ApiPage() {
             <code>markora/alerts</code> for programmatic commands and <code>markora/minimal</code>.
           </p>
           <CodeBlock code={calloutsCode} language="ts" title="Native callout blocks" />
+        </article>
+      </section>
+
+      <section className="panel doc-panel">
+        <span className="card-kicker">Highlights &amp; comments</span>
+        <h2>Google Docs–style annotations in editing and read-only modes.</h2>
+        <p>
+          Import <code>createCommentsExtension()</code> and optional <code>createCommentsPanel()</code> from{" "}
+          <code>markora/comments</code> alongside <code>markora/comments.css</code>. Zero Yjs dependency is required
+          {" "}for offline or single-user apps, canonical Markdown stays 100% clean, highlights render inside active
+          {" "}CodeMirror code blocks, and portable text-quote anchors survive reloads via{" "}
+          <code>serializeThreads()</code> / <code>loadThreads()</code>. Pair with{" "}
+          <code>createYjsCommentsSync()</code> from <code>markora/collab</code> for real-time collaborative sync.
+        </p>
+        <CodeBlock code={commentsCode} language="ts" title="Highlights, rich comments, and read-only reviewing" />
+      </section>
+
+      <section className="docs-grid docs-grid-two">
+        <article className="doc-card">
+          <span className="card-kicker">Inline suggestions</span>
+          <h2>Tracked changes with clean canonical Markdown</h2>
+          <p>
+            Import <code>createSuggestionsExtension()</code> and optional <code>createSuggestionsPanel()</code> from{" "}
+            <code>markora/suggestions</code> alongside <code>markora/suggestions.css</code>. Insertions (
+            <code>&lt;ins&gt;</code>) and deletions (<code>&lt;del&gt;</code>) are native ProseMirror marks — so
+            {" "}Undo/Redo, Yjs collaboration, and CJK/IME compositions work cleanly while{" "}
+            <code>editor.getMarkdown()</code> stays clean until edits are accepted.
+          </p>
+          <CodeBlock code={suggestionsCode} language="ts" title="Suggesting mode & review sidebar" />
+        </article>
+        <article className="doc-card">
+          <span className="card-kicker">@mentions</span>
+          <h2>Extensible autocomplete for editor &amp; inputs</h2>
+          <p>
+            Import <code>createMentionsExtension()</code> and <code>attachMentionAutocomplete()</code> from{" "}
+            <code>markora/mentions</code> alongside <code>markora/mentions.css</code>. Mentions round-trip to
+            {" "}portable <code>@handle</code> Markdown, ignore emails and scoped packages, and support sync arrays,
+            {" "}async search, and custom <code>renderMenu</code> UI.
+          </p>
+          <CodeBlock code={mentionsCode} language="ts" title="Editor and standalone input @mentions" />
         </article>
       </section>
 

@@ -14,7 +14,9 @@ A hackable, Typora-style Markdown editor — built to embed anywhere on the web.
 - Opt-in top-level block virtualization (`virtualization: true`) for smooth editing and scrolling in long documents
 - Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, runtime registration, and headless menu rendering
 - Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo and colored remote cursors (including inside CodeMirror code blocks)
-- Optional Google Docs–style highlights and comment threads (`markora/comments`) that work in both editing mode and clean read-only mode without polluting Markdown, with four configurable overlap modes and optional Yjs sync (`createYjsCommentsSync`)
+- Optional Google Docs–style highlights and comment threads (`markora/comments`) with rich Markdown comment bodies, `@mentions`, clean read-only reviewing (`editable: false`), four overlap modes, and optional Yjs sync (`createYjsCommentsSync`)
+- Optional Google Docs–style inline suggestions / tracked changes (`markora/suggestions`) with clean canonical Markdown serialization, Accept/Reject popover & sidebar, native Yjs sync, and CJK/IME support
+- Optional extensible `@mentions` (`markora/mentions`) with sync/async autocomplete for both the editor and standalone `<textarea>`/`<input>` fields
 - Lazy-loaded CodeMirror runtime and built-in languages with host-extensible loaders
 - Toolbar-friendly commands for formatting, links, images, mature table workflows, clipboard modes, and undo/redo
 - Per-editor URL/image/navigation/upload policy plus managed navigation around tables and code blocks
@@ -49,7 +51,9 @@ This README describes the `0.1.x` API. The published `markora` package ships the
 | `markora` | `markora/styles.css` | Full editor (`createEditor`), native callouts, slash command exports, themes/resources/tables/CodeMirror. `styles.css` already bundles `alerts.css` and `slash.css`. |
 | `markora/minimal` | `markora/minimal.css` | Lean CommonMark-only static bundle without CodeMirror, tables, tasks, callouts, or slash commands. |
 | `markora/collab` | `markora/collab.css` | Transport-agnostic Yjs CRDT collaboration, remote cursors, per-user undo, Yjs comment sync (`createYjsCommentsSync`), and WebSocket/BroadcastChannel sync helpers. Always import `markora/collab.css` when rendering remote cursors. |
-| `markora/comments` | `markora/comments.css` | Optional Google Docs–style highlights and comment threads (works in editing and read-only modes, zero Yjs dependency, four overlap policies, portable text-quote re-anchoring, floating selection popover, and optional sidebar panel). |
+| `markora/comments` | `markora/comments.css` | Optional Google Docs–style highlights and comment threads (works in editing and read-only modes, zero Yjs dependency, four overlap policies, portable text-quote re-anchoring, rich Markdown comment bodies, `@mentions`, floating selection popover, and optional sidebar panel). |
+| `markora/suggestions` | `markora/suggestions.css` | Optional Google Docs–style Suggesting mode / tracked changes (`<ins>`/`<del>` native ProseMirror marks, clean canonical Markdown projection, CJK/IME reconciliation, click-to-accept/reject popover, and optional sidebar panel). |
+| `markora/mentions` | `markora/mentions.css` | Optional extensible `@mention` autocomplete for the editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` elements (`attachMentionAutocomplete`), round-tripping to clean `@handle` Markdown. |
 | `markora/slash` | `markora/slash.css` | Extensible `/` command menu extension, default command set, icons, and filtering helpers (for `markora/minimal` or direct extension composition). |
 | `markora/alerts` | `markora/alerts.css` | GitHub-style callout blocks extension and localization messages (already active by default in root `markora`; import explicitly for `markora/minimal`). |
 | `markora/themes` | `markora/themes.css` | Eight scoped built-in themes, `defineTheme`, and `createThemeController`. |
@@ -360,8 +364,22 @@ const panel = createCommentsPanel({
   comments,
   container: sidebarHost,
   currentUser: { name: "Ada Lovelace", color: "#2563eb" },
+  mentions: teamMembers, // Enables @autocomplete in comment & reply composers
+  richBody: true, // Default: safe inline Markdown + @mention pills
+  formattingToolbar: true, // Compact B / I / <> / @ buttons in draft composer
+  onMentionClick: ({ handle }) => openProfile(handle),
 });
+
+// Persist & restore threads across reloads or external Markdown edits:
+const commentsApi = editor.extensions.get(comments);
+const json = JSON.stringify(commentsApi.state.serializeThreads());
+// Later, after reloading or reconciling Markdown:
+commentsApi.commands.loadThreads(JSON.parse(json));
 ```
+
+- **Commands (`editor.extensions.get(comments).commands`):** `createThread`, `addReply`, `editComment`, `deleteComment`, `setThreadColor`, `setThreadStatus`, `resolveThread`, `reopenThread`, `deleteThread`, `setActiveThread`, `setHoveredThread`, `scrollToThread`, `setShowResolved`, `setOverlappingPolicy`, `loadThreads`, `clearThreads`.
+- **State (`editor.extensions.get(comments).state`):** `canAnnotate`, `getThreads`, `getThread`, `getThreadsAt`, `getThreadsInRange`, `getActiveThreadId`, `getActiveThread`, `getHoveredThreadId`, `getShowResolved`, `getOverlappingPolicy`, `getSelection`, `getSegments`, `serializeThreads`, `subscribe`.
+- **Headless / custom UI:** Pass `selectionAction: false` to disable the built-in floating pill completely, or pass `renderSelectionAction` to render your own React/Vue/DOM selection popover.
 
 ### Real-time collaborative comments with Yjs
 
@@ -377,7 +395,7 @@ const commentsSync = createYjsCommentsSync(doc, editor, comments);
 
 ### Rich comment bodies & `@mentions` in comments
 
-Comment messages safely render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications. Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
+Comment messages safely render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications (inline code spans like `` `@ada` `` are automatically ignored). Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
 
 ## Inline suggestions / tracked changes (`markora/suggestions`)
 
@@ -391,7 +409,20 @@ import "markora/suggestions.css";
 
 const suggestions = createSuggestionsExtension({
   initialMode: "suggesting",
-  currentUser: { id: "u-ada", name: "Ada Lovelace", color: "#2563eb" },
+  currentUser: () => getCurrentReviewer(), // Static author object or dynamic getter
+  markdownMode: "original", // Default: exclude unaccepted edits from editor.getMarkdown()
+  onModeChange(mode) {
+    updateModeToggle(mode);
+  },
+  onSuggestionsChange(list) {
+    updatePendingBadge(list.length);
+  },
+  onSuggestionAccept(suggestion) {
+    auditLog("accepted", suggestion.id);
+  },
+  onSuggestionReject(suggestion) {
+    auditLog("rejected", suggestion.id);
+  },
 });
 
 const editor = createEditor({
@@ -401,27 +432,46 @@ const editor = createEditor({
 });
 
 const api = editor.extensions.get(suggestions);
-editor.getMarkdown();         // Clean canonical Markdown (unaccepted edits excluded)
+editor.getMarkdown();              // "Hello **world** today." (clean canonical Markdown)
 api.state.getMarkdown("accepted"); // Preview Markdown with all suggestions accepted
-api.commands.acceptAll();     // Single atomic undoable transaction
+api.commands.setMode("editing");   // Toggle mode without losing pending suggestions
+api.commands.acceptAll();          // Single atomic undoable transaction
 
-const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarHost });
+// Optional framework-agnostic review sidebar:
+const panel = createSuggestionsPanel({
+  editor,
+  suggestions,
+  container: sidebarHost,
+  title: "Suggestions",
+});
 ```
 
-Because insertions and deletions are native ProseMirror marks, Undo/Redo and `markora/collab` Yjs sync work automatically with zero extra wiring.
+- **Commands (`editor.extensions.get(suggestions).commands`):** `setMode`, `toggleMode`, `suggestInsert`, `suggestDelete`, `suggestReplace`, `acceptSuggestion`, `rejectSuggestion`, `acceptAll`, `rejectAll`, `setActiveSuggestion`, `setHoveredSuggestion`, `scrollToSuggestion`.
+- **State (`editor.extensions.get(suggestions).state`):** `getMode`, `isSuggesting`, `getSuggestions`, `getSuggestion`, `getActiveSuggestionId`, `getHoveredSuggestionId`, `getMarkdown(mode?)`, `subscribe`.
+- **Headless popover & read-only mode:** Clicking any `<ins>`/`<del>` span opens a floating Accept/Reject popover by default (`popover: false` disables it; `renderPopover` replaces it with custom UI). When `editable: false`, reviewers can still inspect and scroll to suggestions while Accept/Reject mutations are automatically hidden and blocked.
+- **Undo/Redo, Yjs collaboration, and CJK/IME support:** Insertions and deletions use native ProseMirror marks (`suggestion_insert` / `suggestion_delete`), so Undo/Redo and `markora/collab` Yjs sync work automatically with zero extra wiring. CJK/IME compositions (such as Chinese Pinyin typed over selected text) stay undisturbed while composing and reconcile cleanly to `<del>/<ins>` (or restore the original selection on `Esc`) strictly after `compositionend`.
 
 ## `@mentions` (`markora/mentions`)
 
-`markora/mentions` provides extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` fields (`attachMentionAutocomplete`). Inline mentions round-trip to standard `@handle` Markdown and intentionally ignore emails (`me@example.com`) and scoped package names (`@markora/react-ui`).
+`markora/mentions` provides extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` fields (`attachMentionAutocomplete`). Inline mentions round-trip to standard `@handle` Markdown and intentionally ignore emails (`me@example.com`), inline code, and scoped package names (`@markora/react-ui`).
 
 ```ts
 import { createEditor } from "markora";
-import { createMentionsExtension } from "markora/mentions";
+import {
+  attachMentionAutocomplete,
+  createMentionsExtension,
+  extractMentionsFromText,
+} from "markora/mentions";
 import "markora/styles.css";
 import "markora/mentions.css";
 
 const mentions = createMentionsExtension({
+  // Accepts a static MentionItem[] or a sync/async search function
+  // (stale async responses are canceled automatically as the user types):
   items: async (query) => searchDirectory(query),
+  maxResults: 8,
+  insertSpace: true,
+  onSelect: (item) => notifyMentioned(item),
   onMentionClick: ({ handle, item }) => openProfile(handle, item),
 });
 
@@ -430,7 +480,25 @@ const editor = createEditor({
   markdown: "Ping @ada for review.",
   extensions: [mentions],
 });
+
+const mentionsApi = editor.extensions.get(mentions);
+mentionsApi.state.getMentionsInDoc(); // [{ id, handle, label, from, to }, ...]
+mentionsApi.commands.setItems(updatedDirectory);
+
+// Reuse the exact same autocomplete on any standalone <textarea> or <input>:
+const inputAutocomplete = attachMentionAutocomplete(commentTextarea, {
+  items: async (query) => searchDirectory(query),
+  onSelect: (item) => console.log("Picked", item.handle),
+});
+const mentionedHandles = extractMentionsFromText(commentTextarea.value);
+// Later: inputAutocomplete.destroy();
 ```
+
+- **Commands (`editor.extensions.get(mentions).commands`):** `setItems`, `insertMention`, `close`, `setEnabled`.
+- **State (`editor.extensions.get(mentions).state`):** `isOpen`, `isEnabled`, `getActiveState`, `getMentionsInDoc`.
+- **Custom rendering & Shadow DOM:** Pass `renderMenu` for custom picker UI, `portalRoot` for Shadow DOM hosts, and `trigger` to customize the trigger character (default `"@"`). Works in both root `markora` and `markora/minimal`.
+
+> **Composing the full review stack:** `createCollabExtension`, `createCommentsExtension`, `createSuggestionsExtension`, `createMentionsExtension`, and `slashCommands` are all independent and opt-in — combine any subset in `extensions: [...]` (or omit all of them for a lightweight local/offline editor).
 
 ## Opaque source editing
 
@@ -1229,7 +1297,9 @@ import {
 Dedicated subpath entries:
 
 - `markora/collab` (`markora/collab.css`): `createCollabExtension`, `createWebSocketSync`, `createBroadcastChannelSync`, `createYjsCommentsSync`, `seedYDocFromMarkdown`, `yFragmentToMarkdown`, `pickCollabColor`, `pickCollabContrastColor`, `COLLAB_CURSOR_PALETTE`, `Y`, `Awareness`, plus all `Collab*` and `*Sync*` types.
-- `markora/comments` (`markora/comments.css`): `createCommentsExtension`, `createCommentsPanel`, `createCommentId`, `serializeCommentThread`, `extractCommentQuote`, `reanchorQuoteInDoc`, `resolveOverlapPolicy`, `computeHighlightSegments`, `sanitizeHighlightColor`, `HIGHLIGHT_COLOR_PRESETS`, plus all `Comment*` / `Highlight*` types.
+- `markora/comments` (`markora/comments.css`): `createCommentsExtension`, `createCommentsPanel`, `createCommentId`, `serializeCommentThread`, `renderRichCommentBody`, `extractCommentQuote`, `reanchorQuoteInDoc`, `resolveOverlapPolicy`, `computeHighlightSegments`, `sanitizeHighlightColor`, `HIGHLIGHT_COLOR_PRESETS`, plus all `Comment*` / `Highlight*` types.
+- `markora/suggestions` (`markora/suggestions.css`): `createSuggestionsExtension`, `createSuggestionsPanel`, `SUGGESTION_INSERT_MARK`, `SUGGESTION_DELETE_MARK`, `collectSuggestionsFromDoc`, `projectDocWithoutSuggestions`, `createSuggestionId`, `sanitizeSuggestionColor`, plus all `Suggestion*` types.
+- `markora/mentions` (`markora/mentions.css`): `createMentionsExtension`, `attachMentionAutocomplete`, `createDefaultMentionMenuRenderer`, `DEFAULT_MENTION_TRIGGER`, `detectMentionQuery`, `extractMentionsFromText`, `filterMentions`, `findMentionByHandle`, `resolveMentionHandle`, `sanitizeMentionColor`, `sanitizeMentionAvatarUrl`, plus all `Mention*` types.
 - `markora/slash` (`markora/slash.css`): `createSlashCommandsExtension`, `createDefaultSlashCommands`, `createSlashCommandIcon`, `SLASH_COMMAND_ICONS`, `detectSlashQuery`, `filterSlashCommands`, plus all `Slash*` types.
 - `markora/alerts` (`markora/alerts.css`): `createAlertsExtension`, `alertKinds`, `defaultAlertsMessages`, plus all `Alert*` / `Alerts*` types.
 - `markora/themes` (`markora/themes.css`): `builtInThemes`, `defineTheme`, `createThemeController`.

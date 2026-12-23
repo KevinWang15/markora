@@ -10,7 +10,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 
 ## Packages
 
-- [`packages/core`](./packages/core/README.md) — the npm package published as `markora`, including `markora/collab`, `markora/comments`, `markora/slash`, `markora/alerts`, `markora/themes`, `markora/minimal`, and `markora/extension-api`
+- [`packages/core`](./packages/core/README.md) — the npm package published as `markora`, including `markora/collab`, `markora/comments`, `markora/suggestions`, `markora/mentions`, `markora/slash`, `markora/alerts`, `markora/themes`, `markora/minimal`, and `markora/extension-api`
 - [`packages/collab-server`](./packages/collab-server/README.md) — lightweight Yjs WebSocket relay server (`@markora/collab-server`) for self-hosting real-time collaborative sessions
 - `packages/ui` — the optional workspace UI (the npm name `markora-ui` belongs to an unrelated project)
 - [`packages/app`](./APP_README.md) — the installable Electron desktop application published as a self-contained distribution (see [`APP_README.md`](./APP_README.md) for showcase GIFs, downloads, and features)
@@ -23,7 +23,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - `packages/extension-math` — inline and block math with optional host rendering
 - `packages/extension-toc` — generated tables of contents
 - [`packages/renderers`](./packages/renderers/README.md) — optional lazy local Mermaid, PlantUML, and KaTeX engines shared by the playground, desktop app, and export
-- `packages/demo` — the Vite docs site, live playground (including the live Collaborative tab), and internal regression surface
+- `packages/demo` — the Vite docs site, live playgrounds (Solo, Collaborative, and Comments & Suggestions), and internal regression surface
 
 ## Highlights
 
@@ -33,7 +33,9 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - Inline marks for bold, italic, code, strike, and links
 - Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, keyboard navigation, runtime item registration, and custom headless rendering
 - Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo, colored remote cursors (including inside CodeMirror code blocks), and WebSocket / BroadcastChannel transports
-- Optional Google Docs–style highlights and comment threads (`markora/comments`) that work in both editing mode and clean read-only mode without polluting Markdown, with four overlap modes and optional Yjs sync (`createYjsCommentsSync`)
+- Optional Google Docs–style highlights and comment threads (`markora/comments`) with rich Markdown bodies, `@mentions`, clean read-only reviewing (`editable: false`), four overlap modes, and optional Yjs sync (`createYjsCommentsSync`)
+- Optional Google Docs–style inline suggestions / tracked changes (`markora/suggestions`) with clean canonical Markdown serialization, Accept/Reject popover & sidebar, native Yjs sync, and CJK/IME support
+- Optional extensible `@mentions` (`markora/mentions`) with sync/async autocomplete for both the editor and standalone `<textarea>`/`<input>` fields
 - Exact source-text code-fence shells with viewport-lazy CodeMirror editing and lazy-loaded built-in grammars
 - Opt-in top-level block virtualization (`virtualization: true`) for 60 FPS editing and scrolling on multi-megabyte documents
 - Headless command/state APIs plus optional, localizable overlays from `markora-ui`
@@ -63,7 +65,7 @@ To enable collaborative editing (`markora/collab`), install the optional Yjs pee
 npm install markora yjs y-prosemirror y-protocols lib0
 ```
 
-`markora` includes native GitHub-style callouts (`callouts` / `markora/alerts`), extensible slash commands (`slashCommands` / `markora/slash`), Yjs collaboration (`markora/collab`), Google Docs–style highlights & comments (`markora/comments`), themes (`markora/themes`), `markora/minimal`, and `markora/extension-api`. Companion syntax extensions, local renderers, and optional UI remain separate workspace packages. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
+`markora` includes native GitHub-style callouts (`callouts` / `markora/alerts`), extensible slash commands (`slashCommands` / `markora/slash`), Yjs collaboration (`markora/collab`), Google Docs–style highlights & comments (`markora/comments`), inline suggestions / tracked changes (`markora/suggestions`), `@mentions` (`markora/mentions`), themes (`markora/themes`), `markora/minimal`, and `markora/extension-api`. Companion syntax extensions, local renderers, and optional UI remain separate workspace packages. The npm package named `markora-ui` is unrelated to this repository; do not install it as Markora's UI integration. Examples importing unpublished companion packages require a workspace build.
 
 ### Official optional syntax
 
@@ -208,15 +210,76 @@ See the full API reference in [`packages/core/README.md`](./packages/core/README
 
 ### Highlights & comments (`markora/comments`)
 
-Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four `@notelix/web-marker` overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, render safe rich Markdown comment bodies (`**bold**`, `*italic*`, `` `code` ``, links, bullet lists, and `@mentions` with autocomplete), re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()` from `markora/collab`. See [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
+Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, render safe rich Markdown comment bodies with `@mentions` autocomplete, re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()`. [Try the live Comments & Review playground](https://KevinWang15.github.io/markora/docs/comments/).
+
+```ts
+import { createEditor } from "markora";
+import { createCommentsExtension, createCommentsPanel } from "markora/comments";
+import "markora/styles.css";
+import "markora/comments.css";
+
+const comments = createCommentsExtension({
+  currentUser: { name: "Ada", color: "#2563eb" },
+  overlappingHighlight: "allow",
+  allowInReadOnly: true,
+  onRequestCreateComment: (selection) => panel.openComposer(selection),
+});
+
+const editor = createEditor({
+  element: editorHost,
+  markdown,
+  editable: false, // Clean read-only review with zero editing visuals
+  extensions: [comments],
+});
+
+const panel = createCommentsPanel({ editor, comments, container: sidebarHost, mentions: team });
+```
+
+See the full API reference in [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
 
 ### Inline suggestions / tracked changes (`markora/suggestions`)
 
-Opt-in Google Docs–style **Suggesting mode** tracks insertions (`<ins>`), deletions (`<del>`), and unified replacements using native ProseMirror marks — so Undo/Redo and Yjs collaboration work out of the box — while projecting canonical Markdown cleanly (`editor.getMarkdown()` excludes unaccepted edits by default). Includes a floating click-to-accept/reject popover and an optional `createSuggestionsPanel()` review sidebar. See [`packages/core/README.md`](./packages/core/README.md#inline-suggestions--tracked-changes-markorasuggestions).
+Opt-in Google Docs–style **Suggesting mode** tracks insertions (`<ins>`), deletions (`<del>`), and unified replacements using native ProseMirror marks — so Undo/Redo, Yjs collaboration, and CJK/IME compositions all work cleanly — while `editor.getMarkdown()` keeps canonical Markdown clean until edits are accepted.
+
+```ts
+import { createEditor } from "markora";
+import { createSuggestionsExtension, createSuggestionsPanel } from "markora/suggestions";
+import "markora/styles.css";
+import "markora/suggestions.css";
+
+const suggestions = createSuggestionsExtension({
+  initialMode: "suggesting",
+  currentUser: { id: "u-ada", name: "Ada", color: "#2563eb" },
+});
+
+const editor = createEditor({ element: editorHost, markdown, extensions: [suggestions] });
+const api = editor.extensions.get(suggestions);
+api.state.getMarkdown("accepted"); // Preview with all suggestions accepted
+const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarHost });
+```
+
+See the full API reference in [`packages/core/README.md`](./packages/core/README.md#inline-suggestions--tracked-changes-markorasuggestions).
 
 ### `@mentions` (`markora/mentions`)
 
-Opt-in extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and comment/form inputs (`attachMentionAutocomplete`). Supports sync arrays and async search functions with stale-request cancellation, renders crisp inline `@handle` pills that round-trip to clean `@handle` Markdown (never matching emails or `@scope/pkg` names), and wires directly into `markora/comments` composers and reply boxes. See [`packages/core/README.md`](./packages/core/README.md#mentions-markoramentions).
+Opt-in extensible `@mention` autocomplete for both the Markora editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` fields (`attachMentionAutocomplete`). Supports sync arrays and async search functions with stale-request cancellation, renders `@handle` pills that round-trip to clean `@handle` Markdown (never matching emails or `@scope/pkg`), and wires directly into `markora/comments` composers and reply boxes.
+
+```ts
+import { createEditor } from "markora";
+import { createMentionsExtension, attachMentionAutocomplete } from "markora/mentions";
+import "markora/styles.css";
+import "markora/mentions.css";
+
+const mentions = createMentionsExtension({
+  items: async (query) => searchDirectory(query),
+  onMentionClick: ({ handle, item }) => openProfile(handle, item),
+});
+
+const editor = createEditor({ element: editorHost, markdown, extensions: [mentions] });
+const stopInputMentions = attachMentionAutocomplete(replyTextarea, { items: searchDirectory });
+```
+
+See the full API reference in [`packages/core/README.md`](./packages/core/README.md#mentions-markoramentions).
 
 ## Typing assistance and shortcuts
 
