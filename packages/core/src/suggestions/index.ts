@@ -1,5 +1,5 @@
 import { Selection as ProseMirrorSelection } from "prosemirror-state";
-import type { Mark, MarkType, Node as ProseMirrorNode } from "prosemirror-model";
+import { Fragment, Slice, type Mark, type MarkType, type Node as ProseMirrorNode } from "prosemirror-model";
 import {
   Decoration,
   DecorationSet,
@@ -250,6 +250,100 @@ function applyTrackedRangeDeletion(
   const mappedStart = tr.mapping.map(from, -1);
   const mappedEnd = tr.mapping.map(to, 1);
   return { startPos: mappedStart, endPos: mappedEnd, mutated };
+}
+
+type PendingCompositionSnapshot = {
+  baseDoc: ProseMirrorNode;
+  baseFrom: number;
+  baseTo: number;
+  liveFrom: number;
+  liveTo: number;
+  hadDocChange: boolean;
+  ended: boolean;
+  endedData: string | null;
+  finalizeTimer: ReturnType<typeof setTimeout> | null;
+};
+
+/**
+ * Transform an overwritten pre-composition `Slice` so original inline nodes
+ * receive `suggestion_delete`, same-author unaccepted insertions are dropped,
+ * and foreign insertions or existing deletions are preserved untouched.
+ */
+function transformSliceForTrackedDeletion(
+  slice: Slice,
+  insertMark: MarkType,
+  deleteMark: MarkType,
+  author: SuggestionAuthor,
+  suggestionId: string,
+  createdAt: number,
+): Readonly<{ slice: Slice; hasContent: boolean }> {
+  const delMark = deleteMark.create(createMarkAttrs(suggestionId, author, createdAt));
+  let hasContent = false;
+
+  const transformFragment = (fragment: Fragment): Fragment => {
+    const out: ProseMirrorNode[] = [];
+    for (let i = 0; i < fragment.childCount; i += 1) {
+      const child = fragment.child(i);
+      if (child.isInline) {
+        const existingIns = insertMark.isInSet(child.marks);
+        const existingDel = deleteMark.isInSet(child.marks);
+        if (existingIns && sameAuthor(existingIns, author)) {
+          continue;
+        }
+        hasContent = true;
+        if (existingIns || existingDel) {
+          out.push(child);
+        } else {
+          out.push(child.mark(delMark.addToSet(child.marks)));
+        }
+        continue;
+      }
+      if (child.childCount > 0) {
+        out.push(child.copy(transformFragment(child.content)));
+      } else {
+        out.push(child);
+      }
+    }
+    return Fragment.fromArray(out);
+  };
+
+  const nextContent = transformFragment(slice.content);
+  return {
+    slice: new Slice(nextContent, slice.openStart, slice.openEnd),
+    hasContent,
+  };
+}
+
+function resolveLiveSelectionRange(view: EditorView): Readonly<{ from: number; to: number }> {
+  const stateSel = view.state.selection;
+  if (!view.hasFocus()) {
+    return { from: stateSel.from, to: stateSel.to };
+  }
+  const root = view.dom.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
+  const domSel = typeof root.getSelection === "function"
+    ? root.getSelection()
+    : view.dom.ownerDocument.getSelection();
+  if (
+    !domSel
+    || domSel.rangeCount === 0
+    || !domSel.anchorNode
+    || !domSel.focusNode
+    || !view.dom.contains(domSel.anchorNode)
+    || !view.dom.contains(domSel.focusNode)
+  ) {
+    return { from: stateSel.from, to: stateSel.to };
+  }
+  try {
+    const a = view.posAtDOM(domSel.anchorNode, domSel.anchorOffset);
+    const b = view.posAtDOM(domSel.focusNode, domSel.focusOffset);
+    const max = view.state.doc.content.size;
+    return {
+      from: Math.max(0, Math.min(max, Math.min(a, b))),
+      to: Math.max(0, Math.min(max, Math.max(a, b))),
+    };
+  } catch {
+    return { from: stateSel.from, to: stateSel.to };
+  }
 }
 
 function isInsideCodeBlock(state: EditorState, pos: number): boolean {
@@ -510,7 +604,132 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
       let attachedView: EditorView | null = null;
       let attachedEditor: MarkdownEditor | null = null;
       let latestMode: SuggestionMode = initialMode;
+      let pendingComposition: PendingCompositionSnapshot | null = null;
       let popoverCleanup: (() => void) | null = null;
+
+      const clearPendingComposition = () => {
+        if (pendingComposition?.finalizeTimer) {
+          clearTimeout(pendingComposition.finalizeTimer);
+        }
+        pendingComposition = null;
+      };
+
+      /**
+       * Reconcile a finished CJK/IME composition strictly AFTER `compositionend`
+       * has settled (`view.composing === false`), preserving the OS IME session
+       * completely undisturbed during composition while restoring any overwritten
+       * original text as `<del>` paired with the committed `<ins>`.
+       */
+      const finalizeComposition = (view: EditorView) => {
+        const snap = pendingComposition;
+        if (!snap) return;
+        clearPendingComposition();
+
+        if (view.isDestroyed || !view.editable) return;
+        const ps = getPluginState(view.state);
+        if (ps.mode !== "suggesting") return;
+        if (!snap.hadDocChange) return;
+
+        const { insertMark, deleteMark } = getSuggestionMarkTypes(schema);
+        if (!insertMark || !deleteMark) return;
+
+        const docSize = view.state.doc.content.size;
+        const liveFrom = Math.max(0, Math.min(docSize, snap.liveFrom));
+        const liveTo = Math.max(liveFrom, Math.min(docSize, snap.liveTo));
+        const hadOriginalSelection = snap.baseTo > snap.baseFrom;
+
+        // Handle Esc-canceled composition over a selection without turning
+        // canceled text into a spurious deletion/replacement.
+        if (snap.endedData === "") {
+          if (hadOriginalSelection && liveTo === liveFrom) {
+            const origSlice = snap.baseDoc.slice(snap.baseFrom, snap.baseTo);
+            const restoreTr = view.state.tr.replace(liveFrom, liveFrom, origSlice);
+            restoreTr.setMeta(suggestionsPluginKey, { type: "tracked-edit" } satisfies SuggestionsMetaAction);
+            view.dispatch(restoreTr);
+            syncNotifications(getPluginState(view.state));
+            return;
+          }
+          if (
+            hadOriginalSelection
+            && liveTo > liveFrom
+            && view.state.doc.textBetween(liveFrom, liveTo, "\n")
+              === snap.baseDoc.textBetween(snap.baseFrom, snap.baseTo, "\n")
+          ) {
+            return;
+          }
+        }
+
+        if (liveTo <= liveFrom && !hadOriginalSelection) {
+          return;
+        }
+
+        const author = resolveCurrentUser();
+        const adjacent = !hadOriginalSelection
+          ? (
+              findAdjacentMarkMeta(view.state.doc, liveFrom, insertMark, author, "before")
+              ?? findAdjacentMarkMeta(view.state.doc, liveFrom, deleteMark, author, "before")
+              ?? findAdjacentMarkMeta(view.state.doc, liveTo, deleteMark, author, "after")
+            )
+          : null;
+        const suggestionId = adjacent?.id ?? createSuggestionId();
+        const createdAt = adjacent?.createdAt ?? Date.now();
+        const insMark = insertMark.create(createMarkAttrs(suggestionId, author, createdAt));
+
+        const tr = view.state.tr;
+        let mutated = false;
+
+        // 1. Mark newly committed IME inline content with `suggestion_insert`,
+        //    replacing any inherited `suggestion_delete` or foreign `suggestion_insert`
+        //    so newly typed text inside an existing `<del>` never leaks into original Markdown.
+        if (liveTo > liveFrom) {
+          view.state.doc.nodesBetween(liveFrom, liveTo, (node, pos) => {
+            if (!node.isInline) return true;
+            const sFrom = Math.max(liveFrom, pos);
+            const sTo = Math.min(liveTo, pos + node.nodeSize);
+            if (sTo <= sFrom || !isValidInlineInsertPos(view.state.doc, sFrom, insertMark)) return false;
+            const existingIns = insertMark.isInSet(node.marks);
+            const existingDel = deleteMark.isInSet(node.marks);
+            if (existingIns && sameAuthor(existingIns, author) && !hadOriginalSelection) {
+              return false;
+            }
+            if (existingDel) {
+              tr.removeMark(sFrom, sTo, deleteMark);
+            }
+            if (existingIns) {
+              tr.removeMark(sFrom, sTo, insertMark);
+            }
+            tr.addMark(sFrom, sTo, insMark);
+            mutated = true;
+            return false;
+          });
+        }
+
+        // 2. Re-insert overwritten original text immediately before the insertion
+        //    wrapped in `suggestion_delete` under the same replacement `id`.
+        if (hadOriginalSelection) {
+          const origSlice = snap.baseDoc.slice(snap.baseFrom, snap.baseTo);
+          const transformed = transformSliceForTrackedDeletion(
+            origSlice,
+            insertMark,
+            deleteMark,
+            author,
+            suggestionId,
+            createdAt,
+          );
+          if (transformed.hasContent) {
+            tr.replace(liveFrom, liveFrom, transformed.slice);
+            mutated = true;
+          }
+        }
+
+        if (!mutated) return;
+
+        const caretAfter = Math.max(0, Math.min(tr.doc.content.size, tr.mapping.map(liveTo, 1)));
+        tr.setSelection(ProseMirrorSelection.near(tr.doc.resolve(caretAfter), 1));
+        tr.setMeta(suggestionsPluginKey, { type: "tracked-edit" } satisfies SuggestionsMetaAction);
+        view.dispatch(tr.scrollIntoView());
+        syncNotifications(getPluginState(view.state));
+      };
       let lastNotifiedMode: SuggestionMode = initialMode;
       let lastNotifiedList: readonly SuggestionRecord[] = Object.freeze([]);
       let lastNotifiedActiveId: string | null = null;
@@ -781,10 +1000,12 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
 
       const commands: SuggestionsCommands = {
         setMode(mode: SuggestionMode) {
+          if (attachedView && pendingComposition?.ended) finalizeComposition(attachedView);
           const nextMode: SuggestionMode = mode === "suggesting" ? "suggesting" : "editing";
           return dispatchSilentMeta({ type: "set-mode", mode: nextMode });
         },
         toggleMode() {
+          if (attachedView && pendingComposition?.ended) finalizeComposition(attachedView);
           const current = getPluginState().mode;
           return dispatchSilentMeta({
             type: "set-mode",
@@ -794,6 +1015,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         suggestInsert(text: string, opts) {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable || !text) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const pos = opts?.pos ?? view.state.selection.from;
           const clamped = Math.max(0, Math.min(view.state.doc.content.size, pos));
           return performTrackedTextInput(view, clamped, clamped, text, opts);
@@ -801,6 +1023,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         suggestDelete(from: number, to: number, opts) {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const a = Math.max(0, Math.min(view.state.doc.content.size, Math.min(from, to)));
           const b = Math.max(a, Math.min(view.state.doc.content.size, Math.max(from, to)));
           return performTrackedDeleteRange(view, a, b, "start", opts);
@@ -808,6 +1031,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         suggestReplace(from: number, to: number, text: string, opts) {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable || !text) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const a = Math.max(0, Math.min(view.state.doc.content.size, Math.min(from, to)));
           const b = Math.max(a, Math.min(view.state.doc.content.size, Math.max(from, to)));
           return performTrackedTextInput(view, a, b, text, opts);
@@ -815,6 +1039,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         acceptSuggestion(id: string) {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const before = getPluginState(view.state).suggestions.find((s) => s.id === id) ?? null;
           const tr = buildAcceptSuggestionsTransaction(view.state, id);
           if (!tr) return false;
@@ -827,6 +1052,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         rejectSuggestion(id: string) {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const before = getPluginState(view.state).suggestions.find((s) => s.id === id) ?? null;
           const tr = buildRejectSuggestionsTransaction(view.state, id);
           if (!tr) return false;
@@ -839,6 +1065,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         acceptAll() {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const before = getPluginState(view.state).suggestions;
           const tr = buildAcceptSuggestionsTransaction(view.state, null);
           if (!tr) return false;
@@ -851,6 +1078,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
         rejectAll() {
           const view = attachedView;
           if (!view || view.isDestroyed || !view.editable) return false;
+          if (pendingComposition?.ended) finalizeComposition(view);
           const before = getPluginState(view.state).suggestions;
           const tr = buildRejectSuggestionsTransaction(view.state, null);
           if (!tr) return false;
@@ -921,6 +1149,51 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
             let changed = false;
 
             if (tr.docChanged) {
+              if (pendingComposition && !meta) {
+                const origin = getMarkdownEditorTransactionOrigin(tr);
+                if (origin === "external" || origin === "reset" || tr.getMeta("history$")) {
+                  clearPendingComposition();
+                } else {
+                  const maxSize = newState.doc.content.size;
+                  const isRemote = Boolean(
+                    tr.getMeta("y-sync$") || origin?.startsWith("extension:markora-collab"),
+                  );
+                  let mappedFrom = Math.max(0, Math.min(maxSize, tr.mapping.map(pendingComposition.liveFrom, -1)));
+                  let mappedTo = Math.max(
+                    mappedFrom,
+                    Math.min(maxSize, tr.mapping.map(pendingComposition.liveTo, 1)),
+                  );
+                  if (!isRemote) {
+                    // On a collapsed caret composition, anchor directly to the first
+                    // actual inserted step range if the browser shifted the caret at
+                    // composition start.
+                    if (!pendingComposition.hadDocChange && pendingComposition.baseFrom === pendingComposition.baseTo) {
+                      let firstFrom = Number.POSITIVE_INFINITY;
+                      let firstTo = -1;
+                      for (let i = 0; i < tr.mapping.maps.length; i += 1) {
+                        const stepMap = tr.mapping.maps[i]!;
+                        const rest = tr.mapping.slice(i + 1);
+                        stepMap.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+                          if (newEnd <= newStart) return;
+                          const sFrom = Math.max(0, Math.min(maxSize, rest.map(newStart, -1)));
+                          const sTo = Math.max(sFrom, Math.min(maxSize, rest.map(newEnd, 1)));
+                          if (sTo > sFrom) {
+                            firstFrom = Math.min(firstFrom, sFrom);
+                            firstTo = Math.max(firstTo, sTo);
+                          }
+                        });
+                      }
+                      if (firstTo > firstFrom && Number.isFinite(firstFrom)) {
+                        mappedFrom = firstFrom;
+                        mappedTo = firstTo;
+                      }
+                    }
+                    pendingComposition.hadDocChange = true;
+                  }
+                  pendingComposition.liveFrom = mappedFrom;
+                  pendingComposition.liveTo = mappedTo;
+                }
+              }
               const nextList = collectSuggestionsFromDoc(newState.doc);
               if (!sameSuggestionsList(prev.suggestions, nextList)) {
                 suggestions = nextList;
@@ -968,13 +1241,14 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
             });
           },
         },
-        // Safety net for IME composition / dictation insertions in Suggesting mode.
-        // Note: ProseMirror flushes committed IME transactions while `view.composing`
-        // may still be briefly true, so do not gate on `!attachedView.composing`.
+        // Safety net for untracked non-IME insertions in Suggesting mode.
+        // Active IME compositions are handled strictly post-`compositionend`
+        // by `finalizeComposition` so the OS IME DOM node is never mutated mid-composition.
         appendTransaction(transactions, _oldState, newState) {
           const ps = suggestionsPluginKey.getState(newState);
           if (!ps || ps.mode !== "suggesting") return null;
           if (!attachedView || !attachedView.editable) return null;
+          if (pendingComposition !== null || attachedView.composing) return null;
 
           const { insertMark, deleteMark } = getSuggestionMarkTypes(schema);
           if (!insertMark || !deleteMark) return null;
@@ -1042,6 +1316,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
           handleTextInput(view, from, to, text) {
             const ps = suggestionsPluginKey.getState(view.state);
             if (!ps || ps.mode !== "suggesting" || !view.editable || view.composing) return false;
+            if (pendingComposition?.ended) finalizeComposition(view);
             if (isInsideCodeBlock(view.state, from) && isInsideCodeBlock(view.state, to)) return false;
             return performTrackedTextInput(view, from, to, text);
           },
@@ -1050,6 +1325,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
             if (!ps || ps.mode !== "suggesting" || !view.editable || view.composing || event.isComposing) {
               return false;
             }
+            if (pendingComposition?.ended) finalizeComposition(view);
             const { selection } = view.state;
             if (isInsideCodeBlock(view.state, selection.from) && isInsideCodeBlock(view.state, selection.to)) {
               return false;
@@ -1123,6 +1399,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
           handlePaste(view, event) {
             const ps = suggestionsPluginKey.getState(view.state);
             if (!ps || ps.mode !== "suggesting" || !view.editable) return false;
+            if (pendingComposition?.ended) finalizeComposition(view);
             const { selection } = view.state;
             if (isInsideCodeBlock(view.state, selection.from) && isInsideCodeBlock(view.state, selection.to)) {
               return false;
@@ -1133,9 +1410,58 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
             return performTrackedTextInput(view, selection.from, selection.to, text);
           },
           handleDOMEvents: {
+            compositionstart(view) {
+              if (view.isDestroyed || !view.editable) return false;
+              // Flush any previous back-to-back composition before snapshotting the new one.
+              if (pendingComposition?.ended) {
+                finalizeComposition(view);
+              }
+              const ps = getPluginState(view.state);
+              if (ps.mode !== "suggesting") {
+                clearPendingComposition();
+                return false;
+              }
+              const sel = resolveLiveSelectionRange(view);
+              if (isInsideCodeBlock(view.state, sel.from) && isInsideCodeBlock(view.state, sel.to)) {
+                clearPendingComposition();
+                return false;
+              }
+              clearPendingComposition();
+              pendingComposition = {
+                baseDoc: view.state.doc,
+                baseFrom: sel.from,
+                baseTo: sel.to,
+                liveFrom: sel.from,
+                liveTo: sel.to,
+                hadDocChange: false,
+                ended: false,
+                endedData: null,
+                finalizeTimer: null,
+              };
+              // Return false so ProseMirror's native compositionstart runs undisturbed.
+              return false;
+            },
+            compositionend(view, event) {
+              if (view.isDestroyed || !pendingComposition) return false;
+              const compEvent = event as CompositionEvent;
+              pendingComposition.ended = true;
+              pendingComposition.endedData = typeof compEvent.data === "string" ? compEvent.data : "";
+              if (pendingComposition.finalizeTimer) {
+                clearTimeout(pendingComposition.finalizeTimer);
+              }
+              // Wait strictly past prosemirror-view's 20ms `scheduleComposeEnd` so the
+              // browser and ProseMirror DOMObserver have completely finished flushing.
+              pendingComposition.finalizeTimer = setTimeout(() => {
+                if (!view.isDestroyed && !view.composing) {
+                  finalizeComposition(view);
+                }
+              }, 30);
+              return false;
+            },
             cut(view, event) {
               const ps = suggestionsPluginKey.getState(view.state);
               if (!ps || ps.mode !== "suggesting" || !view.editable) return false;
+              if (pendingComposition?.ended) finalizeComposition(view);
               const { selection } = view.state;
               if (selection.empty || isInsideCodeBlock(view.state, selection.from)) return false;
               const text = view.state.doc.textBetween(selection.from, selection.to, "\n");
@@ -1211,6 +1537,7 @@ export function createSuggestionsExtension(options: SuggestionsExtensionOptions 
           ownerWin?.addEventListener("resize", handleReposition);
 
           lifecycle.addCleanup(() => {
+            clearPendingComposition();
             stopEditorState();
             view.dom.removeEventListener("click", handleDomClick);
             ownerWin?.removeEventListener("scroll", handleReposition, true);

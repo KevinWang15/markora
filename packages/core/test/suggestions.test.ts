@@ -1,5 +1,5 @@
 import { TextSelection } from "prosemirror-state";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Awareness, Y, createCollabExtension } from "../src/collab";
 import { createEditor } from "../src/index";
 import { createEditor as createMinimalEditor } from "../src/minimal";
@@ -316,5 +316,167 @@ describe("markora/suggestions — inline tracked changes", () => {
     expect(panelHost.querySelector('button[data-mdw-suggestion-action="accept-all"]')).toBeNull();
     editor.updateOptions({ editable: true });
     expect(panelHost.querySelector('button[data-mdw-suggestion-action="accept-all"]')).not.toBeNull();
+  });
+
+  it("reconciles CJK/IME compositions strictly post-compositionend (caret insert, range replace, bold, cross-block, inside <del>, Esc cancel, back-to-back, editing mode)", () => {
+    vi.useFakeTimers();
+    try {
+      let activeAuthor = { id: "u-ada", name: "Ada" };
+      const suggestions = createSuggestionsExtension({
+        initialMode: "suggesting",
+        currentUser: () => activeAuthor,
+      });
+      const editor = track(createEditor({
+        element: createHost(),
+        markdown: "Hello **Alpha** world.\n\nSecond paragraph.",
+        extensions: [suggestions],
+      }));
+      const api = editor.extensions.get(suggestions);
+
+      const fireCompositionStart = () => {
+        editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      };
+      const fireCompositionEnd = (data: string) => {
+        editor.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data }));
+      };
+
+      // 1. Range replacement over bold text: select "Alpha" -> Pinyin "ce" -> "ceshi" -> commit "测试"
+      const alpha = findTextRange(editor, "Alpha");
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, alpha.from, alpha.to)),
+      );
+      fireCompositionStart();
+      // Mid-composition: browser replaces "Alpha" with Pinyin "ce", then "ceshi" -> MUST stay unmarked!
+      editor.view.dispatch(editor.view.state.tr.insertText("ce", alpha.from, alpha.to));
+      expect(api.state.getSuggestions()).toHaveLength(0);
+      editor.view.dispatch(editor.view.state.tr.insertText("ceshi", alpha.from, alpha.from + 2));
+      expect(api.state.getSuggestions()).toHaveLength(0);
+      // Commit "测试" + compositionend -> reconciled after 30ms settle window
+      editor.view.dispatch(editor.view.state.tr.insertText("测试", alpha.from, alpha.from + 5));
+      fireCompositionEnd("测试");
+      vi.advanceTimersByTime(40);
+
+      expect(api.state.getSuggestions()).toHaveLength(1);
+      expect(api.state.getSuggestions()[0]).toMatchObject({
+        kind: "replace",
+        deletedText: "Alpha",
+        insertedText: "测试",
+      });
+      // Canonical Markdown MUST stay untouched with bold intact; Accepted preview preserves bold!
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+      expect(api.state.getMarkdown("accepted")).toBe("Hello **测试** world.\n\nSecond paragraph.");
+
+      // Reject to restore clean baseline
+      expect(api.commands.rejectAll()).toBe(true);
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+
+      // 2. Caret insertion + rapid back-to-back compositions ("你" then "好" before 30ms timer)
+      const world = findTextRange(editor, "world");
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, world.to)),
+      );
+      fireCompositionStart();
+      editor.view.dispatch(editor.view.state.tr.insertText("你", world.to, world.to));
+      fireCompositionEnd("你");
+      // Start second composition immediately before the 30ms timer fires!
+      fireCompositionStart();
+      const posAfterNi = editor.view.state.selection.from;
+      editor.view.dispatch(editor.view.state.tr.insertText("好", posAfterNi, posAfterNi));
+      fireCompositionEnd("好");
+      vi.advanceTimersByTime(40);
+
+      expect(api.state.getSuggestions()).toHaveLength(1);
+      expect(api.state.getSuggestions()[0]).toMatchObject({
+        kind: "insert",
+        insertedText: "你好",
+      });
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+      expect(api.state.getMarkdown("accepted")).toBe("Hello **Alpha** world你好.\n\nSecond paragraph.");
+      expect(api.commands.rejectAll()).toBe(true);
+
+      // 3. Esc-canceled composition over a selection restores original text untouched
+      const alpha2 = findTextRange(editor, "Alpha");
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, alpha2.from, alpha2.to)),
+      );
+      fireCompositionStart();
+      editor.view.dispatch(editor.view.state.tr.insertText("ce", alpha2.from, alpha2.to));
+      editor.view.dispatch(editor.view.state.tr.delete(alpha2.from, alpha2.from + 2));
+      fireCompositionEnd("");
+      vi.advanceTimersByTime(40);
+
+      expect(api.state.getSuggestions()).toHaveLength(0);
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+
+      // 4. Cross-paragraph selection replaced via IME preserves BOTH paragraphs in canonical Markdown
+      const world2 = findTextRange(editor, "world");
+      const second = findTextRange(editor, "Second");
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, world2.from, second.to)),
+      );
+      fireCompositionStart();
+      // ProseMirror's native compositionstart collapses cross-block selections before composition begins;
+      // our handleDOMEvents.compositionstart already snapshotted both paragraphs beforehand!
+      const crossSel = editor.view.state.selection;
+      editor.view.dispatch(editor.view.state.tr.insertText("合并", crossSel.from, crossSel.to));
+      fireCompositionEnd("合并");
+      vi.advanceTimersByTime(40);
+
+      expect(api.state.getSuggestions()).toHaveLength(1);
+      expect(api.state.getSuggestions()[0]?.insertedText).toBe("合并");
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+      expect(api.commands.rejectAll()).toBe(true);
+
+      // 5. Typing Chinese IME inside an existing <del> span MUST NOT leak new text into canonical Markdown
+      const world3 = findTextRange(editor, "world");
+      expect(api.commands.suggestDelete(world3.from, world3.to, { id: "del-world" })).toBe(true);
+      const insideDel = world3.from + 2;
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, insideDel)),
+      );
+      fireCompositionStart();
+      const delMark = editor.view.state.doc.resolve(insideDel).marks();
+      editor.view.dispatch(
+        editor.view.state.tr.insert(insideDel, editor.view.state.schema.text("新字", delMark)),
+      );
+      fireCompositionEnd("新字");
+      vi.advanceTimersByTime(40);
+
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+      expect(api.state.getMarkdown("accepted")).toBe("Hello **Alpha** 新字.\n\nSecond paragraph.");
+      expect(api.commands.rejectAll()).toBe(true);
+
+      // 6. Foreign author's unaccepted insertion overwritten via IME never leaks into canonical Markdown
+      const hello = findTextRange(editor, "Hello");
+      expect(api.commands.suggestInsert("ALIEN ", { pos: hello.from, id: "ada-ins" })).toBe(true);
+      activeAuthor = { id: "u-bob", name: "Bob" };
+      const alien = findTextRange(editor, "ALIEN ");
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, alien.from, alien.to + 5)),
+      );
+      fireCompositionStart();
+      editor.view.dispatch(editor.view.state.tr.insertText("替换", alien.from, alien.to + 5));
+      fireCompositionEnd("替换");
+      vi.advanceTimersByTime(40);
+
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph.");
+      expect(api.commands.rejectAll()).toBe(true);
+
+      // 7. Editing mode: IME does not wrap anything in suggestion marks
+      expect(api.commands.setMode("editing")).toBe(true);
+      const endPos = findTextRange(editor, "paragraph").to;
+      editor.view.dispatch(
+        editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, endPos)),
+      );
+      fireCompositionStart();
+      editor.view.dispatch(editor.view.state.tr.insertText("正常", endPos, endPos));
+      fireCompositionEnd("正常");
+      vi.advanceTimersByTime(40);
+
+      expect(api.state.getSuggestions()).toHaveLength(0);
+      expect(editor.getMarkdown()).toBe("Hello **Alpha** world.\n\nSecond paragraph正常.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

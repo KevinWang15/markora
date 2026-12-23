@@ -333,4 +333,92 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
 
     expect(errors).toEqual([]);
   });
+
+  test("@required Chinese IME composition in Suggesting mode preserves overwritten text as <del>/<ins> without disturbing composing DOM", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+
+    // Switch to Suggesting mode and accept the pre-seeded suggestion so we start from 0 pending suggestions
+    await page.locator('button[data-comments-mode="suggesting"]').click();
+    await page.locator('.mdw-suggestion-card[data-suggestion-id="demo-suggestion-1"] button[data-mdw-suggestion-action="accept"]').click();
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+
+    const baselineCanonical = (await page.locator('[data-comments-markdown="true"]').textContent()) ?? "";
+    const cdp = await page.context().newCDPSession(page);
+
+    // 1. Caret Chinese Pinyin insertion at end of final paragraph: "ni" -> "nihao" -> commit "你好"
+    const lastPara = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await lastPara.click();
+    await page.keyboard.press("End");
+
+    await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+    await cdp.send("Input.imeSetComposition", { text: "nihao", selectionStart: 5, selectionEnd: 5 });
+    // Mid-composition: zero premature <ins> marks before compositionend!
+    await expect(editor.locator("ins.mdw-suggestion--insert")).toHaveCount(0);
+
+    await cdp.send("Input.insertText", { text: "你好" });
+    await expect(editor.locator("ins.mdw-suggestion--insert")).toContainText("你好");
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).toBe(baselineCanonical);
+
+    await page.locator('button[data-output-tab="accepted"]').click();
+    await expect(page.locator('[data-comments-accepted-markdown="true"]')).toContainText("你好");
+    await page.locator('button[data-output-tab="markdown"]').click();
+
+    // Reject caret insertion so next assertion is isolated
+    await page.locator('.mdw-suggestion-card button[data-mdw-suggestion-action="reject"]').first().click();
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+
+    // 2. Select existing text "completely clean" and type Chinese Pinyin directly over the selection!
+    //    Before the fix, this silently erased "completely clean" from canonical Markdown!
+    await selectTextInLocator(page, lastPara, "completely clean");
+    await cdp.send("Input.imeSetComposition", { text: "ce", selectionStart: 2, selectionEnd: 2 });
+    await cdp.send("Input.imeSetComposition", { text: "ceshi", selectionStart: 5, selectionEnd: 5 });
+    // Mid-composition: DOM stays undisturbed (no <ins>/<del> wrap yet)
+    await expect(editor.locator("ins.mdw-suggestion--insert")).toHaveCount(0);
+    await expect(editor.locator("del.mdw-suggestion--delete")).toHaveCount(0);
+
+    await cdp.send("Input.insertText", { text: "完全干净" });
+
+    // Post-compositionend: unified replacement <del>completely clean</del><ins>完全干净</ins>!
+    await expect(editor.locator("del.mdw-suggestion--delete")).toContainText("completely clean");
+    await expect(editor.locator("ins.mdw-suggestion--insert")).toContainText("完全干净");
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(1);
+
+    // Canonical Markdown STILL contains "completely clean" (NOT erased!) and does NOT contain "完全干净"
+    const canonicalAfterReplace = (await page.locator('[data-comments-markdown="true"]').textContent()) ?? "";
+    expect(canonicalAfterReplace).toBe(baselineCanonical);
+    expect(canonicalAfterReplace).toContain("completely clean");
+    expect(canonicalAfterReplace).not.toContain("完全干净");
+
+    // Accepted preview shows "完全干净" in place of "completely clean"
+    await page.locator('button[data-output-tab="accepted"]').click();
+    const acceptedText = (await page.locator('[data-comments-accepted-markdown="true"]').textContent()) ?? "";
+    expect(acceptedText).toContain("完全干净");
+    expect(acceptedText).not.toContain("completely clean");
+
+    // Reject restores "completely clean" with 0 suggestions
+    await page.locator('.mdw-suggestion-card button[data-mdw-suggestion-action="reject"]').first().click();
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+    await page.locator('button[data-output-tab="markdown"]').click();
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).toBe(baselineCanonical);
+
+    // 3. Esc-cancel Chinese IME over a selection restores "completely clean" untouched
+    await selectTextInLocator(page, lastPara, "completely clean");
+    await cdp.send("Input.imeSetComposition", { text: "quxiao", selectionStart: 6, selectionEnd: 6 });
+    await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+    await page.waitForTimeout(100);
+    await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
+    expect(await page.locator('[data-comments-markdown="true"]').textContent()).toBe(baselineCanonical);
+
+    expect(errors).toEqual([]);
+  });
 });
