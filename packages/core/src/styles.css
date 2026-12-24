@@ -316,23 +316,34 @@
 }
 
 .mdw-host .ProseMirror li[data-task="true"] {
+  --_mdw-task-control-size: var(--mdw-task-control-size, 1.5rem);
+  --_mdw-task-pad-block: max(0px, calc((var(--_mdw-task-control-size, var(--mdw-task-control-size, 1.5rem)) - 1lh) / 2));
+  --_mdw-task-pad-inline: max(0px, calc(var(--_mdw-task-control-size) - var(--mdw-list-indent, 1.5rem)));
   list-style: none;
   position: relative;
+  box-sizing: border-box;
+  min-block-size: var(--_mdw-task-control-size);
+  padding-block-start: var(--_mdw-task-pad-block);
+  padding-inline-start: var(--_mdw-task-pad-inline);
 }
 
 .mdw-host .ProseMirror li[data-task="true"] > .mdw-task-content > p {
   min-height: var(--mdw-task-content-min-block-size, 1.5rem);
 }
 
+.mdw-host .ProseMirror li[data-task="true"] > .mdw-task-content > p:first-child {
+  min-height: max(calc(var(--mdw-task-content-min-block-size, 1.5rem) - var(--_mdw-task-pad-block)), calc((var(--_mdw-task-control-size) + 1lh) / 2));
+}
+
 .mdw-host .ProseMirror .mdw-task-checkbox {
   position: absolute;
-  inset-inline-end: calc(100% - var(--mdw-task-control-offset-inline, 0.5rem));
-  inset-block-start: var(--mdw-task-control-offset-block, -0.625rem);
+  inset-inline-end: calc(100% - var(--_mdw-task-pad-inline) - var(--mdw-task-control-offset-inline, -0.125rem));
+  inset-block-start: var(--mdw-task-control-offset-block, max(0px, calc((1lh - var(--_mdw-task-control-size)) / 2)));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: max(var(--mdw-control-min-size, 44px), var(--mdw-task-control-size, 2.75rem));
-  height: max(var(--mdw-control-min-size, 44px), var(--mdw-task-control-size, 2.75rem));
+  width: var(--_mdw-task-control-size);
+  height: var(--_mdw-task-control-size);
   padding: 0;
   border: 0;
   border-radius: var(--mdw-control-radius, 0.5rem);
@@ -341,6 +352,16 @@
   color: inherit;
   cursor: pointer;
   font: inherit;
+}
+
+@media (pointer: coarse) {
+  .mdw-host .ProseMirror li[data-task="true"] {
+    --_mdw-task-control-size: max(var(--mdw-control-min-size, 44px), var(--mdw-task-control-size, 1.5rem));
+  }
+
+  .mdw-host .ProseMirror .mdw-task-checkbox {
+    inset-inline-end: calc(100% - var(--_mdw-task-pad-inline) - var(--mdw-task-control-offset-inline, 0px));
+  }
 }
 
 .mdw-host .ProseMirror .mdw-task-checkbox:disabled {

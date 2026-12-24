@@ -56,7 +56,7 @@ async function platformModifier(page: Page) {
   return page.evaluate(() => (/Mac|iPhone|iPad/i.test(navigator.platform) ? "Meta" : "Control"));
 }
 
-test("@required task controls are named, touch-sized, keyboard operable, and undoable", async ({ labPage }) => {
+test("@required task controls are named, non-overlapping, keyboard operable, and undoable", async ({ labPage }) => {
   const id = "task-accessibility";
   const markdown = "* [ ] Ship the release\n* [ ] Publish the notes";
   await mountEditor(labPage, { id, markdown });
@@ -76,9 +76,26 @@ test("@required task controls are named, touch-sized, keyboard operable, and und
   expect(await checkbox.evaluate((element) => element.tagName)).toBe("BUTTON");
 
   const box = await checkbox.boundingBox();
+  const secondBox = await secondCheckbox.boundingBox();
+  const firstContentBox = await task.locator(".mdw-task-content").boundingBox();
   expect(box).not.toBeNull();
-  expect(box!.width).toBeGreaterThanOrEqual(44);
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(secondBox).not.toBeNull();
+  expect(firstContentBox).not.toBeNull();
+  expect(box!.width).toBeGreaterThanOrEqual(24);
+  expect(box!.height).toBeGreaterThanOrEqual(24);
+  // Consecutive task controls must not overlap vertically or cover task text.
+  expect(box!.y + box!.height).toBeLessThanOrEqual(secondBox!.y);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(firstContentBox!.x);
+
+  // Every point near the bottom edge of checkbox 1 must still hit checkbox 1,
+  // not be stolen by checkbox 2 behind it in DOM order.
+  const hitNearBottomOfFirst = await checkbox.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const root = element.getRootNode() as Document | ShadowRoot;
+    const target = root.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 1);
+    return target === element;
+  });
+  expect(hitNearBottomOfFirst).toBe(true);
 
   const nextHostFocusTarget = labPage.locator(`[data-e2e-output="${id}"]`);
   await secondCheckbox.focus();
@@ -492,4 +509,77 @@ test("@required axe finds no automatic violations in the complete editor fixture
     rule,
   }));
   expect(violations).toEqual([]);
+});
+
+test("@required task checkbox hitboxes never overlap adjacent rows or task text across LTR, RTL, and nesting", async ({ labPage }) => {
+  for (const direction of ["ltr", "rtl"] as const) {
+    const id = `task-hitbox-${direction}`;
+    await mountEditor(labPage, {
+      direction,
+      id,
+      markdown: [
+        "* [ ] First task item",
+        "* [ ] Second task item",
+        "  * [ ] Nested task item",
+      ].join("\n"),
+    });
+    const editor = editorLocator(labPage, id);
+    const items = editor.locator("li[data-task=true]");
+    const checkboxes = items.locator("> [data-mdw-task-control=true]");
+    const contents = items.locator("> .mdw-task-content");
+
+    const [box0, box1, box2, content0] = await Promise.all([
+      checkboxes.nth(0).boundingBox(),
+      checkboxes.nth(1).boundingBox(),
+      checkboxes.nth(2).boundingBox(),
+      contents.nth(0).boundingBox(),
+    ]);
+    expect(box0).not.toBeNull();
+    expect(box1).not.toBeNull();
+    expect(box2).not.toBeNull();
+    expect(content0).not.toBeNull();
+
+    // Fine-pointer target size meets WCAG 2.5.8 (24x24px) with zero vertical overlap.
+    expect(box0!.width).toBeGreaterThanOrEqual(24);
+    expect(box0!.height).toBeGreaterThanOrEqual(24);
+    expect(box0!.y + box0!.height).toBeLessThanOrEqual(box1!.y);
+    expect(box1!.y + box1!.height).toBeLessThanOrEqual(box2!.y);
+
+    // Zero inline overlap with task text in both LTR and RTL.
+    if (direction === "ltr") {
+      expect(box0!.x + box0!.width).toBeLessThanOrEqual(content0!.x);
+    } else {
+      expect(box0!.x).toBeGreaterThanOrEqual(content0!.x + content0!.width);
+    }
+
+    // Top, center, and bottom of checkbox 0 all resolve to checkbox 0 (not checkbox 1).
+    const hitSelf = await checkboxes.nth(0).evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const root = element.getRootNode() as Document | ShadowRoot;
+      const cx = rect.left + rect.width / 2;
+      return [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 1].every(
+        (y) => root.elementFromPoint(cx, y) === element,
+      );
+    });
+    expect(hitSelf).toBe(true);
+  }
+
+  // Enlarging --mdw-task-control-size on desktop reserves matching block/inline space
+  // so custom sizes remain non-overlapping without clipping above the list.
+  const customEditor = editorLocator(labPage, "task-hitbox-ltr");
+  await customEditor.evaluate((element) => {
+    element.style.setProperty("--mdw-task-control-size", "36px");
+  });
+  const customItems = customEditor.locator("li[data-task=true]");
+  const [customBox0, customBox1, customContent0, listBox] = await Promise.all([
+    customItems.nth(0).locator("> [data-mdw-task-control=true]").boundingBox(),
+    customItems.nth(1).locator("> [data-mdw-task-control=true]").boundingBox(),
+    customItems.nth(0).locator("> .mdw-task-content").boundingBox(),
+    customEditor.locator("ul").first().boundingBox(),
+  ]);
+  expect(customBox0!.width).toBeCloseTo(36, 0);
+  expect(customBox0!.height).toBeCloseTo(36, 0);
+  expect(customBox0!.y).toBeGreaterThanOrEqual(listBox!.y - 0.5);
+  expect(customBox0!.y + customBox0!.height).toBeLessThanOrEqual(customBox1!.y);
+  expect(customBox0!.x + customBox0!.width).toBeLessThanOrEqual(customContent0!.x);
 });
