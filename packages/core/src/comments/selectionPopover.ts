@@ -9,12 +9,21 @@ import {
   HIGHLIGHT_COLOR_PRESETS,
   type CommentSelectionActionOptions,
   type CommentSelectionActionRenderer,
+  type CommentSelectionRect,
   type CommentSelectionSnapshot,
+  type CommentThread,
   type HighlightColor,
   type HighlightColorPreset,
 } from "./types";
 
-const COMMENT_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.25C2.5 2.56 3.06 2 3.75 2h8.5c.69 0 1.25.56 1.25 1.25v6.5c0 .69-.56 1.25-1.25 1.25H6.15l-2.6 2.34A.5.5 0 0 1 2.7 13v-2h-.2a.75.75 0 0 1 0-1.5h.0V3.25Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>`;
+// Official Lucide `message-square` and `trash-2` paths (ISC license).
+const COMMENT_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>`;
+
+const TRASH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+
+type ComposerTarget =
+  | { kind: "selection"; selection: CommentSelectionSnapshot }
+  | { kind: "thread"; thread: CommentThread; rect: CommentSelectionRect };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -30,18 +39,22 @@ export function createDefaultSelectionActionRenderer(
 ): CommentSelectionActionRenderer {
   const showCommentButton = options.actionOptions?.showCommentButton !== false;
   const showHighlightColors = options.actionOptions?.showHighlightColors !== false;
+  const showDeleteButton = options.actionOptions?.showDeleteButton !== false;
+  const showOnActiveHighlight = options.actionOptions?.showOnActiveHighlight !== false;
   const colors: readonly HighlightColorPreset[] =
     options.actionOptions?.colors && options.actionOptions.colors.length > 0
       ? options.actionOptions.colors
       : HIGHLIGHT_COLOR_PRESETS;
   const commentLabel = options.actionOptions?.commentLabel ?? "Comment";
+  const replyLabel = options.actionOptions?.replyLabel ?? "Reply";
   const composerPlaceholder = options.actionOptions?.composerPlaceholder ?? "Add a comment…";
+  const replyPlaceholder = options.actionOptions?.replyPlaceholder ?? "Add a reply…";
   const submitLabel = options.actionOptions?.submitLabel ?? "Comment";
   const cancelLabel = options.actionOptions?.cancelLabel ?? "Cancel";
 
   let rootEl: HTMLDivElement | null = null;
   let composerOpen = false;
-  let composerSelection: CommentSelectionSnapshot | null = null;
+  let composerTarget: ComposerTarget | null = null;
   let composerColor: HighlightColor = colors[0] ?? "yellow";
   let currentProps: Parameters<CommentSelectionActionRenderer>[0] | null = null;
   let cleanupListeners: (() => void) | null = null;
@@ -60,19 +73,19 @@ export function createDefaultSelectionActionRenderer(
     rootEl?.remove();
     rootEl = null;
     composerOpen = false;
-    composerSelection = null;
+    composerTarget = null;
     if (restoreFocus && focusWasInside && editorDom && editorDom.isConnected) {
       editorDom.focus?.();
     }
   };
 
-  const positionOverlay = (el: HTMLElement, rect: CommentSelectionSnapshot["rect"], isComposer: boolean): boolean => {
+  const positionOverlay = (el: HTMLElement, rect: CommentSelectionRect, isComposer: boolean): boolean => {
     const ownerWindow = el.ownerDocument.defaultView;
     const vw = ownerWindow?.innerWidth ?? 1024;
     const vh = ownerWindow?.innerHeight ?? 768;
     const margin = 10;
 
-    // Hide non-composer toolbar pill when the selection has scrolled completely off-screen.
+    // Hide non-composer toolbar pill when the anchor has scrolled completely off-screen.
     if (!isComposer && (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw)) {
       return false;
     }
@@ -106,15 +119,43 @@ export function createDefaultSelectionActionRenderer(
 
     // Preserve the mounted inline composer while the user is typing in its textarea
     // (avoiding DOM teardown from focus/selectionchange/scroll ticks).
-    if (composerOpen && composerSelection && rootEl && rootEl.dataset.mode === "composer") {
+    if (composerOpen && composerTarget && rootEl && rootEl.dataset.mode === "composer") {
+      if (
+        composerTarget.kind === "thread"
+        && props.activeThread?.id === composerTarget.thread.id
+        && props.activeThreadRect
+      ) {
+        composerTarget = {
+          kind: "thread",
+          thread: props.activeThread,
+          rect: props.activeThreadRect,
+        };
+      }
+      const rect = composerTarget.kind === "selection"
+        ? composerTarget.selection.rect
+        : composerTarget.rect;
       syncOverlayTheme(rootEl, props.editor.view.dom);
-      positionOverlay(rootEl, composerSelection.rect, true);
+      positionOverlay(rootEl, rect, true);
       return;
     }
 
-    const activeSelection = composerOpen ? composerSelection : props.selection;
+    const activeSelection = props.selection;
+    const activeThread = !activeSelection && showOnActiveHighlight ? props.activeThread : null;
+    const activeThreadRect = activeThread ? props.activeThreadRect : null;
 
-    if (!activeSelection || (!showCommentButton && !showHighlightColors)) {
+    const target: ComposerTarget | null = composerOpen
+      ? composerTarget
+      : activeSelection
+        ? { kind: "selection", selection: activeSelection }
+        : activeThread && activeThreadRect
+          ? { kind: "thread", thread: activeThread, rect: activeThreadRect }
+          : null;
+
+    const hasAnyControl = target?.kind === "thread"
+      ? (showCommentButton || showHighlightColors || showDeleteButton)
+      : (showCommentButton || showHighlightColors);
+
+    if (!target || !hasAnyControl) {
       teardown();
       return;
     }
@@ -173,6 +214,12 @@ export function createDefaultSelectionActionRenderer(
 
     syncOverlayTheme(rootEl, editorDom);
     rootEl.dataset.mode = composerOpen ? "composer" : "toolbar";
+    rootEl.dataset.targetKind = target.kind;
+    if (target.kind === "thread") {
+      rootEl.dataset.mdwThreadId = target.thread.id;
+    } else {
+      delete rootEl.dataset.mdwThreadId;
+    }
     rootEl.setAttribute("role", composerOpen ? "dialog" : "toolbar");
     rootEl.setAttribute("aria-label", composerOpen ? "Add a comment" : "Highlight and comment actions");
     rootEl.replaceChildren();
@@ -185,34 +232,48 @@ export function createDefaultSelectionActionRenderer(
         event.preventDefault();
       });
 
+      const isThreadTarget = target.kind === "thread";
+      const hasExistingComments = isThreadTarget && target.thread.comments.length > 0;
+      const appendSeparator = () => {
+        const sep = ownerDocument.createElement("span");
+        sep.className = "mdw-comment-popover__sep";
+        sep.setAttribute("aria-hidden", "true");
+        bar.append(sep);
+      };
+
       if (showCommentButton) {
         const btn = ownerDocument.createElement("button");
         btn.type = "button";
         btn.className = "mdw-comment-popover__btn mdw-comment-popover__btn--comment";
-        btn.dataset.mdwCommentAction = "comment";
+        btn.dataset.mdwCommentAction = hasExistingComments ? "reply" : "comment";
         btn.innerHTML = `${COMMENT_ICON_SVG}<span></span>`;
-        btn.querySelector("span")!.textContent = commentLabel;
+        btn.querySelector("span")!.textContent = hasExistingComments ? replyLabel : commentLabel;
         btn.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (!options.useInlineComposer) {
-            currentProps?.requestComment(activeSelection);
-            teardown();
+          if (target.kind === "selection") {
+            if (!options.useInlineComposer) {
+              currentProps?.requestComment(target.selection);
+              teardown();
+              return;
+            }
+            composerOpen = true;
+            composerTarget = target;
+            composerColor = colors[0] ?? "yellow";
+            renderOverlay(currentProps ?? props);
             return;
           }
+          // Active highlight: open inline composer to attach a comment or reply directly.
           composerOpen = true;
-          composerSelection = activeSelection;
-          composerColor = colors[0] ?? "yellow";
+          composerTarget = target;
+          composerColor = target.thread.color;
           renderOverlay(currentProps ?? props);
         });
         bar.append(btn);
       }
 
       if (showCommentButton && showHighlightColors) {
-        const sep = ownerDocument.createElement("span");
-        sep.className = "mdw-comment-popover__sep";
-        sep.setAttribute("aria-hidden", "true");
-        bar.append(sep);
+        appendSeparator();
       }
 
       if (showHighlightColors) {
@@ -226,42 +287,86 @@ export function createDefaultSelectionActionRenderer(
           swatch.className = "mdw-comment-popover__swatch";
           swatch.dataset.mdwHighlightColor = color;
           swatch.dataset.mdwCommentAction = `highlight-${color}`;
-          swatch.setAttribute("aria-label", `Highlight ${color}`);
-          swatch.title = `Highlight ${color}`;
+          if (isThreadTarget) {
+            const isSelected = target.thread.color === color;
+            swatch.dataset.selected = isSelected ? "true" : "false";
+            swatch.setAttribute("aria-pressed", isSelected ? "true" : "false");
+            swatch.setAttribute("aria-label", `Change highlight color to ${color}`);
+            swatch.title = `Change highlight color to ${color}`;
+          } else {
+            swatch.setAttribute("aria-label", `Highlight ${color}`);
+            swatch.title = `Highlight ${color}`;
+          }
           swatch.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            currentProps?.createHighlight(color, activeSelection);
-            teardown();
+            if (target.kind === "selection") {
+              currentProps?.createHighlight(color, target.selection);
+              teardown();
+            } else {
+              currentProps?.setThreadColor(target.thread.id, color);
+            }
           });
           swatches.append(swatch);
         }
         bar.append(swatches);
       }
 
+      if (isThreadTarget && showDeleteButton) {
+        if (showCommentButton || showHighlightColors) {
+          appendSeparator();
+        }
+        const delBtn = ownerDocument.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "mdw-comment-popover__btn mdw-comment-popover__btn--icon mdw-comment-popover__btn--danger";
+        delBtn.dataset.mdwCommentAction = "delete";
+        const deleteLabel = hasExistingComments ? "Delete thread" : "Remove highlight";
+        delBtn.setAttribute("aria-label", deleteLabel);
+        delBtn.title = deleteLabel;
+        delBtn.innerHTML = TRASH_ICON_SVG;
+        delBtn.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          currentProps?.deleteThread(target.thread.id);
+          teardown();
+        });
+        bar.append(delBtn);
+      }
+
       rootEl.append(bar);
-      const visible = positionOverlay(rootEl, activeSelection.rect, false);
+      const anchorRect = target.kind === "selection" ? target.selection.rect : target.rect;
+      const visible = positionOverlay(rootEl, anchorRect, false);
       if (!visible) {
         teardown();
       }
       return;
     }
 
-    // Inline Google Docs–style quick comment composer
-    const capturedSelection = activeSelection;
+    // Inline Google Docs–style quick comment / reply composer
+    const capturedTarget = target;
+    const isThreadReply = capturedTarget.kind === "thread";
+    const hasExistingComments = isThreadReply && capturedTarget.thread.comments.length > 0;
+    const quoteText = capturedTarget.kind === "selection"
+      ? capturedTarget.selection.text
+      : capturedTarget.thread.quote.text;
+    const anchorRect = capturedTarget.kind === "selection"
+      ? capturedTarget.selection.rect
+      : capturedTarget.rect;
+
     const composer = ownerDocument.createElement("form");
     composer.className = "mdw-comment-composer";
 
     const quoteEl = ownerDocument.createElement("div");
     quoteEl.className = "mdw-comment-composer__quote";
-    const snippet = capturedSelection.text.replace(/\s+/g, " ").trim();
+    const snippet = quoteText.replace(/\s+/g, " ").trim();
     quoteEl.textContent = snippet.length > 96 ? `${snippet.slice(0, 96)}…` : snippet;
 
     const textarea = ownerDocument.createElement("textarea");
     textarea.className = "mdw-comment-composer__input";
     textarea.rows = 3;
-    textarea.placeholder = composerPlaceholder;
-    textarea.setAttribute("aria-label", composerPlaceholder);
+    const activePlaceholder = hasExistingComments ? replyPlaceholder : composerPlaceholder;
+    textarea.placeholder = activePlaceholder;
+    textarea.setAttribute("aria-label", activePlaceholder);
     bindCommentFormattingShortcuts(textarea);
 
     mentionCleanup?.destroy();
@@ -289,6 +394,9 @@ export function createDefaultSelectionActionRenderer(
         for (const child of colorRow.querySelectorAll<HTMLButtonElement>("button")) {
           child.dataset.selected = child.dataset.mdwHighlightColor === color ? "true" : "false";
         }
+        if (capturedTarget.kind === "thread") {
+          currentProps?.setThreadColor(capturedTarget.thread.id, color);
+        }
       });
       colorRow.append(dot);
     }
@@ -308,7 +416,7 @@ export function createDefaultSelectionActionRenderer(
     const submitBtn = ownerDocument.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = "mdw-comment-btn mdw-comment-btn--primary";
-    submitBtn.textContent = submitLabel;
+    submitBtn.textContent = hasExistingComments ? replyLabel : submitLabel;
     submitBtn.disabled = true;
 
     textarea.addEventListener("input", () => {
@@ -318,7 +426,11 @@ export function createDefaultSelectionActionRenderer(
     const submit = () => {
       const body = textarea.value.trim();
       if (!body) return;
-      currentProps?.createComment(body, composerColor, capturedSelection);
+      if (capturedTarget.kind === "selection") {
+        currentProps?.createComment(body, composerColor, capturedTarget.selection);
+      } else {
+        currentProps?.replyToThread(capturedTarget.thread.id, body);
+      }
       teardown(true);
     };
 
@@ -339,7 +451,7 @@ export function createDefaultSelectionActionRenderer(
     composer.append(quoteEl, textarea, footer);
     rootEl.append(composer);
 
-    positionOverlay(rootEl, capturedSelection.rect, true);
+    positionOverlay(rootEl, anchorRect, true);
     queueMicrotask(() => {
       if (rootEl && textarea.isConnected) {
         textarea.focus();

@@ -1,3 +1,4 @@
+import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
 import { isEventInside } from "../overlayTheme";
 import { createDefaultMentionMenuRenderer } from "./menuRenderer";
 import {
@@ -69,6 +70,7 @@ export function attachMentionAutocomplete(
   let activeState: MentionActiveState | null = null;
   let dismissedFrom: number | null = null;
   let requestId = 0;
+  let lastCompositionEndAt = 0;
   let rendererCleanup: (() => void) | null = null;
 
   const renderState = (next: MentionActiveState | null) => {
@@ -224,52 +226,35 @@ export function attachMentionAutocomplete(
 
   const handleKeyDown = (rawEvent: Event) => {
     const event = rawEvent as KeyboardEvent;
-    if (!activeState || event.isComposing || event.keyCode === 229) return;
-    const count = activeState.items.length;
+    if (!activeState) return;
+    const current = activeState;
+    handleAutocompleteMenuKeyDown(event, {
+      isOpen: true,
+      itemCount: current.items.length,
+      hasSelectableActiveItem: current.activeIndex >= 0 && current.activeIndex < current.items.length,
+      lastCompositionEndAt,
+      stopImmediate: true,
+      onClose: close,
+      onMove: (delta) => {
+        const count = current.items.length;
+        if (count === 0) return;
+        renderState(Object.freeze({
+          ...current,
+          activeIndex: (current.activeIndex + delta + count) % count,
+        }));
+      },
+      onSelect: () => {
+        const chosen = current.items[current.activeIndex];
+        if (chosen) {
+          selectItem(chosen);
+        }
+      },
+    });
+  };
 
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      close();
-      return;
-    }
-
-    if (count === 0) return;
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      renderState(Object.freeze({
-        ...activeState,
-        activeIndex: (activeState.activeIndex + 1) % count,
-      }));
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      renderState(Object.freeze({
-        ...activeState,
-        activeIndex: (activeState.activeIndex - 1 + count) % count,
-      }));
-      return;
-    }
-
-    if (
-      (event.key === "Enter" || event.key === "Tab")
-      && !event.shiftKey
-      && !event.ctrlKey
-      && !event.metaKey
-      && !event.altKey
-    ) {
-      const chosen = activeState.items[activeState.activeIndex];
-      if (chosen) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        selectItem(chosen);
-      }
-    }
+  const handleCompositionEnd = () => {
+    lastCompositionEndAt = Date.now();
+    queueMicrotask(evaluate);
   };
 
   const handleBlur = () => {
@@ -310,6 +295,7 @@ export function attachMentionAutocomplete(
   input.addEventListener("click", evaluate);
   input.addEventListener("keyup", handleKeyUp);
   input.addEventListener("keydown", handleKeyDown, true);
+  input.addEventListener("compositionend", handleCompositionEnd);
   input.addEventListener("blur", handleBlur);
   ownerDoc.addEventListener("pointerdown", handleOutsidePointer, true);
   ownerWin?.addEventListener("scroll", handleReposition, true);
@@ -326,6 +312,7 @@ export function attachMentionAutocomplete(
       input.removeEventListener("click", evaluate);
       input.removeEventListener("keyup", handleKeyUp);
       input.removeEventListener("keydown", handleKeyDown, true);
+      input.removeEventListener("compositionend", handleCompositionEnd);
       input.removeEventListener("blur", handleBlur);
       ownerDoc.removeEventListener("pointerdown", handleOutsidePointer, true);
       ownerWin?.removeEventListener("scroll", handleReposition, true);

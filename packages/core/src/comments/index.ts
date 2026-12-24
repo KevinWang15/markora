@@ -13,6 +13,7 @@ import type { MarkdownEditor } from "../editorApi";
 import { MARKORA_VERSION } from "../extensionVersion";
 import {
   getMarkdownEditorTransactionOrigin,
+  isMarkdownEditorSilentViewTransaction,
   setMarkdownEditorSilentViewTransaction,
   setMarkdownEditorTransactionOrigin,
 } from "../transactionOrigin";
@@ -222,6 +223,14 @@ function sortThreads(threads: readonly CommentThread[]): readonly CommentThread[
 
 function sameQuote(a: CommentQuote, b: CommentQuote): boolean {
   return a.text === b.text && a.textBefore === b.textBefore && a.textAfter === b.textAfter;
+}
+
+function selectionIntersectsThread(from: number, to: number, thread: CommentThread): boolean {
+  if (thread.orphaned || thread.to <= thread.from) return false;
+  if (from === to) {
+    return from >= thread.from && from <= thread.to;
+  }
+  return from < thread.to && to > thread.from;
 }
 
 function buildDecorations(doc: ProseMirrorNode, segments: readonly HighlightSegment[]): DecorationSet {
@@ -649,8 +658,71 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
       let lastNotifiedShowResolved = initialShowResolved;
       let latestSelection: CommentSelectionSnapshot | null = null;
       let selectionDismissedKey: string | null = null;
+      let activeThreadDismissedId: string | null = null;
       let renderActionCleanup: (() => void) | null = null;
       const subscribers = new Set<(snapshot: CommentsStateSnapshot) => void>();
+
+      const measureThreadRect = (
+        view: EditorView,
+        thread: CommentThread,
+      ): CommentSelectionRect | null => {
+        if (thread.orphaned || thread.to <= thread.from) return null;
+        const candidates = view.dom.querySelectorAll<HTMLElement>(
+          ".mdw-highlight[data-mdw-highlight-ids]",
+        );
+        const rects: DOMRect[] = [];
+        for (const el of Array.from(candidates)) {
+          const idsList = (el.dataset.mdwHighlightIds ?? "").split(/\s+/);
+          if (!idsList.includes(thread.id)) continue;
+          const clientRects = typeof el.getClientRects === "function"
+            ? Array.from(el.getClientRects())
+            : [];
+          for (const r of clientRects) {
+            if (r.width > 0 || r.height > 0) rects.push(r);
+          }
+          if (clientRects.length === 0) {
+            const r = el.getBoundingClientRect();
+            if (r.width > 0 || r.height > 0) rects.push(r);
+          }
+        }
+        if (rects.length > 0) {
+          const first = rects[0]!;
+          let left = first.left;
+          let top = first.top;
+          let right = first.right;
+          let bottom = first.bottom;
+          const lineTolerance = Math.max(8, first.height * 0.6);
+          for (let i = 1; i < rects.length; i += 1) {
+            const r = rects[i]!;
+            if (Math.abs(r.top - first.top) <= lineTolerance) {
+              left = Math.min(left, r.left);
+              top = Math.min(top, r.top);
+              right = Math.max(right, r.right);
+              bottom = Math.max(bottom, r.bottom);
+            }
+          }
+          return Object.freeze({ left, top, right, bottom });
+        }
+        try {
+          const max = view.state.doc.content.size;
+          const start = view.coordsAtPos(Math.max(0, Math.min(max, thread.from)));
+          const end = view.coordsAtPos(Math.max(0, Math.min(max, thread.to)));
+          return Object.freeze({
+            left: Math.min(start.left, end.left),
+            top: Math.min(start.top, end.top),
+            right: Math.max(start.right, end.right),
+            bottom: Math.max(start.bottom, end.bottom),
+          });
+        } catch {
+          const box = view.dom.getBoundingClientRect();
+          return Object.freeze({
+            left: box.left,
+            top: box.top,
+            right: box.right,
+            bottom: box.bottom,
+          });
+        }
+      };
 
       const getPluginState = (editorState?: EditorState): CommentsPluginState => {
         const st = editorState ?? attachedView?.state ?? getState();
@@ -711,6 +783,9 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
         if (threadsChanged || activeChanged || hoveredChanged || showResolvedChanged || forceSubscribers) {
           notifySubscribers(ps);
         }
+        if (threadsChanged || activeChanged || showResolvedChanged) {
+          updateSelectionOverlay();
+        }
       };
 
       const canAnnotate = (): boolean => {
@@ -748,14 +823,33 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
       const updateSelectionOverlay = () => {
         if (!attachedEditor || !attachedView || attachedView.isDestroyed) return;
         if (!selectionActionRenderer) return;
+        const annotatable = canAnnotate();
         const selKey = latestSelection ? `${latestSelection.from}:${latestSelection.to}` : null;
         const visibleSelection =
-          canAnnotate() && latestSelection && selKey !== selectionDismissedKey
+          annotatable && latestSelection && selKey !== selectionDismissedKey
             ? latestSelection
             : null;
 
+        const ps = getPluginState(attachedView.state);
+        const rawActiveThread =
+          annotatable && !visibleSelection && ps.activeThreadId
+            ? ps.threads.find((t) => t.id === ps.activeThreadId) ?? null
+            : null;
+        const visibleActiveThread =
+          rawActiveThread
+          && !rawActiveThread.orphaned
+          && (rawActiveThread.status === "open" || ps.showResolved)
+          && rawActiveThread.id !== activeThreadDismissedId
+            ? rawActiveThread
+            : null;
+        const visibleActiveRect = visibleActiveThread
+          ? measureThreadRect(attachedView, visibleActiveThread)
+          : null;
+
         const nextCleanup = selectionActionRenderer({
           selection: visibleSelection,
+          activeThread: visibleActiveThread,
+          activeThreadRect: visibleActiveRect,
           editor: attachedEditor,
           editable: attachedView.editable,
           createHighlight: (color, target) => {
@@ -799,9 +893,15 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             selectionDismissedKey = `${sel.from}:${sel.to}`;
             options.onRequestCreateComment?.(sel);
           },
+          setThreadColor: (threadId, color) => commands.setThreadColor(threadId, color),
+          replyToThread: (threadId, body) => commands.addReply(threadId, { body }),
+          deleteThread: (threadId) => commands.deleteThread(threadId),
           dismiss: () => {
             if (latestSelection) {
               selectionDismissedKey = `${latestSelection.from}:${latestSelection.to}`;
+            }
+            if (visibleActiveThread) {
+              activeThreadDismissedId = visibleActiveThread.id;
             }
           },
         });
@@ -899,6 +999,11 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           });
 
           const nextActive = input.activate === false ? current.activeThreadId : threadId;
+          // Suppress immediately re-opening the active-highlight popover for the thread
+          // that was just created (clicking/activating the highlight afterward opens it).
+          if (nextActive === threadId) {
+            activeThreadDismissedId = threadId;
+          }
           dispatchMeta({
             type: "set-threads",
             threads: [...remaining, created],
@@ -1091,7 +1196,11 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           if (threadId !== null && !current.threads.some((t) => t.id === threadId)) {
             return false;
           }
-          if (current.activeThreadId === threadId) return true;
+          activeThreadDismissedId = null;
+          if (current.activeThreadId === threadId) {
+            updateSelectionOverlay();
+            return true;
+          }
           return dispatchMeta({ type: "set-active", threadId });
         },
 
@@ -1112,12 +1221,15 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           if (!target || target.orphaned || target.to <= target.from) return false;
 
           const needsShowResolved = target.status === "resolved" && !current.showResolved;
+          activeThreadDismissedId = null;
           if (needsShowResolved || current.activeThreadId !== threadId) {
             dispatchMeta({
               type: "set-active",
               threadId,
               ...(needsShowResolved ? { showResolved: true } : {}),
             });
+          } else {
+            updateSelectionOverlay();
           }
 
           // Match by dataset without CSS.escape (works in jsdom and all browsers).
@@ -1322,6 +1434,22 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 policy = meta.policy;
                 changed = true;
               }
+            } else if (
+              tr.selectionSet
+              && activeThreadId !== null
+              && !isMarkdownEditorSilentViewTransaction(tr)
+            ) {
+              const origin = getMarkdownEditorTransactionOrigin(tr);
+              if (origin !== "external" && origin !== "reset") {
+                const active = threads.find((t) => t.id === activeThreadId);
+                if (
+                  !active
+                  || !selectionIntersectsThread(newState.selection.from, newState.selection.to, active)
+                ) {
+                  activeThreadId = null;
+                  changed = true;
+                }
+              }
             }
 
             if (!changed) {
@@ -1396,6 +1524,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           const ownerWindow = ownerDocument.defaultView;
           let rafHandle: number | null = null;
           let lastOverlaySelection: CommentSelectionSnapshot | null = null;
+          let lastActiveCheckSelection: CommentSelectionSnapshot | null = null;
           let lastOverlayCanAnnotate = canAnnotate();
 
           const refreshSelection = () => {
@@ -1412,15 +1541,35 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 selectionDismissedKey = null;
               }
             }
+            const ps = getPluginState(view.state);
+            const selectionForActive = next ?? (
+              !annotatable && ps.activeThreadId !== null
+                ? resolveAnnotatableSelection(view, { trimWhitespace })
+                : null
+            );
+            if (
+              ps.activeThreadId !== null
+              && selectionForActive
+              && !sameSelectionSnapshot(lastActiveCheckSelection, selectionForActive)
+            ) {
+              const active = ps.threads.find((t) => t.id === ps.activeThreadId);
+              if (!active || !selectionIntersectsThread(selectionForActive.from, selectionForActive.to, active)) {
+                dispatchMeta({ type: "set-active", threadId: null });
+              }
+            }
+            lastActiveCheckSelection = selectionForActive;
+
             const selectionChanged = !sameSelectionSnapshot(latestSelection, next);
             latestSelection = next;
             if (selectionChanged) {
               notifySubscribers();
             }
+            const hasActiveThread = Boolean(getPluginState(view.state).activeThreadId);
             if (
               selectionChanged
               || annotatable !== lastOverlayCanAnnotate
               || !sameSelectionSnapshot(lastOverlaySelection, next)
+              || hasActiveThread
             ) {
               lastOverlaySelection = next;
               lastOverlayCanAnnotate = annotatable;
@@ -1450,7 +1599,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             ) {
               return;
             }
-            if (latestSelection) {
+            if (latestSelection || getPluginState(view.state).activeThreadId) {
               scheduleSelectionRefresh();
             }
           };
@@ -1486,7 +1635,13 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             }
 
             const el = findHighlightEl(event.target);
-            if (!el) return;
+            if (!el) {
+              if (getPluginState(view.state).activeThreadId !== null) {
+                activeThreadDismissedId = null;
+                dispatchMeta({ type: "set-active", threadId: null });
+              }
+              return;
+            }
             const idsList = parseIds(el);
             if (idsList.length === 0) return;
 
@@ -1506,7 +1661,12 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
               }
             }
 
-            dispatchMeta({ type: "set-active", threadId: chosen.id });
+            activeThreadDismissedId = null;
+            if (ps.activeThreadId === chosen.id) {
+              updateSelectionOverlay();
+            } else {
+              dispatchMeta({ type: "set-active", threadId: chosen.id });
+            }
             options.onHighlightClick?.(Object.freeze({
               id: chosen.id,
               ids: Object.freeze(coveringThreads.map((t) => t.id)),

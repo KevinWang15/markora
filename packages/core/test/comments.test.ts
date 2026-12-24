@@ -859,4 +859,148 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
       syncDocs();
     }).not.toThrow();
   });
+
+  it("clears activeThreadId when moving cursor away, selecting other text, or clicking plain text (editing & read-only), while preserving overlap cycling and sidebar activation", () => {
+    const markdown = "First alpha beta gamma line.\n\nSecond delta epsilon zeta line.";
+    const comments = createCommentsExtension({
+      currentUser: { name: "Ada" },
+      overlappingHighlight: "allow",
+      allowInReadOnly: true,
+      selectionAction: false,
+    });
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown,
+      extensions: [comments],
+    }));
+    const api = editor.extensions.get(comments);
+
+    const r1 = findTextRange(editor, "alpha beta");
+    const r2 = findTextRange(editor, "beta gamma");
+    const rOther = findTextRange(editor, "epsilon");
+
+    expect(api.commands.createThread({ id: "t1", from: r1.from, to: r1.to, body: "One" })).toBe(true);
+    expect(api.commands.createThread({ id: "t2", from: r2.from, to: r2.to, body: "Two" })).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t2");
+
+    // 1. Moving caret inside the active highlight keeps it active
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, r2.from + 1)));
+    expect(api.state.getActiveThreadId()).toBe("t2");
+
+    // 2. Clicking overlapping highlight still cycles active thread (t2 -> t1)
+    const overlapEl = editor.view.dom.querySelector<HTMLElement>('.mdw-highlight[data-mdw-highlight-count="2"]');
+    expect(overlapEl).not.toBeNull();
+    overlapEl!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(api.state.getActiveThreadId()).toBe("t1");
+
+    // 3. Moving caret outside the active highlight clears activeThreadId
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, rOther.from)));
+    expect(api.state.getActiveThreadId()).toBeNull();
+    expect(editor.view.dom.querySelectorAll('.mdw-highlight[data-mdw-highlight-active="true"]')).toHaveLength(0);
+
+    // 4. Selecting other text clears activeThreadId
+    expect(api.commands.setActiveThread("t1")).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t1");
+    editor.view.dispatch(
+      editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, rOther.from, rOther.to)),
+    );
+    expect(api.state.getActiveThreadId()).toBeNull();
+
+    // 5. Clicking plain text when caret is already elsewhere (e.g. after sidebar activation) clears activeThreadId
+    expect(api.commands.setActiveThread("t2")).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t2");
+    const paragraphs = editor.view.dom.querySelectorAll("p");
+    paragraphs[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(api.state.getActiveThreadId()).toBeNull();
+
+    // 6. External reconcileMarkdown preserves activeThreadId
+    expect(api.commands.setActiveThread("t1")).toBe(true);
+    expect(editor.commands.reconcileMarkdown(`${markdown}\n\nThird line.`)).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t1");
+
+    // 7. Read-only mode: clicking plain text outside highlights clears activeThreadId
+    const roComments = createCommentsExtension({
+      currentUser: { name: "Bob" },
+      allowInReadOnly: true,
+      selectionAction: false,
+    });
+    const roEditor = track(createEditor({
+      element: createHost(),
+      editable: false,
+      markdown,
+      extensions: [roComments],
+    }));
+    const roApi = roEditor.extensions.get(roComments);
+    const roRange = findTextRange(roEditor, "alpha beta");
+    expect(roApi.commands.createThread({ id: "ro-1", from: roRange.from, to: roRange.to, body: "RO note" })).toBe(true);
+    expect(roApi.state.getActiveThreadId()).toBe("ro-1");
+    const roParas = roEditor.view.dom.querySelectorAll("p");
+    roParas[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(roApi.state.getActiveThreadId()).toBeNull();
+  });
+
+  it("shows the floating action pill consistently when activating an existing highlight (editing & read-only): recolor, comment/reply, and delete", () => {
+    const markdown = "First alpha beta gamma line.\n\nSecond delta line.";
+    const comments = createCommentsExtension({
+      currentUser: { name: "Ada" },
+      allowInReadOnly: true,
+    });
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown,
+      extensions: [comments],
+    }));
+    const api = editor.extensions.get(comments);
+
+    // 1. Create a standalone yellow highlight -> popover stays closed right after creation
+    const alpha = findTextRange(editor, "alpha beta");
+    expect(api.commands.createThread({ id: "hl-1", from: alpha.from, to: alpha.to, color: "yellow" })).toBe(true);
+    expect(document.querySelector(".mdw-comment-popover")).toBeNull();
+
+    // 2. Clicking the highlight activates it and shows the floating pill with yellow selected
+    const hlSpan = editor.view.dom.querySelector<HTMLElement>('.mdw-highlight[data-mdw-highlight-ids~="hl-1"]')!;
+    hlSpan.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+
+    const popover = document.querySelector<HTMLElement>('.mdw-comment-popover[data-target-kind="thread"]');
+    expect(popover).not.toBeNull();
+    expect(popover?.dataset.mdwThreadId).toBe("hl-1");
+    expect(popover?.querySelector('button[data-mdw-comment-action="comment"]')?.textContent).toBe("Comment");
+    expect(popover?.querySelector('button[data-mdw-comment-action="highlight-yellow"]')?.getAttribute("data-selected")).toBe("true");
+
+    // 3. Clicking the green swatch recolors the highlight in place and moves the selected ring
+    popover!.querySelector<HTMLButtonElement>('button[data-mdw-comment-action="highlight-green"]')!.click();
+    expect(api.state.getThread("hl-1")?.color).toBe("green");
+    expect(
+      document.querySelector('.mdw-comment-popover button[data-mdw-comment-action="highlight-green"]')?.getAttribute("data-selected"),
+    ).toBe("true");
+
+    // 4. Clicking Comment opens the inline composer and attaches a comment to the existing thread
+    document.querySelector<HTMLButtonElement>('.mdw-comment-popover button[data-mdw-comment-action="comment"]')!.click();
+    const textarea = document.querySelector<HTMLTextAreaElement>(".mdw-comment-composer__input")!;
+    expect(textarea).not.toBeNull();
+    textarea.value = "Attached via active highlight pill";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector<HTMLFormElement>(".mdw-comment-composer")!.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    expect(api.state.getThread("hl-1")?.comments).toHaveLength(1);
+    expect(api.state.getThread("hl-1")?.comments[0]?.body).toBe("Attached via active highlight pill");
+
+    // 5. Re-activating the highlight (now with comments) shows "Reply" and works in read-only mode too
+    editor.updateOptions({ editable: false });
+    const hlSpanRo = editor.view.dom.querySelector<HTMLElement>('.mdw-highlight[data-mdw-highlight-ids~="hl-1"]')!;
+    hlSpanRo.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(document.querySelector('.mdw-comment-popover button[data-mdw-comment-action="reply"]')?.textContent).toBe("Reply");
+
+    // 6. Clicking plain text hides the pill
+    const secondPara = editor.view.dom.querySelectorAll("p")[1]!;
+    secondPara.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(document.querySelector(".mdw-comment-popover")).toBeNull();
+
+    // 7. Activating via setActiveThread and clicking delete removes the highlight cleanly
+    expect(api.commands.setActiveThread("hl-1")).toBe(true);
+    document.querySelector<HTMLButtonElement>('.mdw-comment-popover button[data-mdw-comment-action="delete"]')!.click();
+    expect(api.state.getThread("hl-1")).toBeNull();
+    expect(document.querySelector(".mdw-comment-popover")).toBeNull();
+  });
 });

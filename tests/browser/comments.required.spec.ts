@@ -421,4 +421,160 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
 
     expect(errors).toEqual([]);
   });
+
+  test("@required floating highlight pill appears consistently when activating highlights in both editing and read-only modes", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+
+    // 1. Clicking an existing highlight opens the floating pill with its current color ringed + Reply + Delete
+    const overlap = editor.locator('.mdw-highlight[data-mdw-highlight-count="2"]').first();
+    await overlap.click();
+    const popover = page.locator('.mdw-comment-popover[data-target-kind="thread"]');
+    await expect(popover).toBeVisible();
+    const firstThreadId = await popover.getAttribute("data-mdw-thread-id");
+    expect(firstThreadId).toBeTruthy();
+    await expect(popover.locator('button[data-mdw-comment-action="reply"]')).toBeVisible();
+
+    // Clicking the overlapping highlight again cycles the active thread & updates the floating pill
+    await overlap.click();
+    const secondThreadId = await popover.getAttribute("data-mdw-thread-id");
+    expect(secondThreadId).toBeTruthy();
+    expect(secondThreadId).not.toBe(firstThreadId);
+
+    // Recoloring directly from the floating pill updates both the highlight color and selected ring
+    await popover.locator('button[data-mdw-comment-action="highlight-purple"]').click();
+    await expect(popover.locator('button[data-mdw-comment-action="highlight-purple"]')).toHaveAttribute("data-selected", "true");
+    await expect(editor.locator(`.mdw-highlight[data-mdw-highlight-ids~="${secondThreadId}"][data-mdw-highlight-color="purple"]`).first()).toBeVisible();
+
+    // Replying directly from the floating pill opens the inline composer and appends to the sidebar card
+    await popover.locator('button[data-mdw-comment-action="reply"]').click();
+    const inlineTextarea = page.locator(".mdw-comment-composer__input");
+    await expect(inlineTextarea).toBeVisible();
+    await inlineTextarea.fill("Quick reply from active highlight pill");
+    await page.locator('.mdw-comment-composer button[type="submit"]').click();
+    await expect(page.locator(`.mdw-comment-card[data-thread-id="${secondThreadId}"]`)).toContainText(
+      "Quick reply from active highlight pill",
+    );
+
+    // 2. Switch to Read-only mode: create a standalone pink highlight, click it -> pill appears -> recolor -> delete!
+    await page.locator('button[data-comments-mode="readonly"]').click();
+    await expect(editor).toHaveAttribute("contenteditable", "false");
+
+    const cell = editor.locator("td", { hasText: "Internal dogfooding" });
+    await selectTextInLocator(page, cell, "Internal dogfooding");
+    await page.locator('.mdw-comment-popover button[data-mdw-comment-action="highlight-pink"]').click();
+    const pinkHl = editor.locator('.mdw-highlight[data-mdw-highlight-color="pink"]', { hasText: "Internal dogfooding" });
+    await expect(pinkHl).toBeVisible();
+
+    // Click the newly created pink highlight in read-only mode -> floating pill opens with pink ringed & "Comment"
+    await pinkHl.click();
+    await expect(popover).toBeVisible();
+    await expect(popover.locator('button[data-mdw-comment-action="comment"]')).toBeVisible();
+    await expect(popover.locator('button[data-mdw-comment-action="highlight-pink"]')).toHaveAttribute("data-selected", "true");
+
+    // Recolor to green, then remove highlight via the pill's delete button
+    await popover.locator('button[data-mdw-comment-action="highlight-green"]').click();
+    await expect(editor.locator('.mdw-highlight[data-mdw-highlight-color="green"]', { hasText: "Internal dogfooding" })).toBeVisible();
+    await popover.locator('button[data-mdw-comment-action="delete"]').click();
+    await expect(editor.locator('.mdw-highlight', { hasText: "Internal dogfooding" })).toHaveCount(0);
+    await expect(page.locator(".mdw-comment-popover")).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test("@required @mentions menu never jumps browser scroll and responds to ArrowDown/ArrowUp/Enter in both editor and comment composer", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/docs/comments");
+    const editor = page.locator(".comments-editor-host .ProseMirror");
+    await expect(editor).toBeVisible();
+
+    // 1. Editor @mention near managed blocks (directly above Note callout & table):
+    //    place caret at end of first paragraph, scroll partway down, and type " @".
+    const firstPara = editor.locator("p", { hasText: "Type @ anywhere to mention" });
+    await firstPara.click();
+    await page.keyboard.press("End");
+    await page.evaluate(() => window.scrollTo(0, 180));
+    const scrollBeforeEditorMention = await page.evaluate(() => window.scrollY);
+    expect(scrollBeforeEditorMention).toBeGreaterThan(0);
+
+    await page.keyboard.type(" @");
+    const menu = page.locator(".mdw-mention-menu");
+    await expect(menu).toBeVisible();
+    const menuPosition = await menu.evaluate((el) => getComputedStyle(el).position);
+    expect(menuPosition).toBe("fixed");
+
+    // Browser viewport scroll must NOT jump when the dropdown opens
+    const scrollAfterOpen = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(scrollAfterOpen - scrollBeforeEditorMention)).toBeLessThanOrEqual(2);
+
+    const options = menu.locator(".mdw-mention-menu__item");
+    expect(await options.count()).toBeGreaterThanOrEqual(3);
+    await expect(options.nth(0)).toHaveAttribute("data-active", "true");
+
+    // Hovering stationary pointer over option 0 must not fight ArrowDown/ArrowUp
+    const opt0Box = await options.nth(0).boundingBox();
+    expect(opt0Box).not.toBeNull();
+    await page.mouse.move(opt0Box!.x + 12, opt0Box!.y + 12);
+
+    await page.keyboard.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("data-active", "true");
+    await expect(options.nth(0)).not.toHaveAttribute("data-active", "true");
+
+    await page.keyboard.press("ArrowDown");
+    await expect(options.nth(2)).toHaveAttribute("data-active", "true");
+
+    await page.keyboard.press("ArrowUp");
+    await expect(options.nth(1)).toHaveAttribute("data-active", "true");
+
+    const scrollAfterArrows = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(scrollAfterArrows - scrollBeforeEditorMention)).toBeLessThanOrEqual(2);
+
+    // Confirm second item with Enter
+    const secondHandle = await options.nth(1).locator(".mdw-mention-menu__handle").textContent();
+    expect(secondHandle).toBeTruthy();
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(firstPara).toContainText(secondHandle!.trim());
+
+    // 2. Comment composer <textarea> @mention: zero scroll jump + ArrowDown/Enter selection
+    const lastPara = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
+    await selectTextInLocator(page, lastPara, "portable text quotes");
+    await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
+    const draft = page.locator(".mdw-comment-card--draft textarea");
+    await expect(draft).toBeVisible();
+    const scrollBeforeDraftMention = await page.evaluate(() => window.scrollY);
+
+    await draft.type("cc @");
+    await expect(menu).toBeVisible();
+    const scrollAfterDraftOpen = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(scrollAfterDraftOpen - scrollBeforeDraftMention)).toBeLessThanOrEqual(2);
+
+    await draft.press("ArrowDown");
+    await expect(menu.locator(".mdw-mention-menu__item").nth(1)).toHaveAttribute("data-active", "true");
+    const draftSecondHandle = await menu.locator(".mdw-mention-menu__item").nth(1).locator(".mdw-mention-menu__handle").textContent();
+    await draft.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(draft).toHaveValue(`cc ${draftSecondHandle!.trim()} `);
+    const scrollAfterDraftSelect = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(scrollAfterDraftSelect - scrollBeforeDraftMention)).toBeLessThanOrEqual(2);
+
+    expect(errors).toEqual([]);
+  });
 });

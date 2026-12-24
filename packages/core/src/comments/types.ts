@@ -169,16 +169,24 @@ export type CommentHighlightDeleteReason =
   | "clear";
 
 export type CommentSelectionActionOptions = Readonly<{
-  /** Show the "Comment" action button. Default: `true`. */
+  /** Show the "Comment" / "Reply" action button. Default: `true`. */
   showCommentButton?: boolean;
   /** Show quick highlight color buttons. Default: `true`. */
   showHighlightColors?: boolean;
+  /** Show a remove/delete button when inspecting an active highlight. Default: `true`. */
+  showDeleteButton?: boolean;
+  /** Show the floating pill when an existing highlight is activated. Default: `true`. */
+  showOnActiveHighlight?: boolean;
   /** Highlight color presets offered in the floating pill. */
   colors?: readonly HighlightColorPreset[];
   /** Label for the comment button. Default: `"Comment"`. */
   commentLabel?: string;
+  /** Label for the comment/reply button when the active highlight already has comments. Default: `"Reply"`. */
+  replyLabel?: string;
   /** Placeholder for the inline comment composer textarea. Default: `"Add a comment…"`. */
   composerPlaceholder?: string;
+  /** Placeholder when replying to an existing active highlight. Default: `"Add a reply…"`. */
+  replyPlaceholder?: string;
   /** Label for the inline composer submit button. Default: `"Comment"`. */
   submitLabel?: string;
   /** Label for the inline composer cancel button. Default: `"Cancel"`. */
@@ -188,11 +196,16 @@ export type CommentSelectionActionOptions = Readonly<{
 export type CommentSelectionActionRenderer = (
   props: Readonly<{
     selection: CommentSelectionSnapshot | null;
+    activeThread: CommentThread | null;
+    activeThreadRect: CommentSelectionRect | null;
     editor: MarkdownEditor;
     editable: boolean;
     createHighlight: (color?: HighlightColor, target?: CommentSelectionSnapshot) => boolean;
     createComment: (body: string, color?: HighlightColor, target?: CommentSelectionSnapshot) => boolean;
     requestComment: (target?: CommentSelectionSnapshot) => void;
+    setThreadColor: (threadId: string, color: HighlightColor) => boolean;
+    replyToThread: (threadId: string, body: string) => boolean;
+    deleteThread: (threadId: string) => boolean;
     dismiss: () => void;
   }>,
 ) => void | (() => void);

@@ -13,6 +13,7 @@ import {
 import type { MarkdownEditor } from "../editorApi";
 import type { AlertKind, AlertsCommands, AlertsState } from "../alerts/index";
 import { MARKORA_VERSION } from "../extensionVersion";
+import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
 import { isEventInside } from "../overlayTheme";
 import {
   SLASH_COMMAND_ICONS,
@@ -931,61 +932,27 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
       let lastCompositionEndAt = 0;
 
       const handleSlashKeyDown = (view: EditorView, event: KeyboardEvent): boolean => {
-        if (
-          !activeState
-          || !attachedEditor
-          || event.defaultPrevented
-          || view.composing
-          || event.isComposing
-          || event.keyCode === 229
-          || event.altKey
-          || event.ctrlKey
-          || event.metaKey
-          || event.shiftKey
-        ) {
-          return false;
-        }
-        // Safari fires `compositionend` immediately before the confirming `Enter`
-        // keydown (`isComposing === false`); skip menu activation in that window.
-        if (event.key === "Enter" && Date.now() - lastCompositionEndAt < 50) {
-          return false;
-        }
+        if (!activeState || !attachedEditor) return false;
         const { items, activeIndex } = activeState;
-
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          closeMenu(true);
-          return true;
-        }
-
-        if (items.length === 0 || activeIndex < 0) return false;
-
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          event.stopPropagation();
-          setActiveIndex(stepActiveIndex(items, activeIndex, 1, attachedEditor, view.state));
-          return true;
-        }
-
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          event.stopPropagation();
-          setActiveIndex(stepActiveIndex(items, activeIndex, -1, attachedEditor, view.state));
-          return true;
-        }
-
-        if (event.key === "Enter" || event.key === "Tab") {
-          event.preventDefault();
-          event.stopPropagation();
-          const chosen = items[Math.min(activeIndex, items.length - 1)];
-          if (chosen) {
-            executeItem(chosen);
-          }
-          return true;
-        }
-
-        return false;
+        return handleAutocompleteMenuKeyDown(event, {
+          isOpen: true,
+          itemCount: items.length,
+          hasSelectableActiveItem: activeIndex >= 0,
+          isComposing: view.composing,
+          lastCompositionEndAt,
+          onClose: () => {
+            closeMenu(true);
+          },
+          onMove: (delta) => {
+            setActiveIndex(stepActiveIndex(items, activeIndex, delta, attachedEditor!, view.state));
+          },
+          onSelect: () => {
+            const chosen = items[Math.min(activeIndex, items.length - 1)];
+            if (chosen) {
+              executeItem(chosen);
+            }
+          },
+        });
       };
 
       return {

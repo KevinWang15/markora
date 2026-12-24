@@ -1,16 +1,11 @@
-import { getOverlayPortalRoot, syncOverlayTheme } from "../overlayTheme";
+import { createFloatingListboxController } from "../floatingListbox";
 import {
   resolveMentionHandle,
   sanitizeMentionAvatarUrl,
   sanitizeMentionColor,
-  type MentionActiveState,
   type MentionItem,
   type MentionMenuRenderer,
 } from "./types";
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function getInitials(label: string): string {
   const parts = label.trim().split(/\s+/).filter(Boolean);
@@ -44,10 +39,36 @@ function hashColor(seed: string): string {
   return palette[Math.abs(h) % palette.length]!;
 }
 
+function sameMentionItems(
+  left: readonly MentionItem[] | null,
+  right: readonly MentionItem[],
+): boolean {
+  if (!left || left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.id !== b.id
+      || a.handle !== b.handle
+      || a.label !== b.label
+      || a.description !== b.description
+      || a.color !== b.color
+      || a.avatarUrl !== b.avatarUrl
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Shared floating `@mention` picker renderer used by both the ProseMirror
  * editor extension (`createMentionsExtension`) and comment `<textarea>`/`<input>`
  * autocomplete (`attachMentionAutocomplete`).
+ *
+ * Built on `createFloatingListboxController` so arrow-key selection,
+ * pointer-motion gating, container-only scrolling (zero page scroll jump),
+ * RTL positioning, and theme inheritance match `markora/slash`.
  */
 export function createDefaultMentionMenuRenderer(options: Readonly<{
   anchorElement: HTMLElement;
@@ -55,51 +76,34 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
   emptyMessage?: string | null;
   ariaLabel?: string;
 }>): MentionMenuRenderer {
-  const ariaLabel = options.ariaLabel ?? "Mentions";
-  let menuEl: HTMLDivElement | null = null;
-  let lastItemsRef: readonly MentionItem[] | null = null;
+  const ownerDoc = options.anchorElement.ownerDocument;
+  const listbox = createFloatingListboxController<MentionItem>({
+    ownerDocument: ownerDoc,
+    hostElement: options.anchorElement,
+    portalRoot: options.portalRoot,
+    menuClassName: "mdw-mention-menu",
+    itemSelector: ".mdw-mention-menu__item",
+    ariaLabel: options.ariaLabel ?? "Mentions",
+    position: { minWidth: 240, fallbackWidth: 264, maxHeight: 268 },
+  });
+
+  let lastItems: readonly MentionItem[] | null = null;
   let lastLoading = false;
-  let lastActiveIndex = -1;
-  let optionEls: HTMLButtonElement[] = [];
+  let lastTrigger: string | null = null;
 
   const teardown = () => {
-    menuEl?.remove();
-    menuEl = null;
-    lastItemsRef = null;
+    listbox.teardown();
+    lastItems = null;
     lastLoading = false;
-    lastActiveIndex = -1;
-    optionEls = [];
-  };
-
-  const positionMenu = (el: HTMLElement, coords: MentionActiveState["coords"]) => {
-    const win = el.ownerDocument.defaultView;
-    const vw = win?.innerWidth ?? 1024;
-    const vh = win?.innerHeight ?? 768;
-    const margin = 10;
-
-    el.style.position = "fixed";
-    el.style.left = "0px";
-    el.style.top = "0px";
-    const rect = el.getBoundingClientRect();
-    const width = rect.width || 248;
-    const height = rect.height || 180;
-
-    const left = clamp(Math.round(coords.left), margin, Math.max(margin, vw - width - margin));
-    let top = Math.round(coords.bottom + 6);
-    if (top + height > vh - margin) {
-      const above = Math.round(coords.top - height - 6);
-      if (above >= margin) {
-        top = above;
-      } else {
-        top = clamp(top, margin, Math.max(margin, vh - height - margin));
-      }
-    }
-
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    lastTrigger = null;
   };
 
   return (props) => {
+    listbox.setHandlers({
+      select: props.select,
+      setActiveIndex: props.setActiveIndex,
+    });
+
     const state = props.state;
     if (!state) {
       teardown();
@@ -111,29 +115,20 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
       return teardown;
     }
 
-    const ownerDoc = options.anchorElement.ownerDocument;
-    const portal = options.portalRoot ?? getOverlayPortalRoot(options.anchorElement, ownerDoc);
+    const menuEl = listbox.ensureElement();
+    listbox.syncTheme();
 
-    if (!menuEl) {
-      menuEl = ownerDoc.createElement("div");
-      menuEl.className = "mdw-mention-menu";
-      menuEl.setAttribute("role", "listbox");
-      menuEl.setAttribute("aria-label", ariaLabel);
-      menuEl.addEventListener("mousedown", (event) => {
-        // Keep focus & selection intact inside the editor or textarea.
-        event.preventDefault();
-      });
-      portal.append(menuEl);
-    }
+    const needsRebuild =
+      lastLoading !== state.loading
+      || lastTrigger !== state.trigger
+      || !sameMentionItems(lastItems, state.items);
 
-    syncOverlayTheme(menuEl, options.anchorElement);
-
-    // Avoid rebuilding option DOM on pure ArrowUp/ArrowDown activeIndex updates.
-    if (lastItemsRef !== state.items || lastLoading !== state.loading) {
-      lastItemsRef = state.items;
+    if (needsRebuild) {
+      lastItems = state.items;
       lastLoading = state.loading;
-      optionEls = [];
+      lastTrigger = state.trigger;
       menuEl.replaceChildren();
+      const buttons: HTMLButtonElement[] = [];
 
       if (state.loading && state.items.length === 0) {
         const loadingEl = ownerDoc.createElement("div");
@@ -146,11 +141,12 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
         emptyEl.textContent = options.emptyMessage ?? "No matches";
         menuEl.append(emptyEl);
       } else {
-        state.items.forEach((item, index) => {
+        state.items.forEach((item) => {
           const btn = ownerDoc.createElement("button");
           btn.type = "button";
           btn.className = "mdw-mention-menu__item";
           btn.setAttribute("role", "option");
+          btn.setAttribute("aria-selected", "false");
           btn.dataset.mdwMentionOption = item.id;
 
           const avatarUrl = sanitizeMentionAvatarUrl(item.avatarUrl);
@@ -194,33 +190,18 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
           }
 
           btn.append(avatar, meta);
-          btn.addEventListener("mouseenter", () => {
-            props.setActiveIndex(index);
-          });
-          btn.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            props.select(item);
-          });
-
-          optionEls.push(btn);
-          menuEl!.append(btn);
+          buttons.push(btn);
+          menuEl.append(btn);
         });
       }
+
+      listbox.setRendered(state.items, buttons, true);
+    } else {
+      listbox.setRendered(state.items, [...listbox.getButtons()], false);
     }
 
-    const activeChanged = state.activeIndex !== lastActiveIndex;
-    lastActiveIndex = state.activeIndex;
-    optionEls.forEach((btn, idx) => {
-      const selected = idx === state.activeIndex;
-      btn.setAttribute("aria-selected", String(selected));
-      btn.dataset.active = selected ? "true" : "false";
-      if (selected && activeChanged) {
-        btn.scrollIntoView?.({ block: "nearest" });
-      }
-    });
-
-    positionMenu(menuEl, state.coords);
+    listbox.position(state.coords);
+    listbox.applyActiveIndex(state.activeIndex);
     return teardown;
   };
 }

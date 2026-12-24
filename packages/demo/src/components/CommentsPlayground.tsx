@@ -227,9 +227,6 @@ export function CommentsPlayground() {
 
     const mentions = createMentionsExtension({
       items: DEMO_MENTIONS,
-      onMentionClick: ({ handle, item }) => {
-        flashNotice(`Mentioned ${item ? `${item.label} (@${handle})` : `@${handle}`}`);
-      },
     });
 
     const suggestions = createSuggestionsExtension({
@@ -260,9 +257,6 @@ export function CommentsPlayground() {
       onRequestCreateComment: (selection) => {
         setSidebarTab("comments");
         commentsPanelRef.current?.openComposer(selection);
-      },
-      onMentioned: ({ handles }) => {
-        flashNotice(`Notified ${handles.map((h) => `@${h}`).join(", ")}`);
       },
     });
 
@@ -317,9 +311,6 @@ export function CommentsPlayground() {
       currentUser: getUser,
       mentions: DEMO_MENTIONS,
       title: "Comments & Highlights",
-      onMentionClick: ({ handle, item }) => {
-        flashNotice(`Mentioned ${item ? `${item.label} (@${handle})` : `@${handle}`}`);
-      },
     });
     const sPanel = createSuggestionsPanel({
       editor,
@@ -525,9 +516,11 @@ export function CommentsPlayground() {
                   : "Editing · Slash, @Mentions & Comments"}
             </span>
             <span className="comments-hint">
-              {suggesting
-                ? "Type, replace, or backspace text to propose tracked edits — click any span to Accept/Reject."
-                : "Select any text to highlight/comment, or type @ to mention teammates."}
+              {readOnly
+                ? "Read-only document — select any text to highlight or comment."
+                : suggesting
+                  ? "Type, replace, or backspace text to propose tracked edits — click any span to Accept/Reject."
+                  : "Select any text to highlight/comment, or type @ to mention teammates."}
             </span>
           </div>
           <div className="comments-editor-host" ref={editorHostRef} />
@@ -631,7 +624,13 @@ export function CommentsPlayground() {
           data-comments-accepted-markdown={outputTab === "accepted" ? "true" : undefined}
           data-comments-json={outputTab === "json" ? "true" : undefined}
           role="region"
-          aria-label="Clean canonical Markdown"
+          aria-label={
+            outputTab === "markdown"
+              ? "Clean canonical Markdown"
+              : outputTab === "accepted"
+                ? "Accepted suggestions preview"
+                : "Portable comments JSON"
+          }
           tabIndex={0}
         >
           <code>

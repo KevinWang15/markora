@@ -8,6 +8,7 @@ import {
 } from "../extension-api";
 import type { MarkdownEditor } from "../editorApi";
 import { MARKORA_VERSION } from "../extensionVersion";
+import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
 import { isEventInside } from "../overlayTheme";
 import { createDefaultMentionMenuRenderer } from "./menuRenderer";
 import {
@@ -158,6 +159,9 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
                 attrs["data-mdw-mention-color"] = color;
                 attrs.style = `--mdw-mention-accent: ${color};`;
               }
+              if (options.onMentionClick) {
+                attrs["data-mdw-mention-interactive"] = "true";
+              }
               return ["span", attrs, `${trigger}${handle}`];
             },
           },
@@ -238,7 +242,7 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         },
       },
     },
-    createRuntime({ schema, getState, ids }) {
+    createRuntime({ schema, getState }) {
       let enabled = options.enabled !== false;
       let itemSource: MentionSource = options.items;
       const resolvedCache = new Map<string, MentionItem>();
@@ -503,51 +507,64 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         },
       };
 
+      let lastCompositionEndAt = 0;
+
+      const handleMentionKeyDown = (view: EditorView, event: KeyboardEvent): boolean => {
+        if (!activeState) return false;
+        const current = activeState;
+        return handleAutocompleteMenuKeyDown(event, {
+          isOpen: true,
+          itemCount: current.items.length,
+          hasSelectableActiveItem: current.activeIndex >= 0 && current.activeIndex < current.items.length,
+          isComposing: view.composing,
+          lastCompositionEndAt,
+          onClose: () => {
+            commands.close();
+          },
+          onMove: (delta) => {
+            const count = current.items.length;
+            if (count === 0) return;
+            renderMenu(Object.freeze({
+              ...current,
+              activeIndex: (current.activeIndex + delta + count) % count,
+            }));
+          },
+          onSelect: () => {
+            const chosen = current.items[current.activeIndex];
+            if (chosen) {
+              selectMention(chosen);
+            }
+          },
+        });
+      };
+
       const mentionsPlugin = new Plugin({
         key: mentionsPluginKey,
         props: {
-          handleKeyDown(_view, event) {
-            if (!activeState || event.isComposing || event.keyCode === 229) return false;
-            const count = activeState.items.length;
-
-            if (event.key === "Escape") {
-              event.preventDefault();
-              commands.close();
-              return true;
-            }
-            if (count === 0) return false;
-
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              renderMenu(Object.freeze({
-                ...activeState,
-                activeIndex: (activeState.activeIndex + 1) % count,
-              }));
-              return true;
-            }
-            if (event.key === "ArrowUp") {
-              event.preventDefault();
-              renderMenu(Object.freeze({
-                ...activeState,
-                activeIndex: (activeState.activeIndex - 1 + count) % count,
-              }));
-              return true;
-            }
-            if (
-              (event.key === "Enter" || event.key === "Tab")
-              && !event.shiftKey
-              && !event.ctrlKey
-              && !event.metaKey
-              && !event.altKey
-            ) {
-              const chosen = activeState.items[activeState.activeIndex];
-              if (chosen) {
-                event.preventDefault();
-                selectMention(chosen);
-                return true;
+          handleKeyDown: handleMentionKeyDown,
+          handleDOMEvents: {
+            // Run before document-level navigation plugins (e.g. element
+            // interaction ArrowUp/ArrowDown/Escape around managed blocks)
+            // whenever the mention menu is visibly open.
+            keydown: handleMentionKeyDown,
+            compositionend(view) {
+              lastCompositionEndAt = Date.now();
+              queueMicrotask(() => {
+                if (!view.isDestroyed) {
+                  evaluateSelection(view);
+                }
+              });
+              return false;
+            },
+            blur(_view, event) {
+              if (!activeState) return false;
+              const related = (event as FocusEvent).relatedTarget as Element | null;
+              if (related && typeof related.closest === "function" && related.closest(".mdw-mention-menu")) {
+                return false;
               }
-            }
-            return false;
+              commands.close();
+              return false;
+            },
           },
         },
         view(_view) {
@@ -580,7 +597,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         plugins: [
           {
             id: "mentions",
-            before: [{ id: ids.qualify("slash"), optional: true }],
             create: () => mentionsPlugin,
           },
         ],

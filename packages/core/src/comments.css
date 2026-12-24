@@ -145,6 +145,19 @@
   color: var(--mdw-color-accent, #0969da);
 }
 
+.mdw-comment-popover__btn--icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  color: var(--mdw-color-muted, #57606a);
+}
+
+.mdw-comment-popover__btn--danger:hover {
+  background: var(--mdw-color-danger-soft, rgba(207, 34, 46, 0.14));
+  color: var(--mdw-color-danger, #cf222e);
+}
+
 .mdw-comment-popover__btn:focus-visible {
   outline: 2px solid var(--mdw-color-focus, #0969da);
   outline-offset: 1px;
