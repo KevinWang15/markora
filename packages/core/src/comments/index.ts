@@ -13,6 +13,7 @@ import type { MarkdownEditor } from "../editorApi";
 import { MARKORA_VERSION } from "../extensionVersion";
 import {
   getMarkdownEditorTransactionOrigin,
+  isMarkdownEditorSilentViewTransaction,
   setMarkdownEditorSilentViewTransaction,
   setMarkdownEditorTransactionOrigin,
 } from "../transactionOrigin";
@@ -222,6 +223,14 @@ function sortThreads(threads: readonly CommentThread[]): readonly CommentThread[
 
 function sameQuote(a: CommentQuote, b: CommentQuote): boolean {
   return a.text === b.text && a.textBefore === b.textBefore && a.textAfter === b.textAfter;
+}
+
+function selectionIntersectsThread(from: number, to: number, thread: CommentThread): boolean {
+  if (thread.orphaned || thread.to <= thread.from) return false;
+  if (from === to) {
+    return from >= thread.from && from <= thread.to;
+  }
+  return from < thread.to && to > thread.from;
 }
 
 function buildDecorations(doc: ProseMirrorNode, segments: readonly HighlightSegment[]): DecorationSet {
@@ -1322,6 +1331,27 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 policy = meta.policy;
                 changed = true;
               }
+            } else if (
+              tr.selectionSet
+              && activeThreadId !== null
+              && !isMarkdownEditorSilentViewTransaction(tr)
+            ) {
+              const origin = getMarkdownEditorTransactionOrigin(tr);
+              const isExternalOrExtension =
+                Boolean(tr.getMeta("y-sync$"))
+                || origin === "external"
+                || origin === "reset"
+                || Boolean(origin?.startsWith("extension:"));
+              if (!isExternalOrExtension) {
+                const active = threads.find((t) => t.id === activeThreadId);
+                if (
+                  !active
+                  || !selectionIntersectsThread(newState.selection.from, newState.selection.to, active)
+                ) {
+                  activeThreadId = null;
+                  changed = true;
+                }
+              }
             }
 
             if (!changed) {
@@ -1396,6 +1426,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           const ownerWindow = ownerDocument.defaultView;
           let rafHandle: number | null = null;
           let lastOverlaySelection: CommentSelectionSnapshot | null = null;
+          let lastActiveCheckSelection: CommentSelectionSnapshot | null = null;
           let lastOverlayCanAnnotate = canAnnotate();
 
           const refreshSelection = () => {
@@ -1412,6 +1443,30 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 selectionDismissedKey = null;
               }
             }
+            // In read-only mode ProseMirror never dispatches `tr.selectionSet`, so clear
+            // `activeThreadId` when the user drags a DOM text selection outside the active thread.
+            if (!view.editable) {
+              const ps = getPluginState(view.state);
+              const selectionForActive = next ?? (
+                !annotatable && ps.activeThreadId !== null
+                  ? resolveAnnotatableSelection(view, { trimWhitespace })
+                  : null
+              );
+              if (
+                ps.activeThreadId !== null
+                && selectionForActive
+                && !sameSelectionSnapshot(lastActiveCheckSelection, selectionForActive)
+              ) {
+                const active = ps.threads.find((t) => t.id === ps.activeThreadId);
+                if (!active || !selectionIntersectsThread(selectionForActive.from, selectionForActive.to, active)) {
+                  dispatchMeta({ type: "set-active", threadId: null });
+                }
+              }
+              lastActiveCheckSelection = selectionForActive;
+            } else {
+              lastActiveCheckSelection = null;
+            }
+
             const selectionChanged = !sameSelectionSnapshot(latestSelection, next);
             latestSelection = next;
             if (selectionChanged) {
@@ -1486,7 +1541,12 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             }
 
             const el = findHighlightEl(event.target);
-            if (!el) return;
+            if (!el) {
+              if (getPluginState(view.state).activeThreadId !== null) {
+                dispatchMeta({ type: "set-active", threadId: null });
+              }
+              return;
+            }
             const idsList = parseIds(el);
             if (idsList.length === 0) return;
 

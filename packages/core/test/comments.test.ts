@@ -859,4 +859,106 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
       syncDocs();
     }).not.toThrow();
   });
+
+  it("clears activeThreadId when moving cursor away, selecting other text, or clicking plain text (editing & read-only), while preserving overlap cycling and sidebar activation", async () => {
+    const markdown = "First alpha beta gamma line.\n\nSecond delta epsilon zeta line.";
+    const comments = createCommentsExtension({
+      currentUser: { name: "Ada" },
+      overlappingHighlight: "allow",
+      allowInReadOnly: true,
+      selectionAction: false,
+    });
+    const editor = track(createEditor({
+      element: createHost(),
+      markdown,
+      extensions: [comments],
+    }));
+    const api = editor.extensions.get(comments);
+
+    const r1 = findTextRange(editor, "alpha beta");
+    const r2 = findTextRange(editor, "beta gamma");
+    const rOther = findTextRange(editor, "epsilon");
+
+    expect(api.commands.createThread({ id: "t1", from: r1.from, to: r1.to, body: "One" })).toBe(true);
+    expect(api.commands.createThread({ id: "t2", from: r2.from, to: r2.to, body: "Two" })).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t2");
+
+    // 1. Moving caret inside the active highlight keeps it active
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, r2.from + 1)));
+    expect(api.state.getActiveThreadId()).toBe("t2");
+
+    // 2. Clicking overlapping highlight still cycles active thread (t2 -> t1)
+    const overlapEl = editor.view.dom.querySelector<HTMLElement>('.mdw-highlight[data-mdw-highlight-count="2"]');
+    expect(overlapEl).not.toBeNull();
+    overlapEl!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(api.state.getActiveThreadId()).toBe("t1");
+
+    // 3. Moving caret outside the active highlight clears activeThreadId
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, rOther.from)));
+    expect(api.state.getActiveThreadId()).toBeNull();
+    expect(editor.view.dom.querySelectorAll('.mdw-highlight[data-mdw-highlight-active="true"]')).toHaveLength(0);
+
+    // 4. Selecting other text clears activeThreadId
+    expect(api.commands.setActiveThread("t1")).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t1");
+    editor.view.dispatch(
+      editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, rOther.from, rOther.to)),
+    );
+    expect(api.state.getActiveThreadId()).toBeNull();
+
+    // 5. Clicking plain text when caret is already elsewhere (e.g. after sidebar activation) clears activeThreadId
+    expect(api.commands.setActiveThread("t2")).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t2");
+    const paragraphs = editor.view.dom.querySelectorAll("p");
+    paragraphs[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(api.state.getActiveThreadId()).toBeNull();
+
+    // 6. External reconcileMarkdown and remote Yjs/extension transactions preserve activeThreadId
+    expect(api.commands.setActiveThread("t1")).toBe(true);
+    expect(editor.commands.reconcileMarkdown(`${markdown}\n\nThird line.`)).toBe(true);
+    expect(api.state.getActiveThreadId()).toBe("t1");
+    const remoteTr = editor.view.state.tr
+      .setSelection(TextSelection.create(editor.view.state.doc, rOther.from))
+      .setMeta("y-sync$", { isChangeOrigin: true });
+    editor.view.dispatch(remoteTr);
+    expect(api.state.getActiveThreadId()).toBe("t1");
+
+    // 7. Read-only mode: clicking plain text or selecting other text clears activeThreadId
+    const roComments = createCommentsExtension({
+      currentUser: { name: "Bob" },
+      allowInReadOnly: true,
+      selectionAction: false,
+    });
+    const roEditor = track(createEditor({
+      element: createHost(),
+      editable: false,
+      markdown,
+      extensions: [roComments],
+    }));
+    const roApi = roEditor.extensions.get(roComments);
+    const roRange = findTextRange(roEditor, "alpha beta");
+    expect(roApi.commands.createThread({ id: "ro-1", from: roRange.from, to: roRange.to, body: "RO note" })).toBe(true);
+    expect(roApi.state.getActiveThreadId()).toBe("ro-1");
+    const roParas = roEditor.view.dom.querySelectorAll("p");
+    roParas[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(roApi.state.getActiveThreadId()).toBeNull();
+
+    // Drag-selecting text in another paragraph while read-only also clears activeThreadId
+    expect(roApi.commands.setActiveThread("ro-1")).toBe(true);
+    expect(roApi.state.getActiveThreadId()).toBe("ro-1");
+    const textNode = roParas[1]!.firstChild;
+    expect(textNode).not.toBeNull();
+    const domRange = document.createRange();
+    domRange.setStart(textNode!, 0);
+    domRange.setEnd(textNode!, 6);
+    const domSel = document.getSelection();
+    domSel?.removeAllRanges();
+    domSel?.addRange(domRange);
+    document.dispatchEvent(new Event("selectionchange"));
+    roEditor.view.dom.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(roApi.state.getActiveThreadId()).toBeNull();
+    });
+    domSel?.removeAllRanges();
+  });
 });
