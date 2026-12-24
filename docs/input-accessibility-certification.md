@@ -124,7 +124,7 @@ Core is headless and deliberately creates no upload progress widget. A host that
 ### Tasks
 
 - A task remains an HTML list item, so list structure and editable task text are preserved.
-- Its separate checkbox is a native button with checkbox semantics. It is at least 44 by 44 CSS pixels, is reachable by Tab, is named only from the current task text (or `Task` when empty), and exposes checked state separately through `aria-checked`.
+- Its separate checkbox is a native button with checkbox semantics. It meets the 24 by 24 CSS-pixel minimum target size on fine pointers without overlapping adjacent rows or task text, expands to at least 44 by 44 CSS pixels with non-overlapping row spacing under coarse pointers, is reachable by Tab, is named only from the current task text (or `Task` when empty), and exposes checked state separately through `aria-checked`.
 - Checked-state, task-text, undo, and redo updates retain the same live control. Read-only tasks use native and ARIA disabled state and leave the sequential Tab order, including tasks introduced by host reconciliation while read-only.
 - Tab and Shift-Tab use native sequential focus order and never invoke the editor's list indent/outdent shortcuts.
 - Primary pointer activation happens before selection-driven layout changes can move the control.

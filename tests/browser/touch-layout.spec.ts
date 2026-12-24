@@ -44,17 +44,39 @@ test.describe("coarse-pointer layouts", () => {
     const id = "touch-controls";
     await mountEditor(labPage, {
       id,
-      markdown: "[Docs](/before)\n\n* [ ] Tap once",
+      markdown: "[Docs](/before)\n\n* [ ] Tap once\n* [ ] Second task\n  * [ ] Nested task",
       placement: "bottom-right",
       portal: "local",
     });
     const editor = editorLocator(labPage, id);
-    const checkbox = editor.locator("[data-mdw-task-control=true]");
+    const checkboxes = editor.locator("[data-mdw-task-control=true]");
+    const checkbox = checkboxes.first();
+    const secondCheckbox = checkboxes.nth(1);
+    const nestedCheckbox = checkboxes.nth(2);
     await expectTouchTarget(checkbox);
+    await expectTouchTarget(secondCheckbox);
+    await expectTouchTarget(nestedCheckbox);
+    await expectWithinVisualViewport(checkbox);
+
+    const [firstBox, secondBox, nestedBox, firstContentBox] = await Promise.all([
+      checkbox.boundingBox(),
+      secondCheckbox.boundingBox(),
+      nestedCheckbox.boundingBox(),
+      editor.locator("li[data-task=true] > .mdw-task-content").first().boundingBox(),
+    ]);
+    expect(firstBox).not.toBeNull();
+    expect(secondBox).not.toBeNull();
+    expect(nestedBox).not.toBeNull();
+    expect(firstContentBox).not.toBeNull();
+    expect(firstBox!.y + firstBox!.height).toBeLessThanOrEqual(secondBox!.y);
+    expect(secondBox!.y + secondBox!.height).toBeLessThanOrEqual(nestedBox!.y);
+    expect(firstBox!.x + firstBox!.width).toBeLessThanOrEqual(firstContentBox!.x);
+
     await checkbox.tap();
     await settleEditor(labPage, id);
     await expect(checkbox).toHaveAttribute("aria-checked", "true");
-    expect(await getMarkdown(labPage, id)).toContain("* [x] Tap once");
+    await expect(secondCheckbox).toHaveAttribute("aria-checked", "false");
+    expect(await getMarkdown(labPage, id)).toContain("* [x] Tap once\n* [ ] Second task");
 
     expect(await labPage.evaluate(
       (editorId) => window.__MARKORA_BROWSER_LAB__!.selectText(editorId, "Docs", "start"),

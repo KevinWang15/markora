@@ -206,7 +206,7 @@ footnote definitions retain their editable-content selection rules.
 | Token | Default |
 | --- | --- |
 | `--mdw-cursor-width`, `--mdw-cursor-radius`, `--mdw-gap-cursor-height`, `--mdw-gap-cursor-offset`, `--mdw-managed-cursor-inset-block` | `1px`, `1px`, `1.2em`, `8px`, `8px` |
-| `--mdw-task-content-min-block-size`, `--mdw-task-control-size`, `--mdw-task-control-offset-block`, `--mdw-task-control-offset-inline` | `1.5rem`, `2.75rem`, `-0.625rem`, `0.5rem` |
+| `--mdw-task-content-min-block-size`, `--mdw-task-control-size`, `--mdw-task-control-offset-block`, `--mdw-task-control-offset-inline` | `1.5rem`, `1.5rem` (`--mdw-control-min-size` under coarse pointers), first-line centered (`max(0px, (1lh - size) / 2)`), `-0.125rem` (`0px` under coarse pointers) |
 | `--mdw-task-indicator-size`, `--mdw-task-indicator-border-width`, `--mdw-task-indicator-radius` | `1.125rem`, `1.5px`, `0.375rem` |
 | `--mdw-task-check-font-size`, `--mdw-task-check-font-weight` | `0.84rem`, `700` |
 | `--mdw-image-radius`, `--mdw-image-gap`, `--mdw-image-block-margin` | `10px`, `8px`, `0.5rem` |
