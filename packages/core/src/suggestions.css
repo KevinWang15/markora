@@ -250,6 +250,8 @@
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
   flex-shrink: 0;
 }
 
@@ -284,13 +286,18 @@
   justify-content: center;
   width: 26px;
   height: 26px;
+  padding: 0;
+  line-height: 1;
   border-radius: 6px;
   border: 1px solid var(--mdw-color-border, rgba(15, 23, 42, 0.14));
   background: transparent;
-  font-size: 12px;
-  font-weight: 700;
   cursor: pointer;
   transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.mdw-suggestion-icon-btn svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .mdw-suggestion-icon-btn--accept {

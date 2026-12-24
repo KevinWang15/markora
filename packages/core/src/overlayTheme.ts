@@ -1,6 +1,7 @@
 /**
- * Shared overlay theming, Shadow DOM containment, and portal helpers used by
- * Markora's floating popovers (`markora/slash` and `markora/alerts`).
+ * Shared overlay theming, Shadow DOM containment, portal, scroll-safe focus,
+ * container-only scrolling, and viewport-clamped popover helpers used across
+ * Markora's floating overlays (`slash`, `mentions`, `comments`, `suggestions`, `alerts`).
  */
 
 function parseOpaqueRgb(bg: string): readonly [number, number, number] | null {
@@ -133,4 +134,146 @@ export function isEventInside(
     return Boolean((target as Element).closest(selector));
   }
   return false;
+}
+
+/**
+ * Focus an element without scrolling the browser viewport or ancestor scroll
+ * containers. Safe in jsdom and older engines that ignore focus options.
+ */
+export function focusWithoutScroll(el: HTMLElement | null | undefined): void {
+  if (!el || !el.isConnected || typeof el.focus !== "function") return;
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    el.focus();
+  }
+}
+
+/**
+ * Keep `child` visible strictly inside `container` by adjusting ONLY
+ * `container.scrollTop`. Never calls `Element.scrollIntoView()`, which would
+ * otherwise scroll ancestor containers including `window`.
+ */
+export function scrollChildIntoContainer(
+  container: HTMLElement,
+  child: HTMLElement,
+  pad = 8,
+): void {
+  if (container.clientHeight <= 0) return;
+  const containerRect = container.getBoundingClientRect();
+  const childRect = child.getBoundingClientRect();
+  if (containerRect.height <= 0 || childRect.height <= 0) {
+    const itemTop = child.offsetTop;
+    const itemBottom = itemTop + child.offsetHeight;
+    if (itemTop - pad < container.scrollTop) {
+      container.scrollTop = Math.max(0, itemTop - pad);
+    } else if (itemBottom + pad > container.scrollTop + container.clientHeight) {
+      container.scrollTop = itemBottom + pad - container.clientHeight;
+    }
+    return;
+  }
+  const relTop = childRect.top - containerRect.top + container.scrollTop;
+  const relBottom = childRect.bottom - containerRect.top + container.scrollTop;
+  if (relTop - pad < container.scrollTop) {
+    container.scrollTop = Math.max(0, relTop - pad);
+  } else if (relBottom + pad > container.scrollTop + container.clientHeight) {
+    container.scrollTop = relBottom + pad - container.clientHeight;
+  }
+}
+
+/**
+ * Scroll `el` into view strictly inside its nearest scrollable non-viewport
+ * ancestor (e.g. a sticky comments sidebar with `overflow-y: auto`), never
+ * jumping `window.scrollY`.
+ */
+export function scrollIntoNearestScrollableContainer(el: HTMLElement, pad = 10): void {
+  const win = el.ownerDocument.defaultView;
+  if (!win) return;
+  let parent = el.parentElement;
+  while (parent && parent !== el.ownerDocument.body && parent !== el.ownerDocument.documentElement) {
+    const overflowY = win.getComputedStyle(parent).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay")
+      && parent.scrollHeight > parent.clientHeight + 1
+    ) {
+      scrollChildIntoContainer(parent, el, pad);
+      return;
+    }
+    parent = parent.parentElement;
+  }
+}
+
+export type AnchoredPopoverRect = Readonly<{
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}>;
+
+export type PositionAnchoredPopoverOptions = Readonly<{
+  preferredPlacement: "above" | "below";
+  fallbackWidth?: number;
+  fallbackHeight?: number;
+  margin?: number;
+  gap?: number;
+  hideWhenAnchorOffscreen?: boolean;
+}>;
+
+/**
+ * Position a `position: fixed` popover horizontally centered on `anchorRect`
+ * without resetting to flow layout or moving viewport scroll. Returns `false`
+ * when `hideWhenAnchorOffscreen` is enabled and `anchorRect` is completely
+ * outside the viewport.
+ */
+export function positionAnchoredPopover(
+  el: HTMLElement,
+  anchorRect: AnchoredPopoverRect,
+  options: PositionAnchoredPopoverOptions,
+): boolean {
+  const win = el.ownerDocument.defaultView;
+  const vv = win?.visualViewport;
+  const vw = vv?.width ?? win?.innerWidth ?? 1024;
+  const vh = vv?.height ?? win?.innerHeight ?? 768;
+  const margin = options.margin ?? 10;
+  const gap = options.gap ?? 8;
+
+  if (
+    options.hideWhenAnchorOffscreen
+    && (anchorRect.bottom < 0 || anchorRect.top > vh || anchorRect.right < 0 || anchorRect.left > vw)
+  ) {
+    return false;
+  }
+
+  el.style.position = "fixed";
+  const measured = el.getBoundingClientRect();
+  const width = measured.width || options.fallbackWidth || 240;
+  const height = measured.height || options.fallbackHeight || 48;
+
+  const centerX = (anchorRect.left + anchorRect.right) / 2;
+  const left = Math.max(margin, Math.min(Math.max(margin, vw - width - margin), Math.round(centerX - width / 2)));
+
+  let top = options.preferredPlacement === "above"
+    ? Math.round(anchorRect.top - height - gap)
+    : Math.round(anchorRect.bottom + gap);
+
+  if (options.preferredPlacement === "above") {
+    if (top < margin) {
+      top = Math.round(anchorRect.bottom + gap);
+    }
+    if (top + height > vh - margin) {
+      top = Math.round(anchorRect.top - height - gap);
+    }
+  } else {
+    if (top + height > vh - margin) {
+      top = Math.round(anchorRect.top - height - gap);
+    }
+    if (top < margin) {
+      top = Math.round(anchorRect.bottom + gap);
+    }
+  }
+
+  top = Math.max(margin, Math.min(Math.max(margin, vh - height - margin), top));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+  return true;
 }

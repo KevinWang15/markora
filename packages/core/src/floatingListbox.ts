@@ -1,4 +1,8 @@
-import { getOverlayPortalRoot, syncOverlayTheme } from "./overlayTheme";
+import {
+  getOverlayPortalRoot,
+  scrollChildIntoContainer,
+  syncOverlayTheme,
+} from "./overlayTheme";
 
 export type FloatingMenuCoords = Readonly<{
   left: number;
@@ -62,22 +66,14 @@ export function positionFloatingMenu(
 
 /**
  * Keep an active listbox option visible strictly inside its own scrollable menu
- * container. Never calls `Element.scrollIntoView()`, which would otherwise
- * scroll ancestor containers and abruptly jump the browser viewport.
+ * container without scrolling ancestor containers or the browser viewport.
  */
 export function scrollListboxItemIntoView(
   menuEl: HTMLElement,
   itemEl: HTMLElement,
   pad = 6,
 ): void {
-  if (menuEl.clientHeight <= 0) return;
-  const itemTop = itemEl.offsetTop;
-  const itemBottom = itemTop + itemEl.offsetHeight;
-  if (itemTop - pad < menuEl.scrollTop) {
-    menuEl.scrollTop = Math.max(0, itemTop - pad);
-  } else if (itemBottom + pad > menuEl.scrollTop + menuEl.clientHeight) {
-    menuEl.scrollTop = itemBottom + pad - menuEl.clientHeight;
-  }
+  scrollChildIntoContainer(menuEl, itemEl, pad);
 }
 
 export type FloatingListboxOptions = Readonly<{

@@ -1,3 +1,4 @@
+import { focusWithoutScroll } from "../overlayTheme";
 import {
   findMentionByHandle,
   sanitizeMentionColor,
@@ -364,7 +365,7 @@ export function wrapTextareaSelection(
   textarea.value = `${textarea.value.slice(0, start)}${replacement}${textarea.value.slice(end)}`;
   const nextStart = start + prefix.length;
   const nextEnd = nextStart + inner.length;
-  textarea.focus();
+  focusWithoutScroll(textarea);
   textarea.setSelectionRange(nextStart, nextEnd);
   textarea.dispatchEvent(new Event("input", { bubbles: true }));
 }

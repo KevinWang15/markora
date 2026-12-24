@@ -1,5 +1,5 @@
 import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
-import { isEventInside } from "../overlayTheme";
+import { focusWithoutScroll, isEventInside } from "../overlayTheme";
 import { createDefaultMentionMenuRenderer } from "./menuRenderer";
 import {
   DEFAULT_MENTION_TRIGGER,
@@ -117,7 +117,7 @@ export function attachMentionAutocomplete(
     renderState(null);
 
     input.value = nextValue;
-    input.focus();
+    focusWithoutScroll(input);
     input.setSelectionRange(nextCaret, nextCaret);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     options.onSelect?.(item);

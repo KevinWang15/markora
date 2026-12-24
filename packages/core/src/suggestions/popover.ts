@@ -1,9 +1,10 @@
-import { getOverlayPortalRoot, isEventInside, syncOverlayTheme } from "../overlayTheme";
+import {
+  getOverlayPortalRoot,
+  isEventInside,
+  positionAnchoredPopover,
+  syncOverlayTheme,
+} from "../overlayTheme";
 import type { SuggestionPopoverRect, SuggestionRecord, SuggestionsPopoverRenderer } from "./types";
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function summarizeSuggestion(s: SuggestionRecord): string {
   const clean = (t: string) => {
@@ -35,36 +36,13 @@ export function createDefaultSuggestionPopoverRenderer(options: Readonly<{
     lastRenderKey = null;
   };
 
-  const positionPopover = (el: HTMLElement, rect: SuggestionPopoverRect): boolean => {
-    const win = el.ownerDocument.defaultView;
-    const vw = win?.innerWidth ?? 1024;
-    const vh = win?.innerHeight ?? 768;
-    const margin = 10;
-
-    // Hide when the target suggestion span has scrolled completely off-screen.
-    if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) {
-      return false;
-    }
-
-    el.style.position = "fixed";
-    el.style.left = "0px";
-    el.style.top = "0px";
-    const measured = el.getBoundingClientRect();
-    const width = measured.width || 290;
-    const height = measured.height || 84;
-
-    const centerX = (rect.left + rect.right) / 2;
-    const left = clamp(Math.round(centerX - width / 2), margin, Math.max(margin, vw - width - margin));
-    let top = Math.round(rect.bottom + 8);
-    if (top + height > vh - margin) {
-      top = Math.round(rect.top - height - 8);
-    }
-    top = clamp(top, margin, Math.max(margin, vh - height - margin));
-
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    return true;
-  };
+  const positionPopover = (el: HTMLElement, rect: SuggestionPopoverRect): boolean =>
+    positionAnchoredPopover(el, rect, {
+      preferredPlacement: "below",
+      fallbackWidth: 290,
+      fallbackHeight: 84,
+      hideWhenAnchorOffscreen: true,
+    });
 
   const destroy = () => teardown();
 
@@ -83,6 +61,7 @@ export function createDefaultSuggestionPopoverRenderer(options: Readonly<{
     if (!rootEl) {
       rootEl = ownerDoc.createElement("div");
       rootEl.className = "mdw-suggestion-popover";
+      rootEl.style.position = "fixed";
       rootEl.setAttribute("role", "dialog");
       rootEl.setAttribute("aria-label", "Suggested edit");
       rootEl.addEventListener("mousedown", (event) => {

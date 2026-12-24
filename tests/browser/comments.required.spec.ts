@@ -488,6 +488,27 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await expect(editor.locator('.mdw-highlight', { hasText: "Internal dogfooding" })).toHaveCount(0);
     await expect(page.locator(".mdw-comment-popover")).toHaveCount(0);
 
+    // 3. Replying / canceling inside a CodeMirror highlight far down the page must NEVER jump window.scrollY
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('button[data-comments-mode="editing"]').click();
+    await editor.locator("h1").click();
+    const codeHl = editor.locator(".cm-content .mdw-highlight--code").first();
+    await expect(codeHl).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 620));
+    const scrollBeforeCodeReply = await page.evaluate(() => Math.round(window.scrollY));
+    expect(scrollBeforeCodeReply).toBeGreaterThan(200);
+
+    await codeHl.click();
+    await expect(popover).toBeVisible();
+    await popover.locator('button[data-mdw-comment-action="reply"]').click();
+    const codeReplyInput = page.locator(".mdw-comment-composer__input");
+    await expect(codeReplyInput).toBeVisible();
+    await codeReplyInput.fill("Zero scroll jump reply");
+    await page.locator('.mdw-comment-composer button[type="submit"]').click();
+    await expect(page.locator(".mdw-comment-composer")).toHaveCount(0);
+    const scrollAfterCodeReply = await page.evaluate(() => Math.round(window.scrollY));
+    expect(Math.abs(scrollAfterCodeReply - scrollBeforeCodeReply)).toBeLessThanOrEqual(2);
+
     expect(errors).toEqual([]);
   });
 

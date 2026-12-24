@@ -140,6 +140,11 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+.mdw-comment-popover__btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
 .mdw-comment-popover__btn:hover {
   background: var(--mdw-color-surface-subtle, #f3f4f6);
   color: var(--mdw-color-accent, #0969da);
@@ -456,12 +461,15 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-top: -2px;
   flex-shrink: 0;
 }
 
 .mdw-comment-card__icon-btn {
   width: 24px;
   height: 24px;
+  padding: 0;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -469,8 +477,13 @@
   border-radius: 6px;
   background: transparent;
   color: var(--mdw-color-muted, #57606a);
-  font-size: 13px;
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.mdw-comment-card__icon-btn svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .mdw-comment-card__icon-btn:hover {
@@ -545,13 +558,15 @@
 }
 
 .mdw-comment-msg__avatar {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--mdw-color-accent, #0969da);
   color: var(--mdw-color-on-accent, #ffffff);
   font-size: 10px;
   font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -706,6 +721,7 @@ button.mdw-comment-mention:hover {
   min-width: 24px;
   height: 22px;
   padding: 0 6px;
+  line-height: 1;
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
@@ -715,6 +731,20 @@ button.mdw-comment-mention:hover {
   font-weight: 600;
   cursor: pointer;
   transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.mdw-comment-format-btn--bold {
+  font-weight: 800;
+}
+
+.mdw-comment-format-btn--italic {
+  font-style: italic;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.mdw-comment-format-btn--code {
+  font-family: var(--mdw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
 }
 
 .mdw-comment-format-btn:hover {

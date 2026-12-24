@@ -3,7 +3,13 @@ import {
   type InputMentionAutocompleteHandle,
 } from "../mentions/inputAutocomplete";
 import type { MentionSource } from "../mentions/types";
-import { getOverlayPortalRoot, isEventInside, syncOverlayTheme } from "../overlayTheme";
+import {
+  focusWithoutScroll,
+  getOverlayPortalRoot,
+  isEventInside,
+  positionAnchoredPopover,
+  syncOverlayTheme,
+} from "../overlayTheme";
 import { bindCommentFormattingShortcuts } from "./richText";
 import {
   HIGHLIGHT_COLOR_PRESETS,
@@ -24,10 +30,6 @@ const TRASH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="no
 type ComposerTarget =
   | { kind: "selection"; selection: CommentSelectionSnapshot }
   | { kind: "thread"; thread: CommentThread; rect: CommentSelectionRect };
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 export function createDefaultSelectionActionRenderer(
   options: Readonly<{
@@ -56,12 +58,25 @@ export function createDefaultSelectionActionRenderer(
   let composerOpen = false;
   let composerTarget: ComposerTarget | null = null;
   let composerColor: HighlightColor = colors[0] ?? "yellow";
+  let returnFocusTarget: HTMLElement | null = null;
   let currentProps: Parameters<CommentSelectionActionRenderer>[0] | null = null;
   let cleanupListeners: (() => void) | null = null;
   let mentionCleanup: InputMentionAutocompleteHandle | null = null;
 
+  const captureReturnFocus = (editorDom: HTMLElement) => {
+    const rootNode = editorDom.getRootNode() as Document | ShadowRoot;
+    const active = rootNode.activeElement;
+    if (active instanceof HTMLElement && editorDom.contains(active)) {
+      returnFocusTarget = active;
+    } else {
+      returnFocusTarget = null;
+    }
+  };
+
   const teardown = (restoreFocus = false) => {
     const editorDom = currentProps?.editor.view.dom ?? null;
+    const editable = Boolean(currentProps?.editable);
+    const savedFocusTarget = returnFocusTarget;
     const focusWasInside = Boolean(
       rootEl && (rootEl.getRootNode() as Document | ShadowRoot).activeElement
       && rootEl.contains((rootEl.getRootNode() as Document | ShadowRoot).activeElement),
@@ -74,45 +89,22 @@ export function createDefaultSelectionActionRenderer(
     rootEl = null;
     composerOpen = false;
     composerTarget = null;
-    if (restoreFocus && focusWasInside && editorDom && editorDom.isConnected) {
-      editorDom.focus?.();
+    returnFocusTarget = null;
+    if (restoreFocus && focusWasInside && editable && editorDom && editorDom.isConnected) {
+      const target = savedFocusTarget && savedFocusTarget.isConnected && editorDom.contains(savedFocusTarget)
+        ? savedFocusTarget
+        : editorDom;
+      focusWithoutScroll(target);
     }
   };
 
-  const positionOverlay = (el: HTMLElement, rect: CommentSelectionRect, isComposer: boolean): boolean => {
-    const ownerWindow = el.ownerDocument.defaultView;
-    const vw = ownerWindow?.innerWidth ?? 1024;
-    const vh = ownerWindow?.innerHeight ?? 768;
-    const margin = 10;
-
-    // Hide non-composer toolbar pill when the anchor has scrolled completely off-screen.
-    if (!isComposer && (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw)) {
-      return false;
-    }
-
-    el.style.position = "fixed";
-    el.style.left = "0px";
-    el.style.top = "0px";
-    const measured = el.getBoundingClientRect();
-    const width = measured.width || (isComposer ? 300 : 196);
-    const height = measured.height || (isComposer ? 148 : 38);
-
-    const centerX = (rect.left + rect.right) / 2;
-    const left = clamp(Math.round(centerX - width / 2), margin, Math.max(margin, vw - width - margin));
-
-    let top = Math.round(rect.top - height - 8);
-    if (isComposer || top < margin) {
-      top = Math.round(rect.bottom + 8);
-    }
-    if (top + height > vh - margin) {
-      top = Math.round(rect.top - height - 8);
-    }
-    top = clamp(top, margin, Math.max(margin, vh - height - margin));
-
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    return true;
-  };
+  const positionOverlay = (el: HTMLElement, rect: CommentSelectionRect, isComposer: boolean): boolean =>
+    positionAnchoredPopover(el, rect, {
+      preferredPlacement: isComposer ? "below" : "above",
+      fallbackWidth: isComposer ? 300 : 196,
+      fallbackHeight: isComposer ? 148 : 38,
+      hideWhenAnchorOffscreen: !isComposer,
+    });
 
   const renderOverlay = (props: Parameters<CommentSelectionActionRenderer>[0]) => {
     currentProps = props;
@@ -167,6 +159,7 @@ export function createDefaultSelectionActionRenderer(
     if (!rootEl) {
       rootEl = ownerDocument.createElement("div");
       rootEl.className = "mdw-comment-popover";
+      rootEl.style.position = "fixed";
       portal.append(rootEl);
 
       const handleOutsidePointer = (event: Event) => {
@@ -257,6 +250,7 @@ export function createDefaultSelectionActionRenderer(
               teardown();
               return;
             }
+            captureReturnFocus(editorDom);
             composerOpen = true;
             composerTarget = target;
             composerColor = colors[0] ?? "yellow";
@@ -264,6 +258,7 @@ export function createDefaultSelectionActionRenderer(
             return;
           }
           // Active highlight: open inline composer to attach a comment or reply directly.
+          captureReturnFocus(editorDom);
           composerOpen = true;
           composerTarget = target;
           composerColor = target.thread.color;
@@ -454,7 +449,7 @@ export function createDefaultSelectionActionRenderer(
     positionOverlay(rootEl, anchorRect, true);
     queueMicrotask(() => {
       if (rootEl && textarea.isConnected) {
-        textarea.focus();
+        focusWithoutScroll(textarea);
       }
     });
   };

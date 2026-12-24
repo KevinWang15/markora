@@ -20,6 +20,10 @@ export type SuggestionsPanelHandle = Readonly<{
   destroy(): void;
 }>;
 
+// Official Lucide `check` and `x` paths (ISC license).
+const SUGGESTION_CHECK_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+const SUGGESTION_CLOSE_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
+
 function formatRelativeTime(timestamp: number): string {
   if (!timestamp || !Number.isFinite(timestamp)) return "";
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
@@ -164,7 +168,7 @@ export function createSuggestionsPanel(options: SuggestionsPanelOptions): Sugges
       acceptBtn.dataset.mdwSuggestionAction = "accept";
       acceptBtn.title = "Accept suggestion";
       acceptBtn.setAttribute("aria-label", "Accept suggestion");
-      acceptBtn.textContent = "✓";
+      acceptBtn.innerHTML = SUGGESTION_CHECK_SVG;
       acceptBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         api.commands.acceptSuggestion(item.id);
@@ -176,7 +180,7 @@ export function createSuggestionsPanel(options: SuggestionsPanelOptions): Sugges
       rejectBtn.dataset.mdwSuggestionAction = "reject";
       rejectBtn.title = "Reject suggestion";
       rejectBtn.setAttribute("aria-label", "Reject suggestion");
-      rejectBtn.textContent = "✕";
+      rejectBtn.innerHTML = SUGGESTION_CLOSE_SVG;
       rejectBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         api.commands.rejectSuggestion(item.id);

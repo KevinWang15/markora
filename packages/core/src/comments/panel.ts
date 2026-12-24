@@ -5,6 +5,10 @@ import {
   type InputMentionAutocompleteHandle,
 } from "../mentions/inputAutocomplete";
 import type { MentionSource } from "../mentions/types";
+import {
+  focusWithoutScroll,
+  scrollIntoNearestScrollableContainer,
+} from "../overlayTheme";
 import { sanitizeHighlightColor } from "./anchor";
 import {
   bindCommentFormattingShortcuts,
@@ -25,6 +29,11 @@ import {
 } from "./types";
 
 export type CommentsPanelFilter = "open" | "resolved" | "all";
+
+// Official Lucide `check`, `rotate-ccw`, and `x` paths (ISC license).
+const CHECK_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+const REOPEN_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
+const CLOSE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
 
 export type CommentsPanelOptions = Readonly<{
   editor: MarkdownEditor;
@@ -318,7 +327,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           const prefix = before.length > 0 && !/\s$/.test(before) ? " @" : "@";
           textarea.value = `${before}${prefix}${textarea.value.slice(pos)}`;
           const next = pos + prefix.length;
-          textarea.focus();
+          focusWithoutScroll(textarea);
           textarea.setSelectionRange(next, next);
           textarea.dispatchEvent(new Event("input", { bubbles: true }));
         });
@@ -423,7 +432,13 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       shouldFocusDraft = false;
       queueMicrotask(() => {
         if (!destroyed && textarea.isConnected) {
-          textarea.focus();
+          scrollIntoNearestScrollableContainer(card, 10);
+          const rect = card.getBoundingClientRect();
+          const vh = ownerDocument.defaultView?.innerHeight ?? 768;
+          if (rect.top < 0 || rect.bottom > vh) {
+            card.scrollIntoView?.({ block: "nearest" });
+          }
+          focusWithoutScroll(textarea);
         }
       });
     }
@@ -502,7 +517,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       statusBtn.className = "mdw-comment-card__icon-btn";
       statusBtn.title = thread.status === "open" ? "Resolve thread" : "Reopen thread";
       statusBtn.setAttribute("aria-label", statusBtn.title);
-      statusBtn.textContent = thread.status === "open" ? "✓" : "↺";
+      statusBtn.innerHTML = thread.status === "open" ? CHECK_ICON_SVG : REOPEN_ICON_SVG;
       statusBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         if (thread.status === "open") {
@@ -517,7 +532,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       deleteBtn.className = "mdw-comment-card__icon-btn mdw-comment-card__icon-btn--danger";
       deleteBtn.title = "Delete highlight and thread";
       deleteBtn.setAttribute("aria-label", "Delete thread");
-      deleteBtn.textContent = "×";
+      deleteBtn.innerHTML = CLOSE_ICON_SVG;
       deleteBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         api.commands.deleteThread(thread.id);
@@ -683,7 +698,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
             shouldFocusEdit = false;
             queueMicrotask(() => {
               if (!destroyed && input.isConnected) {
-                input.focus();
+                focusWithoutScroll(input);
                 input.setSelectionRange(input.value.length, input.value.length);
               }
             });
@@ -841,7 +856,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         targetInput = card?.querySelector<HTMLTextAreaElement>(".mdw-comment-msg__edit-input") ?? null;
       }
       if (targetInput && targetInput.isConnected) {
-        targetInput.focus();
+        focusWithoutScroll(targetInput);
         if (focusToRestore.start !== null && focusToRestore.end !== null) {
           targetInput.setSelectionRange(focusToRestore.start, focusToRestore.end);
         }
@@ -849,7 +864,9 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     } else if (activeThreadId && activeThreadId !== lastScrolledActiveId) {
       lastScrolledActiveId = activeThreadId;
       const card = findCardByThreadId(activeThreadId);
-      card?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      if (card) {
+        scrollIntoNearestScrollableContainer(card, 10);
+      }
     } else if (!activeThreadId) {
       lastScrolledActiveId = null;
     }
