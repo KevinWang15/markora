@@ -17,13 +17,22 @@
   --mdw-highlight-alpha-3: 56%;
   --mdw-highlight-alpha-hover: 48%;
   --mdw-highlight-alpha-active: 58%;
-  --mdw-highlight-underline-mix: currentColor;
+  /* Use concrete colors (never `currentColor`, which Chromium cannot interpolate
+     inside `box-shadow` `color-mix()`, causing underlines to flash transparent). */
+  --mdw-highlight-underline-mix: #0f172a;
+  --mdw-highlight-underline-mix-weight: 86%;
 }
 
 /* Base highlight span inside both ProseMirror and active CodeMirror code blocks */
 .mdw-host .mdw-highlight {
   --_mdw-hl-base: var(--mdw-highlight-yellow, #facc15);
+  --_mdw-hl-line: color-mix(
+    in srgb,
+    var(--_mdw-hl-base) var(--mdw-highlight-underline-mix-weight, 86%),
+    var(--mdw-highlight-underline-mix, #0f172a)
+  );
   background-color: color-mix(in srgb, var(--_mdw-hl-base) var(--mdw-highlight-alpha-1, 28%), transparent);
+  box-shadow: inset 0 -2px 0 transparent;
   border-radius: 2px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -50,7 +59,7 @@
 
 /* Subtle bottom underline when the highlight carries comment messages */
 .mdw-host .mdw-highlight[data-mdw-highlight-has-comments="true"] {
-  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--_mdw-hl-base) 76%, var(--mdw-highlight-underline-mix, currentColor));
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--_mdw-hl-line) 68%, transparent);
 }
 
 /* Hover state (synchronizes across all fragments of a multi-block highlight) */
@@ -61,17 +70,19 @@
 /* Active / focused thread state */
 .mdw-host .mdw-highlight[data-mdw-highlight-active="true"] {
   background-color: color-mix(in srgb, var(--_mdw-hl-base) var(--mdw-highlight-alpha-active, 58%), transparent);
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--_mdw-hl-base) 90%, var(--mdw-highlight-underline-mix, currentColor));
+  box-shadow: inset 0 -2px 0 var(--_mdw-hl-line);
 }
 
-/* Dark theme adjustments — matches both ancestor theme scope and theme directly on .mdw-host */
-:is([data-mdw-theme="dark"], [data-mdw-theme="night"], .mdw-theme-dark, .mdw-theme-night) .mdw-host .mdw-highlight,
-.mdw-host:is([data-mdw-theme="dark"], [data-mdw-theme="night"], .mdw-theme-dark, .mdw-theme-night) .mdw-highlight {
+/* Dark theme adjustments — matches ancestor theme scope, custom dark appearances, and theme directly on .mdw-host */
+:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-host .mdw-highlight,
+.mdw-host:is([data-mdw-theme="dark"], [data-mdw-theme="night"], [data-mdw-appearance="dark"], .mdw-theme-dark, .mdw-theme-night) .mdw-highlight {
   --mdw-highlight-alpha-1: 22%;
   --mdw-highlight-alpha-2: 34%;
   --mdw-highlight-alpha-3: 46%;
   --mdw-highlight-alpha-hover: 40%;
   --mdw-highlight-alpha-active: 50%;
+  --mdw-highlight-underline-mix: #ffffff;
+  --mdw-highlight-underline-mix-weight: 94%;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,6 +93,8 @@
     --mdw-highlight-alpha-3: 46%;
     --mdw-highlight-alpha-hover: 40%;
     --mdw-highlight-alpha-active: 50%;
+    --mdw-highlight-underline-mix: #ffffff;
+    --mdw-highlight-underline-mix-weight: 94%;
   }
 }
 

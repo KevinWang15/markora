@@ -1440,7 +1440,12 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
               && !isMarkdownEditorSilentViewTransaction(tr)
             ) {
               const origin = getMarkdownEditorTransactionOrigin(tr);
-              if (origin !== "external" && origin !== "reset") {
+              const isExternalOrExtension =
+                Boolean(tr.getMeta("y-sync$"))
+                || origin === "external"
+                || origin === "reset"
+                || Boolean(origin?.startsWith("extension:"));
+              if (!isExternalOrExtension) {
                 const active = threads.find((t) => t.id === activeThreadId);
                 if (
                   !active
@@ -1541,23 +1546,29 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 selectionDismissedKey = null;
               }
             }
-            const ps = getPluginState(view.state);
-            const selectionForActive = next ?? (
-              !annotatable && ps.activeThreadId !== null
-                ? resolveAnnotatableSelection(view, { trimWhitespace })
-                : null
-            );
-            if (
-              ps.activeThreadId !== null
-              && selectionForActive
-              && !sameSelectionSnapshot(lastActiveCheckSelection, selectionForActive)
-            ) {
-              const active = ps.threads.find((t) => t.id === ps.activeThreadId);
-              if (!active || !selectionIntersectsThread(selectionForActive.from, selectionForActive.to, active)) {
-                dispatchMeta({ type: "set-active", threadId: null });
+            // In read-only mode ProseMirror never dispatches `tr.selectionSet`, so clear
+            // `activeThreadId` when the user drags a DOM text selection outside the active thread.
+            if (!view.editable) {
+              const ps = getPluginState(view.state);
+              const selectionForActive = next ?? (
+                !annotatable && ps.activeThreadId !== null
+                  ? resolveAnnotatableSelection(view, { trimWhitespace })
+                  : null
+              );
+              if (
+                ps.activeThreadId !== null
+                && selectionForActive
+                && !sameSelectionSnapshot(lastActiveCheckSelection, selectionForActive)
+              ) {
+                const active = ps.threads.find((t) => t.id === ps.activeThreadId);
+                if (!active || !selectionIntersectsThread(selectionForActive.from, selectionForActive.to, active)) {
+                  dispatchMeta({ type: "set-active", threadId: null });
+                }
               }
+              lastActiveCheckSelection = selectionForActive;
+            } else {
+              lastActiveCheckSelection = null;
             }
-            lastActiveCheckSelection = selectionForActive;
 
             const selectionChanged = !sameSelectionSnapshot(latestSelection, next);
             latestSelection = next;

@@ -860,7 +860,7 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
     }).not.toThrow();
   });
 
-  it("clears activeThreadId when moving cursor away, selecting other text, or clicking plain text (editing & read-only), while preserving overlap cycling and sidebar activation", () => {
+  it("clears activeThreadId when moving cursor away, selecting other text, or clicking plain text (editing & read-only), while preserving overlap cycling and sidebar activation", async () => {
     const markdown = "First alpha beta gamma line.\n\nSecond delta epsilon zeta line.";
     const comments = createCommentsExtension({
       currentUser: { name: "Ada" },
@@ -913,12 +913,17 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
     paragraphs[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(api.state.getActiveThreadId()).toBeNull();
 
-    // 6. External reconcileMarkdown preserves activeThreadId
+    // 6. External reconcileMarkdown and remote Yjs/extension transactions preserve activeThreadId
     expect(api.commands.setActiveThread("t1")).toBe(true);
     expect(editor.commands.reconcileMarkdown(`${markdown}\n\nThird line.`)).toBe(true);
     expect(api.state.getActiveThreadId()).toBe("t1");
+    const remoteTr = editor.view.state.tr
+      .setSelection(TextSelection.create(editor.view.state.doc, rOther.from))
+      .setMeta("y-sync$", { isChangeOrigin: true });
+    editor.view.dispatch(remoteTr);
+    expect(api.state.getActiveThreadId()).toBe("t1");
 
-    // 7. Read-only mode: clicking plain text outside highlights clears activeThreadId
+    // 7. Read-only mode: clicking plain text or selecting other text clears activeThreadId
     const roComments = createCommentsExtension({
       currentUser: { name: "Bob" },
       allowInReadOnly: true,
@@ -937,6 +942,23 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
     const roParas = roEditor.view.dom.querySelectorAll("p");
     roParas[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(roApi.state.getActiveThreadId()).toBeNull();
+    // Drag-selecting text in another paragraph while read-only also clears activeThreadId
+    expect(roApi.commands.setActiveThread("ro-1")).toBe(true);
+    expect(roApi.state.getActiveThreadId()).toBe("ro-1");
+    const textNode = roParas[1]!.firstChild;
+    expect(textNode).not.toBeNull();
+    const domRange = document.createRange();
+    domRange.setStart(textNode!, 0);
+    domRange.setEnd(textNode!, 6);
+    const domSel = document.getSelection();
+    domSel?.removeAllRanges();
+    domSel?.addRange(domRange);
+    document.dispatchEvent(new Event("selectionchange"));
+    roEditor.view.dom.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(roApi.state.getActiveThreadId()).toBeNull();
+    });
+    domSel?.removeAllRanges();
   });
 
   it("shows the floating action pill consistently when activating an existing highlight (editing & read-only): recolor, comment/reply, and delete", () => {
