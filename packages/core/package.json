@@ -1,6 +1,6 @@
 {
   "name": "markora",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "A hackable, Typora-style Markdown editor toolkit built to embed anywhere on the web.",
   "type": "module",
   "license": "MIT",
@@ -122,7 +122,7 @@
     "prosemirror-history": "^1.4.1",
     "prosemirror-inputrules": "^1.5.1",
     "prosemirror-keymap": "^1.2.3",
-    "prosemirror-markdown": "^1.13.2",
+    "prosemirror-markdown": "~1.13.4",
     "prosemirror-model": "^1.25.4",
     "prosemirror-schema-list": "^1.5.1",
     "prosemirror-state": "^1.4.3",

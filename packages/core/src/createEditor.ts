@@ -40,7 +40,6 @@ MarkdownEditorDestroyedError
 } from "./editorEvents";
 import { observeEditorFocus } from "./editorFocus";
 import {
-normalizeMarkdownEditorMessages,
 type MarkdownEditorMessages,
 } from "./editorMessages";
 import { createCodeBlockOuterSelectionPlugin,createCodeFenceEditingPlugin,createHeadingEditingPlugin,createHorizontalRulePlugin,createImagePlugin,createInputRuleRecoveryPlugin,createMarkBoundaryPlugin,createMarkdownRevealPlugin,type RevealMarkConfig } from "./editorPlugins";
@@ -50,13 +49,8 @@ import { createChangeContext,createTransactionDispatcher } from "./editorTransac
 import { MarkdownEditorExtensionError } from "./extensionApi";
 import { createMarkdownEditorExtensionAssembly } from "./extensionAssembly";
 import { runInitialMarkdownParse } from "./extensionErrorBoundary";
-import {
-  createDefaultMarkdownEditorPreset,
-  MARKORA_VERSION,
-} from "./extensionPresets";
-import { resolveEditorPresetWithCallouts } from "./defaultExtensionPreset";
+import { resolveEditorCodec } from "./editorCodec";
 import { createSlashCommandsExtension } from "./slash";
-import { resolveMarkdownEditorExtensions } from "./extensionResolver";
 import { assertEditorHostAvailable,claimEditorHost } from "./hostOwnership";
 import { createHostIdleScheduler } from "./idleScheduler";
 import { createImageViewFactory } from "./imageView";
@@ -65,7 +59,6 @@ import { createLinkViewFactory } from "./linkView";
 import { ManagedBlockCursor, isManagedBlockNodeFromSchema } from "./managedBlockCursor";
 import { createMarkBoundaryHelpers } from "./markBoundaryUtils";
 import {
-createMarkdownCodec,
 normalizeTableAlignment,
 type MarkdownEditorCodec,
 } from "./markdownCodec";
@@ -78,7 +71,6 @@ import { createPlaceholderPlugin } from "./placeholderPlugin";
 import { destroyProseMirrorView } from "./proseMirrorCompatibility";
 import type { MarkdownEditorResourceErrorPhase } from "./resourceApi";
 import {
-normalizeMarkdownEditorResources,
 type NormalizedMarkdownEditorResources,
 } from "./resourcePolicy";
 import { createCleanupError,disposeEditorRuntime,throwCollectedErrors } from "./runtimeErrors";
@@ -566,8 +558,6 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
 
   const shortcuts = normalizeMarkdownEditorShortcuts(shortcutOptions);
   const typing = normalizeMarkdownEditorTypingOptions(typingOptions);
-  const messages = normalizeMarkdownEditorMessages(options.messages);
-  const resources = normalizeMarkdownEditorResources(options.resources);
   let handleResourceError: (
     error: unknown,
     phase: MarkdownEditorResourceErrorPhase,
@@ -596,19 +586,13 @@ export function createEditor(options: CreateEditorOptions): MarkdownEditor {
       ]
     : extensions;
 
-  const resolvedPreset = resolveEditorPresetWithCallouts({
-    basePreset: extensionPreset,
+  const { codec, extensionResolution, messages, resources } = resolveEditorCodec({
+    extensionPreset,
     callouts,
-    defaultPreset: createDefaultMarkdownEditorPreset(),
     extensions: effectiveExtensions,
+    resources: options.resources,
+    messages: options.messages,
   });
-
-  const extensionResolution = resolveMarkdownEditorExtensions({
-    markoraVersion: MARKORA_VERSION,
-    preset: resolvedPreset,
-    extensions: effectiveExtensions,
-  });
-  const codec = createMarkdownCodec(extensionResolution.extensions, resources, messages);
   const { schema } = codec;
   const {
     handleNativeTaskControlKeyDown,

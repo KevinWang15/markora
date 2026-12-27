@@ -1,3 +1,5 @@
+export { createMarkdownEditorCodec, type MarkdownEditorCodecOptions } from "./editorCodec";
+export type { MarkdownEditorCodec } from "./markdownCodec";
 export type { MarkdownEditorClipboard, MarkdownEditorClipboardContent, MarkdownEditorClipboardSelection } from "./clipboardApi";
 export { createEditor } from "./createEditor";
 export { defaultMarkdownEditorMessages } from "./editorMessages";

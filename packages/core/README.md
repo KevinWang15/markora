@@ -317,11 +317,26 @@ function teardown() {
 
 ### Seeding, undo, cursors, and server-side Markdown conversion
 
-- **Avoiding duplicate initial content:** For local/single-client setup you may pass `initialMarkdown` to `createCollabExtension()`, which populates the fragment only if it is empty at mount. For networked rooms, wait for your provider's initial sync (`onSynced`) and call `editor.extensions.get(collab).commands.seedFromMarkdown(markdown)` (pass `{ force: true }` to overwrite).
+- **Avoiding duplicate initial content:** For local/single-client setup you may pass `initialMarkdown` to `createCollabExtension()`, which populates the fragment only if it is empty at mount. For networked rooms, designate a single initializer. Two peers seeding the same empty fragment independently can duplicate the initial text even after initial sync.
 - **Per-user undo/redo:** When `createCollabExtension()` is installed (with `undo !== false`), it automatically replaces Markora's single-user ProseMirror history with `y-prosemirror`'s `yUndoPlugin`. Both `Mod-z` / `Shift-Mod-z` and `editor.commands.undo()` / `redo()` route through per-user CRDT history. Use `collabApi.commands.stopCapturing()` to split undo groups explicitly.
 - **Remote cursors & contrast:** Cursor colors from remote awareness payloads are sanitized before rendering, and badge text automatically chooses black or white (`pickCollabContrastColor(bg)`) for contrast. Remote edits carry transaction origin `"extension:markora-collab"`, so `onChange` and `update` subscribers can distinguish remote CRDT edits from local `"user"` edits.
 - **Headless Yjs ↔ Markdown helpers:** `seedYDocFromMarkdown(codec, docOrFragment, markdown, options)` and `yFragmentToMarkdown(codec, docOrFragment, options)` convert between a `Y.XmlFragment` and canonical Markora Markdown using a compiled `MarkdownEditorCodec`.
 - **`markora/minimal`:** `createCollabExtension()` works with both root `markora` and `markora/minimal`.
+
+Use `createMarkdownEditorCodec` in Node to compile the same Markdown dialect as `createEditor`. Pass matching `extensions`, `extensionPreset`, `callouts`, `resources` and `messages` where relevant. The factory skips editor views and extension runtimes. Schema and Markdown contributions must work in your environment.
+
+```ts
+import { createMarkdownEditorCodec } from "markora";
+import { Y, seedYDocFromMarkdown, yFragmentToMarkdown } from "markora/collab";
+
+const codec = createMarkdownEditorCodec();
+const doc = new Y.Doc();
+seedYDocFromMarkdown(codec, doc, "**Hello**"); // Only for a new room
+// After applying updates, capture both representations before awaiting storage.
+const state = Y.encodeStateAsUpdate(doc);
+const markdown = yFragmentToMarkdown(codec, doc);
+doc.destroy();
+```
 
 ## Highlights & comments (`markora/comments`)
 
