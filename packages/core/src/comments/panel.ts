@@ -1,3 +1,4 @@
+import { createPanelMarkdown, type CommentMarkdownOptions } from "./markdown";
 import type { MarkdownEditor } from "../editorApi";
 import type { MarkdownEditorExtension } from "../extension-api";
 import {
@@ -53,6 +54,8 @@ export type CommentsPanelOptions = Readonly<{
   mentions?: MentionSource;
   /** Render safe inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, `@mentions`). Default: `true`. */
   richBody?: boolean;
+  /** Opt into full Markdown for new comments, replies, edits and their read-only bodies. */
+  markdown?: CommentMarkdownOptions;
   /** Show compact formatting buttons (`B`, `I`, `<>`, `@`) in the draft composer. Default: `true`. */
   formattingToolbar?: boolean;
   /** Portal container for `@mention` autocomplete popups. Defaults to ShadowRoot or `document.body`. */
@@ -64,6 +67,8 @@ export type CommentsPanelOptions = Readonly<{
 export type CommentsPanelHandle = Readonly<{
   /** Open a Google Docs–style draft composer card at the top of the panel for a selection. */
   openComposer(selection: CommentSelectionSnapshot): void;
+  /** Resolve the mounted visual composer containing a drop or paste target. */
+  editorAt(target: Node): MarkdownEditor | null;
   /** Close any open draft composer card. */
   closeComposer(): void;
   /** Change the active status filter (`"open" | "resolved" | "all"`). */
@@ -129,6 +134,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
   const { editor, comments, container } = options;
   const ownerDocument = container.ownerDocument;
   const api = editor.extensions.get(comments);
+  const markdown = options.markdown && createPanelMarkdown(options, options.markdown);
   const colors: readonly HighlightColorPreset[] =
     options.colors && options.colors.length > 0 ? options.colors : HIGHLIGHT_COLOR_PRESETS;
   const titleText = options.title ?? "Comments";
@@ -284,19 +290,21 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     const text = selection.text.replace(/\s+/g, " ").trim();
     quote.textContent = text.length > 120 ? `${text.slice(0, 120)}…` : text;
 
-    const textarea = ownerDocument.createElement("textarea");
-    textarea.className = "mdw-comment-card__textarea mdw-comment-card__draft-input";
-    textarea.rows = 3;
-    textarea.placeholder = options.mentions
-      ? "Add a comment… (**bold**, `code`, @mention)"
-      : "Add a comment… (**bold**, `code`)";
-    textarea.value = draftBody;
-    textarea.setAttribute("aria-label", "New comment");
-    bindCommentFormattingShortcuts(textarea);
-    attachMentionsIfConfigured(textarea);
+    const textarea = markdown ? null : ownerDocument.createElement("textarea");
+    if (textarea) {
+      textarea.className = "mdw-comment-card__textarea mdw-comment-card__draft-input";
+      textarea.rows = 3;
+      textarea.placeholder = options.mentions
+        ? "Add a comment… (**bold**, `code`, @mention)"
+        : "Add a comment… (**bold**, `code`)";
+      textarea.value = draftBody;
+      textarea.setAttribute("aria-label", "New comment");
+      bindCommentFormattingShortcuts(textarea);
+      attachMentionsIfConfigured(textarea);
+    }
 
     let formatBar: HTMLDivElement | null = null;
-    if (formattingToolbarEnabled) {
+    if (textarea && formattingToolbarEnabled) {
       formatBar = ownerDocument.createElement("div");
       formatBar.className = "mdw-comment-format-bar";
       formatBar.setAttribute("role", "toolbar");
@@ -376,23 +384,27 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     submitBtn.textContent = "Comment";
     submitBtn.disabled = draftBody.trim().length === 0;
 
-    textarea.addEventListener("input", () => {
+    const field = markdown?.field({
+      key: "draft", label: "New comment", placeholder: "Add a comment…", value: draftBody,
+      submit: submitBtn, change(value) { draftBody = value; },
+    });
+    textarea?.addEventListener("input", () => {
       draftBody = textarea.value;
       submitBtn.disabled = draftBody.trim().length === 0;
     });
 
     const submit = () => {
-      const clean = textarea.value.trim();
-      if (!clean) return;
+      const clean = field?.read() ?? textarea!.value.trim();
+      if (!clean.trim() || submitBtn.disabled) return;
       const author = resolveUser();
-      api.commands.createThread({
+      if (!api.commands.createThread({
         from: selection.from,
         to: selection.to,
         body: clean,
         author,
         color: draftColor,
         activate: true,
-      });
+      })) return;
       draftSelection = null;
       draftBody = "";
       shouldFocusDraft = false;
@@ -402,7 +414,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       render();
     };
 
-    textarea.addEventListener("keydown", (event) => {
+    textarea?.addEventListener("keydown", (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
         submit();
@@ -422,23 +434,23 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
     actions.append(cancelBtn, submitBtn);
     footer.append(colorRow, actions);
-    if (formatBar) {
-      card.append(quote, textarea, formatBar, footer);
-    } else {
-      card.append(quote, textarea, footer);
-    }
+    const input = field?.shell ?? textarea!;
+    card.append(quote, input);
+    if (formatBar) card.append(formatBar);
+    card.append(footer);
 
     if (shouldFocusDraft) {
       shouldFocusDraft = false;
       queueMicrotask(() => {
-        if (!destroyed && textarea.isConnected) {
+        if (!destroyed && input.isConnected) {
           scrollIntoNearestScrollableContainer(card, 10);
           const rect = card.getBoundingClientRect();
           const vh = ownerDocument.defaultView?.innerHeight ?? 768;
           if (rect.top < 0 || rect.bottom > vh) {
             card.scrollIntoView?.({ block: "nearest" });
           }
-          focusWithoutScroll(textarea);
+          if (field) field.focus();
+          else focusWithoutScroll(input);
         }
       });
     }
@@ -487,7 +499,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
     card.addEventListener("click", (event) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("button, a, textarea, input, form")) return;
+      if (target?.closest("button, a, textarea, input, form, video")) return;
       activateCard();
     });
 
@@ -640,16 +652,18 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         ) {
           const editForm = ownerDocument.createElement("form");
           editForm.className = "mdw-comment-msg__edit-form";
-          const input = ownerDocument.createElement("textarea");
-          input.className = "mdw-comment-card__textarea mdw-comment-msg__edit-input";
-          input.rows = 2;
-          input.value = editingMessage.draft;
-          input.setAttribute("aria-label", "Edit comment");
-          bindCommentFormattingShortcuts(input);
-          attachMentionsIfConfigured(input);
-          input.addEventListener("input", () => {
-            if (editingMessage) editingMessage.draft = input.value;
-          });
+          const input = markdown ? null : ownerDocument.createElement("textarea");
+          if (input) {
+            input.className = "mdw-comment-card__textarea mdw-comment-msg__edit-input";
+            input.rows = 2;
+            input.value = editingMessage.draft;
+            input.setAttribute("aria-label", "Edit comment");
+            bindCommentFormattingShortcuts(input);
+            attachMentionsIfConfigured(input);
+            input.addEventListener("input", () => {
+              if (editingMessage) editingMessage.draft = input.value;
+            });
+          }
 
           const editBtns = ownerDocument.createElement("div");
           editBtns.className = "mdw-comment-composer__actions";
@@ -668,17 +682,22 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           saveEdit.className = "mdw-comment-btn mdw-comment-btn--primary";
           saveEdit.textContent = "Save";
 
+          const field = markdown?.field({
+            key: JSON.stringify(["edit", thread.id, msg.id]),
+            label: "Edit comment", placeholder: "Edit comment…", value: editingMessage.draft,
+            submit: saveEdit, change(value) { if (editingMessage) editingMessage.draft = value; },
+          });
           editForm.addEventListener("submit", (event) => {
             event.preventDefault();
-            const next = input.value.trim();
-            if (!next) return;
-            api.commands.editComment(thread.id, msg.id, next);
+            const next = field?.read() ?? input!.value.trim();
+            if (!next.trim() || saveEdit.disabled) return;
+            if (next !== msg.body && !api.commands.editComment(thread.id, msg.id, next)) return;
             editingMessage = null;
             shouldFocusEdit = false;
             render();
           });
 
-          input.addEventListener("keydown", (event) => {
+          input?.addEventListener("keydown", (event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
               editForm.requestSubmit?.();
@@ -691,13 +710,14 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           });
 
           editBtns.append(cancelEdit, saveEdit);
-          editForm.append(input, editBtns);
+          editForm.append(field?.shell ?? input!, editBtns);
           row.append(editForm);
 
           if (shouldFocusEdit) {
             shouldFocusEdit = false;
             queueMicrotask(() => {
-              if (!destroyed && input.isConnected) {
+              if (!destroyed && field?.shell.isConnected) field.focus();
+              else if (!destroyed && input?.isConnected) {
                 focusWithoutScroll(input);
                 input.setSelectionRange(input.value.length, input.value.length);
               }
@@ -706,7 +726,9 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         } else {
           const textEl = ownerDocument.createElement("div");
           textEl.className = "mdw-comment-msg__body";
-          if (richBodyEnabled) {
+          if (markdown) {
+            markdown.renderMessage(JSON.stringify(["body", thread.id, msg.id]), msg.body, textEl);
+          } else if (richBodyEnabled) {
             textEl.append(
               renderRichCommentBody(ownerDocument, msg.body, {
                 mentions: options.mentions,
@@ -730,41 +752,50 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       const replyForm = ownerDocument.createElement("form");
       replyForm.className = "mdw-comment-card__reply";
 
-      const replyInput = ownerDocument.createElement("input");
-      replyInput.type = "text";
-      replyInput.className = "mdw-comment-card__reply-input";
-      replyInput.placeholder = thread.comments.length === 0
+      const placeholder = thread.comments.length === 0
         ? "Add a comment…"
-        : options.mentions
-          ? "Reply… (type @ to mention)"
-          : "Reply…";
-      replyInput.value = replyDrafts.get(thread.id) ?? "";
-      replyInput.setAttribute("aria-label", replyInput.placeholder);
-      attachMentionsIfConfigured(replyInput);
-
+        : options.mentions ? "Reply… (type @ to mention)" : "Reply…";
+      const value = replyDrafts.get(thread.id) ?? "";
       const sendBtn = ownerDocument.createElement("button");
       sendBtn.type = "submit";
       sendBtn.className = "mdw-comment-btn mdw-comment-btn--primary mdw-comment-btn--sm";
       sendBtn.textContent = thread.comments.length === 0 ? "Comment" : "Reply";
-      sendBtn.disabled = replyInput.value.trim().length === 0;
+      sendBtn.disabled = value.trim().length === 0;
 
-      replyInput.addEventListener("input", () => {
-        replyDrafts.set(thread.id, replyInput.value);
-        sendBtn.disabled = replyInput.value.trim().length === 0;
+      const key = JSON.stringify(["reply", thread.id]);
+      const field = markdown?.field({
+        key, label: "Reply", placeholder, value, submit: sendBtn,
+        change(text) { replyDrafts.set(thread.id, text); },
       });
+      if (field) {
+        replyForm.append(field.shell);
+      } else {
+        const input = ownerDocument.createElement("input");
+        input.type = "text";
+        input.className = "mdw-comment-card__reply-input";
+        input.placeholder = placeholder;
+        input.value = value;
+        input.setAttribute("aria-label", placeholder);
+        attachMentionsIfConfigured(input);
+        input.addEventListener("input", () => {
+          replyDrafts.set(thread.id, input.value);
+          sendBtn.disabled = input.value.trim().length === 0;
+        });
+        replyForm.append(input);
+      }
 
       replyForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        const body = replyInput.value.trim();
-        if (!body) return;
-        api.commands.addReply(thread.id, {
-          body,
-          author: resolveUser(),
-        });
+        const body = field?.read() ?? replyDrafts.get(thread.id)?.trim() ?? "";
+        if (!body.trim() || sendBtn.disabled) return;
+        if (!api.commands.addReply(thread.id, { body, author: resolveUser() })) return;
         replyDrafts.delete(thread.id);
+        if (markdown) {
+          markdown.discard(key);
+          render();
+        }
       });
-
-      replyForm.append(replyInput, sendBtn);
+      replyForm.append(sendBtn);
       card.append(replyForm);
 
       const colorBar = ownerDocument.createElement("div");
@@ -811,7 +842,8 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       }
     }
 
-    const focusToRestore = captureFocusState();
+    markdown?.begin();
+    const focusToRestore = markdown ? null : captureFocusState();
     clearAutocompletes();
     renderTabs(allThreads);
 
@@ -837,6 +869,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           ? "Select any text in the document to highlight or add a comment."
           : "No comments on this document yet.";
       bodyEl.append(empty);
+      markdown?.finish();
       return;
     }
 
@@ -844,6 +877,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       bodyEl.append(renderThreadCard(thread, activeThreadId, allowMutations));
     }
 
+    markdown?.finish();
     if (focusToRestore) {
       let targetInput: HTMLInputElement | HTMLTextAreaElement | null = null;
       if (focusToRestore.kind === "draft") {
@@ -891,8 +925,12 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
   render();
 
   return Object.freeze({
+    editorAt(target: Node) {
+      return markdown?.editorAt(target) ?? null;
+    },
     openComposer(selection: CommentSelectionSnapshot) {
       if (destroyed || !api.state.canAnnotate()) return;
+      markdown?.discard("draft");
       draftSelection = selection;
       draftBody = "";
       shouldFocusDraft = true;
@@ -919,6 +957,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       destroyed = true;
       clearAutocompletes();
       unsubscribe();
+      markdown?.destroy();
       replyDrafts.clear();
       root.remove();
     },

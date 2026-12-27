@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TextSelection } from "prosemirror-state";
+import { AllSelection, TextSelection } from "prosemirror-state";
 import { createEditor } from "../src/index";
 import { createEditor as createMinimalEditor } from "../src/minimal";
 import {
@@ -55,6 +55,128 @@ afterEach(() => {
 });
 
 describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", () => {
+
+  it("edits full Markdown in a compact reply without changing the parent document", () => {
+    const user = { name: "Ada", id: "ada" };
+    const comments = createCommentsExtension({ currentUser: user, selectionAction: false });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha beta", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    const container = createHost();
+    const panel = track(createCommentsPanel({
+      editor, comments, container, currentUser: user,
+      markdown: { createEditor }, mentions: [{ id: "bob", label: "Bob" }],
+    }));
+    expect(api.commands.createThread({ ...findTextRange(editor, "beta"), id: "one", body: "Hello", activate: true })).toBe(true);
+    const reply = () => container.querySelector<HTMLElement>(".mdw-comment-card__reply .ProseMirror")!;
+    const composer = panel.editorAt(reply())!;
+    expect(composer.view.editable).toBe(true);
+    expect(reply().closest(".mdw-comment-markdown")?.getAttribute("data-empty")).toBe("true");
+    expect(reply().querySelector("[data-placeholder]")?.getAttribute("data-placeholder")).toBe("Reply… (type @ to mention)");
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.querySelector(".mdw-comment-card__reply-input")).toBeNull();
+    const text = "Hi @bob, see [notes](https://example.org/notes)\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n![map](https://example.org/map.png)";
+    composer.commands.pasteMarkdown(text);
+    composer.flushChange();
+    const original = composer.getMarkdown();
+    expect(reply().closest(".mdw-comment-markdown")?.getAttribute("data-empty")).toBe("false");
+    expect(reply().querySelector("table")).toBeTruthy();
+    expect(reply().querySelector(".mdw-mention")).toBeTruthy();
+    // Remote changes and parent selection updates must not reset local history.
+    api.commands.addReply("one", { body: "Another message" });
+    panel.refresh();
+    expect(panel.editorAt(reply())).toBe(composer);
+    expect(composer.getMarkdown()).toBe(original);
+    reply().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ctrlKey: true }));
+    expect(api.state.getThread("one")!.comments.at(-1)?.body).toBe(original);
+    expect(composer.isDestroyed).toBe(true);
+    expect(panel.editorAt(reply())!.getMarkdown().trim()).toBe("");
+    const body = container.querySelector<HTMLElement>(".mdw-comment-msg:last-child .mdw-comment-msg__body")!;
+    expect(body.querySelector("table")).toBeTruthy();
+    expect(body.querySelector(".mdw-mention")).toBeTruthy();
+    expect(body.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("false");
+    expect(panel.editorAt(body)).toBeNull();
+    container.querySelector<HTMLButtonElement>(".mdw-comment-msg:last-child .mdw-comment-msg__action")!.click();
+    const edit = container.querySelector<HTMLElement>(".mdw-comment-msg__edit-form .ProseMirror")!;
+    expect(panel.editorAt(edit)?.getMarkdown().trim()).toBe(original);
+    expect(editor.getMarkdown()).toBe("Alpha beta");
+    const active = panel.editorAt(edit)!;
+    panel.destroy();
+    expect(active.isDestroyed).toBe(true);
+  });
+
+  it("links a select-all reply and preserves Markdown indentation in source mode", () => {
+    const comments = createCommentsExtension({ selectionAction: false });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const container = createHost();
+    const panel = track(createCommentsPanel({ editor, comments, container, markdown: { createEditor } }));
+    const api = editor.extensions.get(comments);
+    api.commands.createThread({ ...findTextRange(editor, "Alpha"), id: "one", body: "Hello", activate: true });
+    const form = container.querySelector<HTMLElement>(".mdw-comment-card__reply")!;
+    const composer = panel.editorAt(form.querySelector(".ProseMirror")!)!;
+    const { view } = composer;
+    // jsdom has no Range layout for ProseMirror's scroll-to-caret code.
+    view.setProps({ handleScrollToSelection: () => true });
+    composer.commands.pastePlainText("Route notes");
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    form.querySelector<HTMLButtonElement>('[aria-label="Insert link"]')!.click();
+    expect(composer.getMarkdown()).toMatch(/\[Route notes\]\(https:/);
+    form.querySelector<HTMLButtonElement>('[aria-label="Markdown source"]')!.click();
+    const source = form.querySelector("textarea")!;
+    source.value = "    indented code";
+    source.dispatchEvent(new Event("input"));
+    source.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, metaKey: true }));
+    expect(api.state.getThread("one")?.comments.at(-1)?.body).toBe("    indented code");
+  });
+
+  it("keeps Markdown comment fields scoped to their own uploads, length limits and source mode", async () => {
+    const comments = createCommentsExtension({ selectionAction: false });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha beta", extensions: [comments] }));
+    const container = createHost();
+    let finish!: (result: { kind: "link"; url: string; label: string }) => void;
+    const panel = track(createCommentsPanel({
+      editor, comments, container,
+      markdown: {
+        createEditor, maxLength: 100,
+        configure: ({ editable }) => editable ? {
+          resources: { assets: { allowedMimeTypes: ["*/*"], upload: () => new Promise(resolve => { finish = resolve; }) } },
+        } : {},
+      },
+    }));
+    const api = editor.extensions.get(comments);
+    const range = findTextRange(editor, "Alpha");
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, range.from, range.to)));
+    panel.openComposer({
+      ...range, text: "Alpha", quote: extractCommentQuote(editor.view.state.doc, range.from, range.to)!.quote,
+      rect: { top: 0, bottom: 10, left: 0, right: 50 },
+    });
+    const form = container.querySelector<HTMLElement>(".mdw-comment-card--draft")!;
+    const composer = panel.editorAt(form.querySelector(".ProseMirror")!)!;
+    const send = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const toggle = form.querySelector<HTMLButtonElement>('[aria-label="Markdown source"]')!;
+    toggle.click();
+    const source = form.querySelector("textarea")!;
+    source.value = "x".repeat(101);
+    source.dispatchEvent(new Event("input"));
+    expect(send.disabled).toBe(true);
+    source.value = "**Notes** ";
+    source.dispatchEvent(new Event("input"));
+    toggle.click();
+    expect(composer.getMarkdown()).toContain("**Notes**");
+    composer.assets.upload([new File(["PDF"], "notes.pdf", { type: "application/pdf" })]);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(send.disabled).toBe(true);
+    expect(toggle.disabled).toBe(true);
+    expect(editor.assets.getUploads()).toHaveLength(0);
+    panel.refresh();
+    finish({ kind: "link", url: "https://example.org/notes.pdf", label: "notes.pdf" });
+    await vi.waitFor(() => expect(composer.getMarkdown()).toContain("https://example.org/notes.pdf"));
+    const post = container.querySelector<HTMLButtonElement>('.mdw-comment-card--draft button[type="submit"]')!;
+    expect(post.disabled).toBe(false);
+    post.click();
+    expect(api.state.getThreads()[0]?.comments[0]?.body).toContain("notes.pdf");
+    expect(editor.getMarkdown()).toBe("Alpha beta");
+  });
+
   it("creates highlights and comment threads without polluting canonical Markdown", () => {
     const markdown = "# Spec\n\nAlpha **beta** gamma delta.";
     const comments = createCommentsExtension({

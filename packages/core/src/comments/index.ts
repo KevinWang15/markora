@@ -80,6 +80,7 @@ export {
   sanitizeHighlightColor,
   trimRangeWhitespace,
 } from "./anchor";
+export type { CommentMarkdownOptions } from "./markdown";
 export { createCommentsPanel } from "./panel";
 export { renderRichCommentBody } from "./richText";
 export { HIGHLIGHT_COLOR_PRESETS } from "./types";
@@ -876,7 +877,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
             const ok = commands.createThread({
               from: sel.from,
               to: sel.to,
-              body: body.trim(),
+              body,
               color: color ?? defaultColor,
               activate: true,
             });
@@ -971,13 +972,13 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 .sort((a, b) => a.createdAt - b.createdAt)
             : [];
 
-          const trimmedBody = typeof input.body === "string" ? input.body.trim() : "";
+          const initialBody = typeof input.body === "string" ? input.body : "";
           let initialComment: CommentMessage | null = null;
-          if (trimmedBody) {
+          if (initialBody.trim()) {
             initialComment = Object.freeze({
               id: createCommentId("msg"),
               author: normalizeAuthor(input.author, resolveCurrentUser()),
-              body: trimmedBody,
+              body: initialBody,
               createdAt: now,
             });
             mergedComments.push(initialComment);
@@ -1036,8 +1037,8 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
 
         addReply(threadId: string, input: AddCommentReplyInput) {
           if (!canAnnotate() || !attachedView) return false;
-          const body = typeof input?.body === "string" ? input.body.trim() : "";
-          if (!body) return false;
+          const body = typeof input?.body === "string" ? input.body : "";
+          if (!body.trim()) return false;
           const current = getPluginState(attachedView.state);
           const idx = current.threads.findIndex((t) => t.id === threadId);
           if (idx < 0) return false;
@@ -1074,8 +1075,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
 
         editComment(threadId: string, commentId: string, body: string) {
           if (!canAnnotate() || !attachedView) return false;
-          const trimmed = typeof body === "string" ? body.trim() : "";
-          if (!trimmed) return false;
+          if (typeof body !== "string" || !body.trim()) return false;
           const current = getPluginState(attachedView.state);
           const idx = current.threads.findIndex((t) => t.id === threadId);
           if (idx < 0) return false;
@@ -1083,11 +1083,11 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           const msgIdx = target.comments.findIndex((m) => m.id === commentId);
           if (msgIdx < 0) return false;
           const prevMsg = target.comments[msgIdx]!;
-          if (prevMsg.body === trimmed) return false;
+          if (prevMsg.body === body) return false;
 
           const now = Date.now();
           const nextComments = [...target.comments];
-          nextComments[msgIdx] = Object.freeze({ ...prevMsg, body: trimmed, updatedAt: now });
+          nextComments[msgIdx] = Object.freeze({ ...prevMsg, body, updatedAt: now });
           const nextThreads = [...current.threads];
           nextThreads[idx] = Object.freeze({
             ...target,
@@ -1097,13 +1097,13 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           const ok = dispatchMeta({ type: "set-threads", threads: nextThreads });
           if (ok && options.onMentioned) {
             const prevSet = new Set(extractMentionsFromText(prevMsg.body).map((h) => h.toLowerCase()));
-            const added = extractMentionsFromText(trimmed).filter((h) => !prevSet.has(h.toLowerCase()));
+            const added = extractMentionsFromText(body).filter((h) => !prevSet.has(h.toLowerCase()));
             if (added.length > 0) {
               options.onMentioned(Object.freeze({
                 threadId,
                 commentId,
                 handles: Object.freeze(added),
-                body: trimmed,
+                body,
                 author: prevMsg.author,
               }));
             }

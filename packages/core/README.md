@@ -408,9 +408,39 @@ const commentsSync = createYjsCommentsSync(doc, editor, comments);
 // Call commentsSync.destroy() before destroying the editor & Y.Doc.
 ```
 
+### Full Markdown comments and replies
+
+Supply the editor factory for compact Markora fields in new comments, replies and edits. The panel renders posted messages with the same Markdown features in read-only mode. Import the editor, comment, slash and mention styles for the features you enable.
+
+```ts
+import { createEditor } from "markora";
+import { createCommentsPanel } from "markora/comments";
+
+const panel = createCommentsPanel({
+  editor, comments, container, currentUser, mentions,
+  markdown: {
+    createEditor,
+    maxLength: 10_000, // Optional limit on serialized Markdown
+    configure: ({ editable }) => ({
+      callouts: true,
+      resources: {
+        resolveUrl,
+        assets: editable ? { upload } : undefined,
+      },
+    }),
+  },
+});
+```
+
+The empty reply stays one row high. Focus the field for formatting, tables and source mode. Enter adds a line. Ctrl/Cmd+Enter submits. Each draft has its own editor, selection, history and uploads. Only submitted Markdown becomes part of the thread.
+
+Return fresh extensions and UI controllers from `configure` for each instance. The panel supplies a mention extension using its directory. Parent editor state and collaboration plugins are never copied. The host controls URL resolution, upload availability and file storage. Pending and failed uploads block submission until completed, retried or dismissed.
+
+For custom file drop confirmation, intercept files in capture and call `panel.editorAt(target)` with the target node. After confirmation, check the same editor is still active before calling its `assets.upload(files)`. Previews and source mode return null.
+
 ### Rich comment bodies & `@mentions` in comments
 
-Comment messages safely render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications (inline code spans like `` `@ada` `` are automatically ignored). Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
+Without the `markdown` option, comment messages render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications (inline code spans like `` `@ada` `` are automatically ignored). Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
 
 ## Inline suggestions / tracked changes (`markora/suggestions`)
 

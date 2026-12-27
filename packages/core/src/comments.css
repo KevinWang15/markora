@@ -778,3 +778,127 @@ button.mdw-comment-mention:hover {
   font-family: var(--mdw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10.5px;
 }
+
+/* Full Markdown comments keep the input's resting size and grow with the draft. */
+.mdw-comment-markdown,
+.mdw-comment-markdown-body {
+  --mdw-editor-min-block-size: 0;
+  --mdw-editor-padding: 0;
+  --mdw-editor-background: transparent;
+  --mdw-editor-radius: 0;
+  --mdw-focus-ring-width: 0px;
+  --mdw-table-cell-min-inline-size: 5rem;
+  --mdw-table-cell-padding-inline: .45rem;
+  --mdw-table-cell-padding-block: .35rem;
+  --mdw-block-spacing: .55em;
+  --mdw-document-font-size: 13px;
+  --mdw-document-line-height: 1.5;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: auto;
+}
+.mdw-comment-markdown [hidden] { display: none; }
+.mdw-comment-markdown {
+  flex: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--mdw-color-border, #d0d7de);
+  background: var(--mdw-color-surface-subtle, #f6f8fa);
+  border-radius: 7px;
+  color: var(--mdw-color-text, #1f2328);
+}
+.mdw-comment-markdown:focus-within {
+  border-color: var(--mdw-color-focus, #0969da);
+  box-shadow: 0 0 0 2px var(--mdw-color-focus-soft, rgba(9,105,218,.18));
+  background: var(--mdw-color-surface, #fff);
+}
+.mdw-comment-markdown__canvas,
+.mdw-comment-markdown__source {
+  box-sizing: border-box;
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 9px;
+  cursor: text;
+}
+.mdw-comment-markdown__canvas .ProseMirror,
+.mdw-comment-markdown-body.mdw-host .ProseMirror { border: none; }
+.mdw-comment-markdown__canvas .ProseMirror { min-height: 1.5em; }
+.mdw-comment-markdown__canvas .ProseMirror:focus-visible { box-shadow: none; }
+.mdw-comment-markdown__canvas .mdw-placeholder { position: relative; }
+.mdw-comment-markdown__canvas .ProseMirror .mdw-placeholder::before {
+  position: absolute;
+  inset-inline: 0;
+  height: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.mdw-comment-markdown__source {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  font: 12px/1.5 var(--mdw-font-mono, monospace);
+  border: none;
+  outline: none;
+  resize: vertical;
+}
+.mdw-comment-markdown-body { overflow-x: auto; }
+.mdw-comment-markdown__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 4px;
+  border-top: 1px solid var(--mdw-color-border, #eaeef2);
+}
+.mdw-comment-markdown[data-empty="true"]:not(:focus-within) .mdw-comment-markdown__tools { display: none; }
+.mdw-comment-markdown__tools button, .mdw-comment-markdown__status button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 23px;
+  height: 25px;
+  padding: 3px;
+  background: none;
+  border: 0;
+  color: var(--mdw-color-muted, #57606a);
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+}
+.mdw-comment-markdown__tools svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mdw-comment-markdown__tools button:is(:hover,[aria-pressed="true"]),
+.mdw-comment-markdown__status button:hover {
+  background: var(--mdw-color-accent-soft, #ddf4ff);
+  color: var(--mdw-color-accent, #0969da);
+}
+.mdw-comment-markdown__tools button:last-child { margin-inline-start: auto; }
+/* One compact queue for every file kind, including images with inline controls. */
+.mdw-comment-markdown__canvas .ProseMirror .mdw-upload-placeholder { display: none !important; }
+.mdw-comment-markdown__status:not(:empty) {
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--mdw-color-danger, #cf222e);
+  border-top: 1px solid var(--mdw-color-border, #eaeef2);
+}
+.mdw-comment-markdown__status > div { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.mdw-comment-markdown__status [data-uploading] { color: var(--mdw-color-muted, #57606a); }
+.mdw-comment-markdown__status span { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+.mdw-comment-markdown__status button { color: var(--mdw-color-accent, #0969da); }
+.mdw-comment-card__reply:has(.mdw-comment-markdown) { align-items: flex-start; }
+.mdw-comment-card__reply .mdw-comment-markdown + button { margin-top: 3px; }

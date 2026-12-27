@@ -1,10 +1,10 @@
+import { insertEditableLink } from "../insertEditableLink";
 import {
   Decoration,
   DecorationSet,
   NodeSelection,
   Plugin,
   PluginKey,
-  TextSelection,
   defineMarkdownEditorExtension,
   type EditorState,
   type EditorView,
@@ -274,26 +274,6 @@ function hasAlertsExtension(editor: MarkdownEditor): boolean {
   return editor.extensions.has("markora-extension-alerts");
 }
 
-function insertEditableLink({ editor, view }: SlashCommandRunContext): boolean {
-  const linkMarkType = view.state.schema.marks.link;
-  if (!linkMarkType) return false;
-  const label = "Link";
-  const from = view.state.selection.from;
-  const insertTr = view.state.tr.insertText(label, from, view.state.selection.to);
-  insertTr.setSelection(TextSelection.create(insertTr.doc, from, from + label.length));
-  view.dispatch(insertTr.scrollIntoView());
-  if (!editor.commands.setLink("https://example.com")) {
-    return false;
-  }
-  // Collapse caret inside the new link so `editor.ui.editLink()` finds the active mark.
-  const collapsedPos = Math.min(from + label.length, view.state.doc.content.size);
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, collapsedPos)));
-  if (editor.ui) {
-    editor.ui.editLink();
-  }
-  return true;
-}
-
 function insertEditableImage({ editor, view }: SlashCommandRunContext): boolean {
   const beforePos = view.state.selection.from;
   const inserted = editor.commands.insertImage({
@@ -377,7 +357,7 @@ export function createDefaultSlashCommands(): readonly SlashCommandItem[] {
       keywords: "url href hyperlink anchor",
       icon: "link",
       tone: "blue",
-      run: insertEditableLink,
+      run: ({ editor }) => insertEditableLink(editor),
     },
     {
       id: "task-list",
