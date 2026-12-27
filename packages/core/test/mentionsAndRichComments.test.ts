@@ -115,6 +115,79 @@ describe("markora/mentions & rich comment bodies", () => {
     expect(editor.extensions.get(mentions).state.getMentionsInDoc().map((m) => m.handle)).toEqual(["ada"]);
   });
 
+  it("uses provider ranking, Unicode search and synchronous rendering across editor and comments", async () => {
+    const handle = "a".repeat(40);
+    const search = vi.fn(async (_query: string, _signal: AbortSignal) => TEAM);
+    const source = { search, resolve: (name: string) => name === "ada" ? TEAM[0]! : null };
+    const mentions = createMentionsExtension({ items: source });
+    const markdown = "Hello @ada, @" + handle + ".";
+    const editor = track(createEditor({ element: createHost(), extensions: [mentions], markdown }));
+    const host = createHost();
+    host.append(renderRichCommentBody(document, markdown, { mentions: source }));
+    expect(editor.extensions.get(mentions).state.getMentionsInDoc().map(m => m.id)).toEqual(["u-ada", handle]);
+    expect(host.querySelectorAll(".mdw-comment-mention")).toHaveLength(2);
+    expect(extractMentionsFromText(markdown)).toEqual(["ada", handle]);
+    expect(search).not.toHaveBeenCalled();
+
+    const end = editor.view.state.doc.content.size - 1;
+    const tr = editor.view.state.tr.insertText(" @林", end);
+    editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 3)));
+    await vi.waitFor(() => expect(document.querySelectorAll(".mdw-mention-menu__item")).toHaveLength(3));
+    expect(search.mock.calls[0]![0]).toBe("林");
+    const active = editor.view.dom.getAttribute("aria-activedescendant");
+    expect(document.getElementById(active!)?.textContent).toContain("Ada Lovelace");
+    editor.extensions.get(mentions).commands.close();
+    expect(editor.view.dom.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("cancels on trigger removal and teardown, blocks stale selection and reports provider states", async () => {
+    const input = document.createElement("input");
+    document.body.append(input);
+    let finish!: (items: readonly MentionItem[]) => void;
+    let signal!: AbortSignal;
+    const ac = track(attachMentionAutocomplete(input, {
+      items: {
+        search(query, request) {
+          signal = request;
+          if (!query) return TEAM;
+          if (query === "none") return [];
+          if (query === "error") return Promise.reject(new Error("internal"));
+          return new Promise(resolve => { finish = resolve; });
+        },
+        emptyMessage: "No matches here",
+        errorMessage: "Unavailable",
+      },
+    }));
+    const type = (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+    };
+    type("@");
+    expect(document.querySelectorAll(".mdw-mention-menu__item")).toHaveLength(3);
+    type("@a");
+    expect(document.querySelector(".mdw-mention-menu__item")).toBeNull();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+    input.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(input.value).toBe("@a");
+    type("");
+    expect(signal.aborted).toBe(true);
+    finish(TEAM);
+    await Promise.resolve();
+    expect(ac.isOpen()).toBe(false);
+    type("@none");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("No matches here");
+    type("@error");
+    await Promise.resolve();
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Unavailable");
+    type("@b");
+    ac.destroy();
+    expect(signal.aborted).toBe(true);
+    finish(TEAM);
+    await Promise.resolve();
+    expect(document.querySelector(".mdw-mention-menu")).toBeNull();
+  });
+
   it("renders rich Markdown comment bodies safely (bold, italic, strike, code, links, lists, @mentions) and blocks XSS", () => {
     const clicked: string[] = [];
     const host = createHost();

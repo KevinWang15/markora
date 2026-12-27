@@ -480,10 +480,15 @@ import {
 import "markora/styles.css";
 import "markora/mentions.css";
 
+// Arrays and local search functions also work. Use a provider for a remote directory.
+const directory = {
+  search: (query: string, signal: AbortSignal) => searchDirectory(query, signal),
+  emptyMessage: "No matching people",
+  errorMessage: "Could not load people",
+};
+
 const mentions = createMentionsExtension({
-  // Accepts a static MentionItem[] or a sync/async search function
-  // (stale async responses are canceled automatically as the user types):
-  items: async (query) => searchDirectory(query),
+  items: directory,
   maxResults: 8,
   insertSpace: true,
   onSelect: (item) => notifyMentioned(item),
@@ -502,12 +507,14 @@ mentionsApi.commands.setItems(updatedDirectory);
 
 // Reuse the exact same autocomplete on any standalone <textarea> or <input>:
 const inputAutocomplete = attachMentionAutocomplete(commentTextarea, {
-  items: async (query) => searchDirectory(query),
+  items: directory,
   onSelect: (item) => console.log("Picked", item.handle),
 });
 const mentionedHandles = extractMentionsFromText(commentTextarea.value);
 // Later: inputAutocomplete.destroy();
 ```
+
+A **MentionProvider** can be shared by the editor, comment panel, selection popover and standalone fields. Its search receives an abort signal for each query. The picker preserves provider ranking and applies the result limit. Optional synchronous resolve(handle) supplies metadata for saved mentions without starting a search. When the query changes or closes, pending results become ineligible for selection even if the host ignores cancellation.
 
 - **Commands (`editor.extensions.get(mentions).commands`):** `setItems`, `insertMention`, `close`, `setEnabled`.
 - **State (`editor.extensions.get(mentions).state`):** `isOpen`, `isEnabled`, `getActiveState`, `getMentionsInDoc`.

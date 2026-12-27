@@ -1,6 +1,9 @@
 import { focusWithoutScroll } from "../overlayTheme";
 import {
   findMentionByHandle,
+  MENTION_BEFORE,
+  MENTION_AFTER,
+  MENTION_HANDLE_START,
   sanitizeMentionColor,
   type MentionItem,
   type MentionSource,
@@ -33,16 +36,6 @@ function sanitizeLinkHref(raw: string): string | null {
 
 function isWordChar(ch: string | undefined): boolean {
   return Boolean(ch && /[a-zA-Z0-9_]/.test(ch));
-}
-
-function isMentionBoundary(ch: string | undefined): boolean {
-  if (!ch) return true;
-  return /[\s([{"'*_~\u2014\u2013\u201c\u2018\uff08\uff0c\u3002\u3001:,;]/u.test(ch);
-}
-
-function isMentionEndBoundary(ch: string | undefined): boolean {
-  if (!ch) return true;
-  return /[\s)\]}"'*_~.,;:!?\u2014\u2013\u201d\u2019\uff09\uff0c\u3002\u3001\uff1a\uff1b\uff01\uff1f]/u.test(ch);
 }
 
 function findBalancedCloseParen(text: string, openParenIdx: number): number {
@@ -239,14 +232,14 @@ function appendInlineMarkdown(
     }
 
     // 7. @mention pill (never matching emails or @scope/pkg; never nesting <button> inside <a>)
-    if (ch === "@" && isMentionBoundary(text[cursor - 1])) {
+    if (ch === "@" && (cursor === 0 || MENTION_BEFORE.test(text[cursor - 1]!))) {
       const rest = text.slice(cursor + 1);
-      const match = /^([a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,30}[a-zA-Z0-9])?)/.exec(rest);
+      const match = MENTION_HANDLE_START.exec(rest);
       if (match) {
         const handle = match[1]!;
         const end = cursor + 1 + handle.length;
         const nextChar = text[end];
-        if (nextChar !== "/" && nextChar !== "@" && isMentionEndBoundary(nextChar)) {
+        if (!nextChar || MENTION_AFTER.test(nextChar)) {
           flushPlain(cursor);
           const known = findMentionByHandle(options.mentions, handle);
           const accent = sanitizeMentionColor(known?.color);

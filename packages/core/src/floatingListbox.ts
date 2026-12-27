@@ -234,6 +234,7 @@ export function createFloatingListboxController<TItem>(
 export type AutocompleteMenuKeyDownOptions = Readonly<{
   isOpen: boolean;
   itemCount: number;
+  pending?: boolean;
   hasSelectableActiveItem: boolean;
   isComposing?: boolean;
   lastCompositionEndAt?: number;
@@ -288,6 +289,12 @@ export function handleAutocompleteMenuKeyDown(
   if (event.key === "Escape") {
     consume();
     options.onClose();
+    return true;
+  }
+
+  // Do not submit a surrounding reply form while autocomplete is searching.
+  if (options.pending && event.key === "Enter") {
+    consume();
     return true;
   }
 

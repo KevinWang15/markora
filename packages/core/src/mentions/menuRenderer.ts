@@ -7,6 +7,8 @@ import {
   type MentionMenuRenderer,
 } from "./types";
 
+let nextMenuId = 0;
+
 function getInitials(label: string): string {
   const parts = label.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
@@ -87,11 +89,18 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
     position: { minWidth: 240, fallbackWidth: 264, maxHeight: 268 },
   });
 
+  const anchor = options.anchorElement;
+  const menuId = "mdw-mentions-" + ++nextMenuId;
   let lastItems: readonly MentionItem[] | null = null;
   let lastLoading = false;
+  let lastMessage: string | undefined;
   let lastTrigger: string | null = null;
 
   const teardown = () => {
+    if (anchor.getAttribute("aria-controls") === menuId) {
+      anchor.removeAttribute("aria-controls");
+      anchor.removeAttribute("aria-activedescendant");
+    }
     listbox.teardown();
     lastItems = null;
     lastLoading = false;
@@ -110,40 +119,43 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
       return teardown;
     }
 
-    if (!state.loading && state.items.length === 0 && !options.emptyMessage) {
+    if (!state.loading && state.items.length === 0 && !state.message && !options.emptyMessage) {
       teardown();
       return teardown;
     }
 
     const menuEl = listbox.ensureElement();
+    menuEl.id = menuId;
+    menuEl.setAttribute("aria-busy", String(state.loading));
+    anchor.setAttribute("aria-controls", menuId);
     listbox.syncTheme();
 
     const needsRebuild =
       lastLoading !== state.loading
+      || lastMessage !== state.message
       || lastTrigger !== state.trigger
       || !sameMentionItems(lastItems, state.items);
 
     if (needsRebuild) {
       lastItems = state.items;
       lastLoading = state.loading;
+      lastMessage = state.message;
       lastTrigger = state.trigger;
       menuEl.replaceChildren();
       const buttons: HTMLButtonElement[] = [];
 
-      if (state.loading && state.items.length === 0) {
-        const loadingEl = ownerDoc.createElement("div");
-        loadingEl.className = "mdw-mention-menu__empty";
-        loadingEl.textContent = "Searching…";
-        menuEl.append(loadingEl);
-      } else if (state.items.length === 0) {
-        const emptyEl = ownerDoc.createElement("div");
-        emptyEl.className = "mdw-mention-menu__empty";
-        emptyEl.textContent = options.emptyMessage ?? "No matches";
-        menuEl.append(emptyEl);
+      if (state.items.length === 0) {
+        const status = ownerDoc.createElement("div");
+        status.className = "mdw-mention-menu__empty";
+        status.setAttribute("role", "status");
+        status.textContent = state.loading ? "Searching…" : state.message ?? options.emptyMessage ?? "No matches";
+        menuEl.append(status);
       } else {
         state.items.forEach((item) => {
           const btn = ownerDoc.createElement("button");
           btn.type = "button";
+          btn.id = menuId + "-" + buttons.length;
+          btn.tabIndex = -1;
           btn.className = "mdw-mention-menu__item";
           btn.setAttribute("role", "option");
           btn.setAttribute("aria-selected", "false");
@@ -202,6 +214,9 @@ export function createDefaultMentionMenuRenderer(options: Readonly<{
 
     listbox.position(state.coords);
     listbox.applyActiveIndex(state.activeIndex);
+    const active = listbox.getButtons()[state.activeIndex];
+    if (active) anchor.setAttribute("aria-activedescendant", active.id);
+    else anchor.removeAttribute("aria-activedescendant");
     return teardown;
   };
 }

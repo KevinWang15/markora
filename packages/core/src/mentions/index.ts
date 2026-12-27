@@ -1,3 +1,4 @@
+import { createMentionLookup } from "./lookup";
 import {
   Plugin,
   PluginKey,
@@ -12,6 +13,9 @@ import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
 import { isEventInside } from "../overlayTheme";
 import { createDefaultMentionMenuRenderer } from "./menuRenderer";
 import {
+  MENTION_BEFORE,
+  MENTION_AFTER,
+  MENTION_HANDLE_START,
   DEFAULT_MENTION_TRIGGER,
   detectMentionQuery,
   extractMentionsFromText,
@@ -29,6 +33,7 @@ import {
   type MentionQueryMatch,
   type MentionRange,
   type MentionSource,
+  type MentionProvider,
   type MentionsCommands,
   type MentionsExtensionOptions,
   type MentionsState,
@@ -61,6 +66,7 @@ export {
   type MentionQueryMatch,
   type MentionRange,
   type MentionSource,
+  type MentionProvider,
   type MentionsCommands,
   type MentionsExtensionOptions,
   type MentionsState,
@@ -69,16 +75,6 @@ export {
 export type MentionsExtension = ReturnType<typeof createMentionsExtension>;
 
 const mentionsPluginKey = new PluginKey("markora-mentions");
-
-function isMentionBoundaryChar(ch: string | undefined): boolean {
-  if (!ch) return true;
-  return /[\s([{"'*_~\u2014\u2013\u201c\u2018\uff08\uff0c\u3002\u3001:,;]/u.test(ch);
-}
-
-function isMentionEndBoundaryChar(ch: string | undefined): boolean {
-  if (!ch) return true;
-  return /[\s)\]}"'*_~.,;:!?\u2014\u2013\u201d\u2019\uff09\uff0c\u3002\u3001\uff1a\uff1b\uff01\uff1f]/u.test(ch);
-}
 
 function measureCaretCoords(view: EditorView, pos: number): MentionCoords {
   try {
@@ -177,7 +173,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
           createRule(namespace) {
             const tokenName = namespace.token("mention");
             const triggerCode = trigger.charCodeAt(0);
-            const handleRe = /^([a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,30}[a-zA-Z0-9])?)/;
             return (state, silent) => {
               const pos = state.pos;
               if (pos + trigger.length >= state.posMax) return false;
@@ -186,10 +181,10 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
 
               // Never match emails (`me@ke.wang`) or mid-word `@`.
               const prevChar = pos > 0 ? state.src[pos - 1] : undefined;
-              if (!isMentionBoundaryChar(prevChar)) return false;
+              if (prevChar && !MENTION_BEFORE.test(prevChar)) return false;
 
               const afterTrigger = state.src.slice(pos + trigger.length, state.posMax);
-              const match = handleRe.exec(afterTrigger);
+              const match = MENTION_HANDLE_START.exec(afterTrigger);
               if (!match) return false;
 
               const handle = match[1]!;
@@ -197,7 +192,7 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
               const nextChar = endPos < state.posMax ? state.src[endPos] : undefined;
               // Never match scoped npm package names (`@markora/react-ui`) or chained triggers (`@a@b`).
               if (nextChar === "/" || nextChar === trigger[0]) return false;
-              if (!isMentionEndBoundaryChar(nextChar)) return false;
+              if (nextChar && !MENTION_AFTER.test(nextChar)) return false;
 
               if (!silent) {
                 const known = findMentionByHandle(options.items, handle);
@@ -250,11 +245,18 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
       let attachedEditor: MarkdownEditor | null = null;
       let activeState: MentionActiveState | null = null;
       let dismissedPos: number | null = null;
-      let requestId = 0;
+      const lookup = createMentionLookup(maxResults, options.emptyMessage, (next) => {
+        if (!attachedView || attachedView.isDestroyed) return;
+        for (const item of next?.items ?? []) {
+          resolvedCache.set(resolveMentionHandle(item).toLowerCase(), item);
+        }
+        renderMenu(next);
+      });
       let menuRenderer: MentionMenuRenderer | null = null;
       let menuCleanup: (() => void) | null = null;
 
       const renderMenu = (next: MentionActiveState | null) => {
+        if (!next) lookup.cancel();
         const wasOpen = activeState !== null;
         activeState = next;
         if (menuRenderer) {
@@ -330,7 +332,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
       const selectMention = (item: MentionItem) => {
         const current = activeState;
         dismissedPos = null;
-        requestId += 1;
         renderMenu(null);
         if (!current) return;
         if (insertMentionNode(item, current.range) && attachedEditor) {
@@ -370,85 +371,7 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         }
 
         const coords = measureCaretCoords(view, from);
-        const currentReq = ++requestId;
-
-        if (Array.isArray(itemSource)) {
-          const filtered = filterMentions(match.query, itemSource, maxResults);
-          if (filtered.length === 0 && !options.emptyMessage) {
-            renderMenu(null);
-            return;
-          }
-          renderMenu(Object.freeze({
-            trigger,
-            query: match.query,
-            range: Object.freeze({ from, to }),
-            items: filtered,
-            loading: false,
-            activeIndex: 0,
-            coords,
-          }));
-          return;
-        }
-
-        const resolver = itemSource as (query: string) => readonly MentionItem[] | Promise<readonly MentionItem[]>;
-        const raw = resolver(match.query);
-        if (Array.isArray(raw)) {
-          const filtered = filterMentions(match.query, raw, maxResults);
-          if (filtered.length === 0 && !options.emptyMessage) {
-            renderMenu(null);
-            return;
-          }
-          renderMenu(Object.freeze({
-            trigger,
-            query: match.query,
-            range: Object.freeze({ from, to }),
-            items: filtered,
-            loading: false,
-            activeIndex: 0,
-            coords,
-          }));
-          return;
-        }
-
-        renderMenu(Object.freeze({
-          trigger,
-          query: match.query,
-          range: Object.freeze({ from, to }),
-          items: activeState?.items ?? Object.freeze([]),
-          loading: true,
-          activeIndex: 0,
-          coords,
-        }));
-
-        void Promise.resolve(raw)
-          .then((resolved) => {
-            if (currentReq !== requestId || !attachedView || attachedView.isDestroyed) return;
-            const filtered = filterMentions(
-              match.query,
-              Array.isArray(resolved) ? resolved : [],
-              maxResults,
-            );
-            if (filtered.length === 0 && !options.emptyMessage) {
-              renderMenu(null);
-              return;
-            }
-            for (const candidate of filtered) {
-              resolvedCache.set(resolveMentionHandle(candidate).toLowerCase(), candidate);
-            }
-            renderMenu(Object.freeze({
-              trigger,
-              query: match.query,
-              range: Object.freeze({ from, to }),
-              items: filtered,
-              loading: false,
-              activeIndex: 0,
-              coords: measureCaretCoords(attachedView, from),
-            }));
-          })
-          .catch(() => {
-            if (currentReq !== requestId) return;
-            renderMenu(null);
-          });
+        lookup.search(itemSource, { query: match.query, trigger, range: { from, to }, coords });
       };
 
       const commands: MentionsCommands = {
@@ -467,7 +390,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
           return ok;
         },
         close() {
-          requestId += 1;
           if (activeState) {
             dismissedPos = activeState.range.from;
             renderMenu(null);
@@ -478,7 +400,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         setEnabled(nextEnabled: boolean) {
           enabled = Boolean(nextEnabled);
           if (!enabled && activeState) {
-            requestId += 1;
             renderMenu(null);
           }
           return true;
@@ -515,6 +436,7 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
         return handleAutocompleteMenuKeyDown(event, {
           isOpen: true,
           itemCount: current.items.length,
+          pending: current.loading,
           hasSelectableActiveItem: current.activeIndex >= 0 && current.activeIndex < current.items.length,
           isComposing: view.composing,
           lastCompositionEndAt,
@@ -571,7 +493,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
           return {
             update(currentView, prevState) {
               if (!currentView.editable && activeState) {
-                requestId += 1;
                 renderMenu(null);
                 return;
               }
@@ -583,7 +504,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
               }
             },
             destroy() {
-              requestId += 1;
               renderMenu(null);
             },
           };
@@ -638,7 +558,6 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
           const handleOutsidePointer = (event: Event) => {
             if (!activeState) return;
             if (isEventInside(event, [view.dom], ".mdw-mention-menu")) return;
-            requestId += 1;
             renderMenu(null);
           };
 
@@ -657,7 +576,7 @@ export function createMentionsExtension(options: MentionsExtensionOptions) {
           ownerWin?.addEventListener("resize", handleReposition);
 
           lifecycle.addCleanup(() => {
-            requestId += 1;
+            lookup.cancel();
             view.dom.removeEventListener("click", handleDomClick);
             ownerDoc.removeEventListener("pointerdown", handleOutsidePointer, true);
             ownerWin?.removeEventListener("scroll", handleReposition, true);

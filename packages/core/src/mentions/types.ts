@@ -19,7 +19,18 @@ export type MentionItem = Readonly<{
   metadata?: Readonly<Record<string, unknown>>;
 }>;
 
+/** Only autocomplete searches. Rendering existing mentions never initiates a provider search. */
+export type MentionProvider = Readonly<{
+  /** Return ranked candidates. The picker limits the result count without re-filtering. */
+  search(query: string, signal: AbortSignal): readonly MentionItem[] | Promise<readonly MentionItem[]>;
+  /** Synchronous metadata lookup for existing handles, e.g. from a local cache. */
+  resolve?(handle: string): MentionItem | null;
+  emptyMessage?: string | null;
+  errorMessage?: string;
+}>;
+
 export type MentionSource =
+  | MentionProvider
   | readonly MentionItem[]
   | ((query: string) => readonly MentionItem[] | Promise<readonly MentionItem[]>);
 
@@ -41,6 +52,8 @@ export type MentionActiveState = Readonly<{
   range: MentionRange;
   items: readonly MentionItem[];
   loading: boolean;
+  /** Status text for an empty result or failed search. */
+  message?: string;
   activeIndex: number;
   coords: MentionCoords;
 }>;
@@ -71,7 +84,7 @@ export type DocumentMention = Readonly<{
 }>;
 
 export type MentionsExtensionOptions = Readonly<{
-  /** Sync array or sync/async search function returning mention candidates. */
+  /** Static items, a search function, or an abortable provider. */
   items: MentionSource;
   /** Trigger character. Default: `"@"`. */
   trigger?: string;
@@ -151,10 +164,17 @@ export function resolveMentionHandle(item: Pick<MentionItem, "id" | "handle" | "
   const cleaned = candidate
     .replace(/\s+/g, "-")
     .replace(/[^a-zA-Z0-9._-]/g, "")
-    .replace(/^[._-]+|[._-]+$/g, "")
-    .slice(0, 32);
+    .replace(/^[._-]+/g, "")
+    .slice(0, 64)
+    .replace(/\.+$/g, "");
   return cleaned || "user";
 }
+
+/** Keep Markdown, rich comment bodies and text extraction on the same token grammar. */
+const MENTION_HANDLE = /[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,62}[a-zA-Z0-9_-])?/;
+export const MENTION_HANDLE_START = new RegExp("^(" + MENTION_HANDLE.source + ")");
+export const MENTION_BEFORE = /[\s([{"'*_~\u2014\u2013\u201c\u2018\uff08\uff0c\u3002\u3001:,;]/u;
+export const MENTION_AFTER = /[\s)\]}"'*_~.,;:!?\u2014\u2013\u201d\u2019\uff09\uff0c\u3002\u3001\uff1a\uff1b\uff01\uff1f]/u;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
@@ -172,7 +192,7 @@ export function detectMentionQuery(
   if (!trigger) return null;
   const escaped = escapeRegex(trigger);
   const pattern = new RegExp(
-    `(?:^|[\\s([{"'*_~\\u2014\\u2013\\u201c\\u2018\\uff08\\uff0c\\u3002\\u3001:,;])(${escaped}([a-zA-Z0-9._-]{0,32}))$`,
+    `(?:^|${MENTION_BEFORE.source})(${escaped}([\\p{L}\\p{M}\\p{N}._-]{0,64}))$`,
     "u",
   );
   const match = pattern.exec(textBeforeCaret);
@@ -197,7 +217,7 @@ export function extractMentionsFromText(
   const withoutCode = text.replace(/`[^`\n]+`/g, " ");
   const escaped = escapeRegex(trigger);
   const regex = new RegExp(
-    `(?:^|[\\s([{"'*_~\\u2014\\u2013\\u201c\\u2018\\uff08\\uff0c\\u3002\\u3001:,;])(${escaped}([a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,30}[a-zA-Z0-9])?))(?=$|[\\s)\\]}"'*_~.,;:!?\\u2014\\u2013\\u201d\\u2019\\uff09\\uff0c\\u3002\\u3001\\uff1a\\uff1b\\uff01\\uff1f])`,
+    `(?:^|${MENTION_BEFORE.source})(${escaped}(${MENTION_HANDLE.source}))(?=$|${MENTION_AFTER.source})`,
     "gu",
   );
   const seen = new Set<string>();
@@ -265,11 +285,16 @@ export function findMentionByHandle(
   let list: readonly MentionItem[] | null = null;
   if (Array.isArray(items)) {
     list = items;
+  } else if ("search" in items) {
+    return items.resolve?.(target) ?? null;
   } else if (typeof items === "function") {
     try {
       const res = items(target);
       if (Array.isArray(res)) {
         list = res;
+      } else {
+        // An asynchronous search cannot provide a synchronous match.
+        void Promise.resolve(res).catch(() => {});
       }
     } catch {
       return null;

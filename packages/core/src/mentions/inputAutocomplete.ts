@@ -1,10 +1,10 @@
+import { createMentionLookup } from "./lookup";
 import { handleAutocompleteMenuKeyDown } from "../floatingListbox";
 import { focusWithoutScroll, isEventInside } from "../overlayTheme";
 import { createDefaultMentionMenuRenderer } from "./menuRenderer";
 import {
   DEFAULT_MENTION_TRIGGER,
   detectMentionQuery,
-  filterMentions,
   resolveMentionHandle,
   type MentionActiveState,
   type MentionCoords,
@@ -33,6 +33,30 @@ export type InputMentionAutocompleteHandle = Readonly<{
 
 function measureInputCoords(el: HTMLTextAreaElement | HTMLInputElement): MentionCoords {
   const rect = el.getBoundingClientRect();
+  const doc = el.ownerDocument;
+  // A tall, scrolled textarea can span the viewport. Anchor to its current line
+  // by mirroring the same wrapping and typography outside the document flow.
+  if (el.tagName === "TEXTAREA" && rect.height > 100 && doc.defaultView) {
+    const style = doc.defaultView.getComputedStyle(el);
+    const mirror = doc.createElement("div");
+    const marker = doc.createElement("span");
+    mirror.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;overflow:hidden;box-sizing:border-box";
+    for (const key of ["font", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "textIndent",
+      "textAlign", "direction", "padding", "whiteSpace", "overflowWrap", "wordBreak"] as const) {
+      mirror.style[key] = style[key];
+    }
+    mirror.style.left = rect.left + el.clientLeft + "px";
+    mirror.style.top = rect.top + el.clientTop - el.scrollTop + "px";
+    mirror.style.width = el.clientWidth + "px";
+    const caret = el.selectionStart ?? 0;
+    mirror.textContent = el.value.slice(0, caret);
+    marker.textContent = "\u200b";
+    mirror.append(marker, el.value.slice(caret));
+    doc.body.append(mirror);
+    const pos = marker.getBoundingClientRect();
+    mirror.remove();
+    return { left: pos.left - el.scrollLeft, right: pos.right - el.scrollLeft, top: pos.top, bottom: pos.bottom };
+  }
   return Object.freeze({
     left: rect.left,
     top: rect.top,
@@ -69,11 +93,12 @@ export function attachMentionAutocomplete(
   let destroyed = false;
   let activeState: MentionActiveState | null = null;
   let dismissedFrom: number | null = null;
-  let requestId = 0;
+  const lookup = createMentionLookup(maxResults, options.emptyMessage, (next) => renderState(next));
   let lastCompositionEndAt = 0;
   let rendererCleanup: (() => void) | null = null;
 
   const renderState = (next: MentionActiveState | null) => {
+    if (!next) lookup.cancel();
     activeState = next;
     const cleanup = renderer({
       state: next,
@@ -92,7 +117,6 @@ export function attachMentionAutocomplete(
   };
 
   const close = () => {
-    requestId += 1;
     if (activeState) {
       dismissedFrom = activeState.range.from;
     }
@@ -113,10 +137,12 @@ export function attachMentionAutocomplete(
     // Dismiss at `from` before dispatching synthetic `input` so selecting with
     // `insertSpace: false` or before an existing space does not immediately reopen the menu.
     dismissedFrom = from;
-    requestId += 1;
     renderState(null);
 
-    input.value = nextValue;
+    // Dispatch a real value change even when a controlled input tracks its own setter.
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
+    if (setter) setter.call(input, nextValue);
+    else input.value = nextValue;
     focusWithoutScroll(input);
     input.setSelectionRange(nextCaret, nextCaret);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -124,7 +150,7 @@ export function attachMentionAutocomplete(
   };
 
   const evaluate = () => {
-    if (destroyed || !input.isConnected) return;
+    if (destroyed || !input.isConnected || input.readOnly || input.disabled) return;
     const caret = input.selectionStart;
     const selEnd = input.selectionEnd;
     if (caret === null || selEnd === null || caret !== selEnd) {
@@ -149,79 +175,7 @@ export function attachMentionAutocomplete(
     }
 
     const coords = measureInputCoords(input);
-    const currentReq = ++requestId;
-
-    if (Array.isArray(options.items)) {
-      const filtered = filterMentions(match.query, options.items, maxResults);
-      if (filtered.length === 0 && !options.emptyMessage) {
-        renderState(null);
-        return;
-      }
-      renderState(Object.freeze({
-        trigger,
-        query: match.query,
-        range: Object.freeze({ from, to }),
-        items: filtered,
-        loading: false,
-        activeIndex: 0,
-        coords,
-      }));
-      return;
-    }
-
-    const resolver = options.items as (query: string) => readonly MentionItem[] | Promise<readonly MentionItem[]>;
-    const rawResult = resolver(match.query);
-    if (Array.isArray(rawResult)) {
-      const filtered = filterMentions(match.query, rawResult, maxResults);
-      if (filtered.length === 0 && !options.emptyMessage) {
-        renderState(null);
-        return;
-      }
-      renderState(Object.freeze({
-        trigger,
-        query: match.query,
-        range: Object.freeze({ from, to }),
-        items: filtered,
-        loading: false,
-        activeIndex: 0,
-        coords,
-      }));
-      return;
-    }
-
-    // Async source: show loading state immediately if menu was already open, then resolve.
-    renderState(Object.freeze({
-      trigger,
-      query: match.query,
-      range: Object.freeze({ from, to }),
-      items: activeState?.items ?? Object.freeze([]),
-      loading: true,
-      activeIndex: 0,
-      coords,
-    }));
-
-    void Promise.resolve(rawResult)
-      .then((resolved) => {
-        if (destroyed || currentReq !== requestId) return;
-        const filtered = filterMentions(match.query, Array.isArray(resolved) ? resolved : [], maxResults);
-        if (filtered.length === 0 && !options.emptyMessage) {
-          renderState(null);
-          return;
-        }
-        renderState(Object.freeze({
-          trigger,
-          query: match.query,
-          range: Object.freeze({ from, to }),
-          items: filtered,
-          loading: false,
-          activeIndex: 0,
-          coords: measureInputCoords(input),
-        }));
-      })
-      .catch(() => {
-        if (destroyed || currentReq !== requestId) return;
-        renderState(null);
-      });
+    lookup.search(options.items, { query: match.query, trigger, range: { from, to }, coords });
   };
 
   const handleKeyDown = (rawEvent: Event) => {
@@ -231,6 +185,7 @@ export function attachMentionAutocomplete(
     handleAutocompleteMenuKeyDown(event, {
       isOpen: true,
       itemCount: current.items.length,
+      pending: current.loading,
       hasSelectableActiveItem: current.activeIndex >= 0 && current.activeIndex < current.items.length,
       lastCompositionEndAt,
       stopImmediate: true,
@@ -250,6 +205,14 @@ export function attachMentionAutocomplete(
         }
       },
     });
+  };
+
+  const handleInput = (event: Event) => {
+    if ((event as InputEvent).isComposing) {
+      if (activeState) renderState(null);
+      return;
+    }
+    evaluate();
   };
 
   const handleCompositionEnd = () => {
@@ -291,7 +254,7 @@ export function attachMentionAutocomplete(
     }
   };
 
-  input.addEventListener("input", evaluate);
+  input.addEventListener("input", handleInput);
   input.addEventListener("click", evaluate);
   input.addEventListener("keyup", handleKeyUp);
   input.addEventListener("keydown", handleKeyDown, true);
@@ -307,8 +270,8 @@ export function attachMentionAutocomplete(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      requestId += 1;
-      input.removeEventListener("input", evaluate);
+      lookup.cancel();
+      input.removeEventListener("input", handleInput);
       input.removeEventListener("click", evaluate);
       input.removeEventListener("keyup", handleKeyUp);
       input.removeEventListener("keydown", handleKeyDown, true);
