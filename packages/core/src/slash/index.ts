@@ -3,6 +3,8 @@ import {
   Decoration,
   DecorationSet,
   NodeSelection,
+  TextSelection,
+  closeHistory,
   Plugin,
   PluginKey,
   defineMarkdownEditorExtension,
@@ -82,6 +84,8 @@ export type SlashCommandSource =
     }>) => readonly SlashCommandItem[]);
 
 export type SlashCommandActiveState = Readonly<{
+  /** Set for menus opened by openAfterBlock, where no trigger was typed. */
+  blockPos?: number;
   query: string;
   range: SlashCommandRange;
   items: readonly SlashCommandItem[];
@@ -134,7 +138,7 @@ export type SlashCommandsOptions = Readonly<{
   portalRoot?: HTMLElement | ShadowRoot;
   /** Headless hook: supply a custom UI renderer instead of the built-in popover. */
   renderMenu?: SlashCommandMenuRenderer;
-  /** Text shown when no items match the query. Pass `null` (default) to hide the menu when empty. */
+  /** Text for no matches. By default typed triggers hide the menu and explicit block menus show a hint. */
   emptyMessage?: string | null;
   /** Initial enabled state (can also be toggled dynamically via `commands.setEnabled`). Default: `true`. */
   enabled?: boolean;
@@ -154,6 +158,9 @@ export type SlashCommandsCommands = Readonly<{
   unregisterItem(id: string): boolean;
   /** Insert the trigger at the current caret (if needed) to open the slash menu programmatically. */
   open(): boolean;
+  /** Open without editing. The chosen command runs in an empty paragraph after the
+   * top-level block at this document position, or in that block if already empty. */
+  openAfterBlock(position: number): boolean;
   /** Close the currently open slash menu (dismissing it at the current trigger position). */
   close(): boolean;
   /** Enable or disable slash command triggering without recreating the editor. */
@@ -539,7 +546,23 @@ function mergeItems(
   return merged.map((entry) => entry.item);
 }
 
+type SlashMatch = Readonly<{ query: string; range: SlashCommandRange; blockPos?: number }>;
+
+function insertionTarget(state: EditorState, pos: number) {
+  const { doc, schema } = state;
+  if (!Number.isInteger(pos) || pos < 0 || pos >= doc.content.size) return null;
+  const $pos = doc.resolve(pos);
+  const block = $pos.nodeAfter;
+  const paragraph = schema.nodes.paragraph;
+  if ($pos.depth !== 0 || !block || !paragraph) return null;
+  if (block.type === paragraph && !block.content.size) return { at: pos, insert: false };
+  const index = $pos.index() + 1;
+  if (!doc.canReplaceWith(index, index, paragraph)) return null;
+  return { at: pos + block.nodeSize, insert: true };
+}
+
 type SlashPluginMeta = Readonly<{
+  blockMenu?: SlashMatch | null;
   activeIndex?: number;
   dismissedPos?: number | null;
   enabled?: boolean;
@@ -549,7 +572,7 @@ type SlashPluginMeta = Readonly<{
 type SlashPluginInternalState = Readonly<{
   enabled: boolean;
   dismissedPos: number | null;
-  match: Readonly<{ query: string; range: SlashCommandRange }> | null;
+  match: SlashMatch | null;
   activeIndex: number;
 }>;
 
@@ -649,7 +672,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         state: EditorState,
         isEditable: boolean,
         isComposing: boolean,
-      ): Readonly<{ query: string; range: SlashCommandRange }> | null => {
+      ): SlashMatch | null => {
         if (!enabled || !isEditable || isComposing) return null;
         const { selection } = state;
         if (!selection.empty) return null;
@@ -680,7 +703,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         const pState = slashPluginKey.getState(view.state);
         const dismissPos = dismiss ? (pState?.match?.range.from ?? pState?.dismissedPos ?? null) : null;
         const tr = view.state.tr
-          .setMeta(slashPluginKey, { dismissedPos: dismissPos } satisfies SlashPluginMeta)
+          .setMeta(slashPluginKey, { dismissedPos: dismissPos, blockMenu: null } satisfies SlashPluginMeta)
           .setMeta("addToHistory", false);
         view.dispatch(tr);
         return true;
@@ -699,10 +722,30 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
         const editor = attachedEditor;
         const view = attachedView;
         const current = activeState;
-        if (!editor || !view || view.isDestroyed || !current) return;
+        if (!editor || !view || view.isDestroyed || !view.editable || view.composing || !current) return;
+        const match = slashPluginKey.getState(view.state)?.match;
+        if (!match) return;
         if (item.isEnabled && !item.isEnabled({ editor, state: view.state })) return;
 
-        let triggerDeleted = false;
+        // Opening and dismissing the gutter menu must never create a document
+        // edit. Only prepare a paragraph once a command has been chosen.
+        let range = current.range;
+        const fromBlock = match.blockPos !== undefined;
+        if (match.blockPos !== undefined) {
+          const target = insertionTarget(view.state, match.blockPos);
+          if (!target) return;
+          const tr = view.state.tr;
+          if (target.insert) closeHistory(tr).insert(target.at, view.state.schema.nodes.paragraph!.create());
+          const caret = target.at + 1;
+          tr.setSelection(TextSelection.create(tr.doc, caret));
+          tr.setMeta(slashPluginKey, { blockMenu: null } satisfies SlashPluginMeta);
+          view.dispatch(tr);
+          if (!view.state.doc.eq(tr.doc) || !view.state.selection.eq(tr.selection)) return;
+          range = Object.freeze({ from: caret, to: caret });
+          view.focus();
+        }
+
+        let triggerDeleted = fromBlock;
         const deleteTrigger = () => {
           if (triggerDeleted || view.isDestroyed) return;
           triggerDeleted = true;
@@ -719,10 +762,9 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           }
         };
 
-        if (!item.keepTrigger) {
-          deleteTrigger();
-        } else {
-          closeMenu(true);
+        if (!fromBlock) {
+          if (item.keepTrigger) closeMenu(true);
+          else deleteTrigger();
         }
 
         options.onSelect?.(item);
@@ -730,7 +772,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           editor,
           view,
           query: current.query,
-          range: current.range,
+          range,
           deleteTrigger,
         });
       };
@@ -744,24 +786,8 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           ? pState.match
           : null;
 
-        if (!match || !view.editable || view.composing) {
-          activeState = null;
-          renderer({
-            state: null,
-            editor,
-            select: executeItem,
-            setActiveIndex,
-            close: () => { closeMenu(true); },
-          });
-          if (wasOpen) {
-            wasOpen = false;
-            options.onClose?.();
-          }
-          return;
-        }
-
-        const items = computeItems(editor, view.state, match.query);
-        if (items.length === 0 && !emptyMessage) {
+        const items = match && view.editable && !view.composing ? computeItems(editor, view.state, match.query) : null;
+        if (!match || !items || (match.blockPos === undefined && items.length === 0 && !emptyMessage)) {
           activeState = null;
           renderer({
             state: null,
@@ -779,11 +805,14 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
 
         let coords: SlashCommandActiveState["coords"];
         try {
-          const rect = view.coordsAtPos(match.range.to);
+          const block = match.blockPos === undefined ? null : view.nodeDOM(match.blockPos);
+          const rect = block?.nodeType === 1
+            ? (block as Element).getBoundingClientRect()
+            : view.coordsAtPos(match.range.to);
           coords = Object.freeze({
             left: rect.left,
             top: rect.top,
-            bottom: rect.bottom,
+            bottom: block ? Math.min(rect.bottom, rect.top + 28) : rect.bottom,
             right: rect.right,
           });
         } catch {
@@ -802,8 +831,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           }
         }
         const nextActive: SlashCommandActiveState = Object.freeze({
-          query: match.query,
-          range: match.range,
+          ...match,
           items,
           activeIndex: clampedIndex,
           coords,
@@ -891,6 +919,18 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
           view.focus();
           return true;
         },
+        openAfterBlock(position) {
+          const view = attachedView;
+          if (!enabled || !view || view.isDestroyed || !view.editable || view.composing) return false;
+          const target = insertionTarget(view.state, position);
+          if (!target) return false;
+          view.focus();
+          const blockMenu = { blockPos: position, query: "", range: { from: target.at, to: target.at } };
+          view.dispatch(view.state.tr
+            .setMeta(slashPluginKey, { blockMenu, dismissedPos: null, activeIndex: 0 } satisfies SlashPluginMeta)
+            .setMeta("addToHistory", false));
+          return Boolean(activeState);
+        },
         close: () => closeMenu(true),
         setEnabled(nextEnabled) {
           enabled = Boolean(nextEnabled);
@@ -914,9 +954,22 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
       const handleSlashKeyDown = (view: EditorView, event: KeyboardEvent): boolean => {
         if (!activeState || !attachedEditor) return false;
         const { items, activeIndex } = activeState;
+        const match = slashPluginKey.getState(view.state)?.match;
+        if (match?.blockPos !== undefined && !event.defaultPrevented && !event.isComposing
+          && !view.composing && !event.altKey && !event.metaKey && !event.ctrlKey
+          && (event.key === "Backspace" || event.key === "Delete" || event.key.length === 1)) {
+          event.preventDefault();
+          if (event.key === "Delete") return true;
+          const query = event.key === "Backspace" ? match.query.slice(0, -1) : (match.query + event.key).slice(0, 32);
+          view.dispatch(view.state.tr
+            .setMeta(slashPluginKey, { blockMenu: { ...match, query } } satisfies SlashPluginMeta)
+            .setMeta("addToHistory", false));
+          return true;
+        }
         return handleAutocompleteMenuKeyDown(event, {
           isOpen: true,
           itemCount: items.length,
+          pending: match?.blockPos !== undefined && activeIndex < 0,
           hasSelectableActiveItem: activeIndex >= 0,
           isComposing: view.composing,
           lastCompositionEndAt,
@@ -955,8 +1008,14 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
                 const meta = tr.getMeta(slashPluginKey) as SlashPluginMeta | undefined;
                 const nextEnabled = meta?.enabled ?? prev.enabled;
                 const view = attachedView;
+                // An explicit block menu has no trigger in the document. Never
+                // carry its target across edits, selection changes or a reset.
+                const blockMenu = meta && "blockMenu" in meta ? meta.blockMenu
+                  : prev.match?.blockPos !== undefined && view?.editable && !tr.docChanged && !tr.selectionSet
+                    ? prev.match
+                    : null;
                 const match = nextEnabled
-                  ? detectFromEditorState(
+                  ? blockMenu ?? detectFromEditorState(
                       newState,
                       view ? view.editable : true,
                       view ? view.composing : false,
@@ -997,6 +1056,7 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
                   !pState
                   || !pState.enabled
                   || !pState.match
+                  || pState.match.blockPos !== undefined
                   || pState.match.query.length > 0
                   || pState.dismissedPos === pState.match.range.from
                 ) {
@@ -1023,6 +1083,13 @@ export function createSlashCommandsExtension(options: SlashCommandsOptions = {})
                 // interaction ArrowUp/ArrowDown/Escape around managed blocks)
                 // whenever the slash menu is visibly open.
                 keydown: handleSlashKeyDown,
+                // The original caret may be in a different block. Do not let
+                // browser text input edit it while filtering a block menu.
+                beforeinput(_view, event) {
+                  if (activeState?.blockPos === undefined) return false;
+                  event.preventDefault();
+                  return true;
+                },
                 compositionend() {
                   lastCompositionEndAt = Date.now();
                   queueMicrotask(() => {

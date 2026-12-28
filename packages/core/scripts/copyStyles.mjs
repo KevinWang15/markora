@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -193,4 +193,5 @@ await Promise.all([
   writeFile(mentionsOutputPath, mentions),
   writeFile(suggestionsOutputPath, suggestions),
   writeFile(slashOutputPath, slash),
+  copyFile(resolve(packageRoot, "src/block-handles.css"), resolve(packageRoot, "dist/block-handles.css")),
 ]);

@@ -1,6 +1,6 @@
 {
   "name": "markora",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "A hackable, Typora-style Markdown editor toolkit built to embed anywhere on the web.",
   "type": "module",
   "license": "MIT",
@@ -52,6 +52,11 @@
       "types": "./dist/suggestions.d.ts",
       "import": "./dist/suggestions.js"
     },
+    "./block-handles": {
+      "types": "./dist/block-handles.d.ts",
+      "import": "./dist/block-handles.js"
+    },
+    "./block-handles.css": "./dist/block-handles.css",
     "./slash": {
       "types": "./dist/slash.d.ts",
       "import": "./dist/slash.js"
@@ -89,7 +94,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css src/alerts.css src/slash.css src/collab.css src/comments.css src/mentions.css src/suggestions.css",
+    "dev": "node ../../scripts/dev-package.mjs src/styles.css src/themes.css src/alerts.css src/block-handles.css src/slash.css src/collab.css src/comments.css src/mentions.css src/suggestions.css",
     "build": "node ./scripts/cleanDist.mjs && tsc -p tsconfig.json && node ./scripts/copyStyles.mjs && node ../../scripts/fix-node-esm-specifiers.mjs dist",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack": "npm pack",
@@ -164,6 +169,7 @@
     "./dist/comments.css",
     "./dist/mentions.css",
     "./dist/suggestions.css",
+    "./dist/block-handles.css",
     "./dist/slash.css"
   ]
 }

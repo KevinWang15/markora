@@ -54,17 +54,19 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
 
   let renderedItems: readonly SlashCommandItem[] | null = null;
   let renderedShowGroups: boolean | null = null;
+  let renderedFilter = "";
 
   const teardownMenu = () => {
     listbox.teardown();
     renderedItems = null;
     renderedShowGroups = null;
+    renderedFilter = "";
   };
 
   return ({ state, editor, select, setActiveIndex }) => {
     listbox.setHandlers({ select, setActiveIndex });
 
-    if (!state || (state.items.length === 0 && !options.emptyMessage)) {
+    if (!state || (state.blockPos === undefined && state.items.length === 0 && !options.emptyMessage)) {
       teardownMenu();
       return;
     }
@@ -72,12 +74,15 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
     const el = listbox.ensureElement();
     listbox.syncTheme();
 
+    const filter = state.blockPos === undefined ? "" : state.query;
+    const filterChanged = filter !== renderedFilter;
+    renderedFilter = filter;
     if (state.items.length === 0) {
-      if (renderedItems === null || renderedItems.length > 0) {
+      if (renderedItems === null || renderedItems.length > 0 || filterChanged) {
         el.replaceChildren();
         const empty = options.ownerDocument.createElement("div");
         empty.className = "mdw-slash-empty";
-        empty.textContent = options.emptyMessage ?? "";
+        empty.textContent = options.emptyMessage ?? (filter ? `No matches for “${filter}”` : "No commands available");
         el.append(empty);
         renderedItems = [];
         renderedShowGroups = null;
@@ -89,11 +94,18 @@ export function createDefaultSlashMenuRenderer(options: Readonly<{
 
     const showGroups = state.query.trim().length === 0;
     const needsRebuild =
-      renderedShowGroups !== showGroups
+      filterChanged
+      || renderedShowGroups !== showGroups
       || !sameRenderedItemList(renderedItems, state.items);
 
     if (needsRebuild) {
       el.replaceChildren();
+      if (filter) {
+        const query = options.ownerDocument.createElement("div");
+        query.className = "mdw-slash-group-label";
+        query.textContent = filter;
+        el.append(query);
+      }
       const buttons: HTMLButtonElement[] = [];
       let lastGroup: string | null = null;
 

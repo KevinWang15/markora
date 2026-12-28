@@ -449,6 +449,7 @@ function remapThreadsForTransaction(
   if (threads.length === 0) return threads;
 
   const { fullReanchor, hasInsertion, replacedSpans } = inspectTransactionChanges(tr, oldDoc);
+  let movedBlocks: Map<ProseMirrorNode, number> | undefined;
   let sharedIndex: ReturnType<typeof buildDocTextIndex> | null = null;
   const getIndex = () => {
     if (!sharedIndex) sharedIndex = buildDocTextIndex(newDoc);
@@ -506,8 +507,30 @@ function remapThreadsForTransaction(
       });
     }
 
-    const mappedFrom = Math.max(0, Math.min(newDoc.content.size, tr.mapping.map(thread.from, 1)));
-    const mappedTo = Math.max(0, Math.min(newDoc.content.size, tr.mapping.map(thread.to, -1)));
+    let mappedFrom = Math.max(0, Math.min(newDoc.content.size, tr.mapping.map(thread.from, 1)));
+    let mappedTo = Math.max(0, Math.min(newDoc.content.size, tr.mapping.map(thread.to, -1)));
+
+    // Moving a block (including undo) is a delete + insert. Step maps
+    // collapse its ranges, but the exact immutable node survives. Never
+    // transfer a highlight just because another block has the same text.
+    let moved = false;
+    if (hasInsertion && mappedTo <= mappedFrom && thread.from < thread.to) {
+      const start = oldDoc.resolve(thread.from);
+      if (start.depth && thread.to <= start.end(1)) {
+        if (!movedBlocks) {
+          const positions = new Map<ProseMirrorNode, number>();
+          newDoc.forEach((block, pos) => positions.set(block, positions.has(block) ? -1 : pos));
+          movedBlocks = positions;
+        }
+        const at = movedBlocks.get(start.node(1));
+        if (at !== undefined && at >= 0) {
+          const delta = at - start.before(1);
+          mappedFrom = thread.from + delta;
+          mappedTo = thread.to + delta;
+          moved = true;
+        }
+      }
+    }
 
     const mappedLiveText = mappedTo > mappedFrom
       ? newDoc.textBetween(mappedFrom, mappedTo, "\n", LEAF_TEXT)
@@ -556,7 +579,7 @@ function remapThreadsForTransaction(
 
     let nextQuote = thread.quote;
     let nextOffsetHint = thread.offsetHint;
-    if (mappedLiveText !== thread.quote.text) {
+    if (moved || mappedLiveText !== thread.quote.text) {
       const refreshed = extractCommentQuote(newDoc, mappedFrom, mappedTo, {
         contextChars: DEFAULT_QUOTE_CONTEXT_CHARS,
       });

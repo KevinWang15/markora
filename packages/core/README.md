@@ -54,6 +54,7 @@ This README describes the `0.1.x` API. The published `markora` package ships the
 | `markora/comments` | `markora/comments.css` | Optional Google Docs–style highlights and comment threads (works in editing and read-only modes, zero Yjs dependency, four overlap policies, portable text-quote re-anchoring, rich Markdown comment bodies, `@mentions`, floating selection popover, and optional sidebar panel). |
 | `markora/suggestions` | `markora/suggestions.css` | Optional Google Docs–style Suggesting mode / tracked changes (`<ins>`/`<del>` native ProseMirror marks, clean canonical Markdown projection, CJK/IME reconciliation, click-to-accept/reject popover, and optional sidebar panel). |
 | `markora/mentions` | `markora/mentions.css` | Optional extensible `@mention` autocomplete for the editor (`createMentionsExtension`) and standalone `<textarea>`/`<input>` elements (`attachMentionAutocomplete`), round-tripping to clean `@handle` Markdown. |
+| `markora/block-handles` | `markora/block-handles.css` | Optional drag grip and insert button for top-level blocks. |
 | `markora/slash` | `markora/slash.css` | Extensible `/` command menu extension, default command set, icons, and filtering helpers (for `markora/minimal` or direct extension composition). |
 | `markora/alerts` | `markora/alerts.css` | GitHub-style callout blocks extension and localization messages (already active by default in root `markora`; import explicitly for `markora/minimal`). |
 | `markora/themes` | `markora/themes.css` | Eight scoped built-in themes, `defineTheme`, and `createThemeController`. |
@@ -147,6 +148,40 @@ editor.extensions.get(alerts).commands.setKind("caution");
 
 Callout styling exposes `--mdw-alert-*` custom properties for host theming.
 
+## Optional block handles
+
+Install the extension only in editors that need a gutter. The drag grip works on its own.
+Enable slash commands to add the plus button, including any custom commands.
+
+```ts
+import { createEditor } from "markora";
+import { createBlockHandlesExtension } from "markora/block-handles";
+import "markora/styles.css";
+import "markora/block-handles.css";
+
+const handles = createBlockHandlesExtension({ enabled: false });
+const editor = createEditor({
+  element: document.querySelector<HTMLElement>("#editor")!,
+  slashCommands: true,
+  extensions: [handles],
+});
+
+// When the user opts in
+editor.extensions.get(handles).commands.setEnabled(true);
+```
+
+Hover over a block or press Alt+F10 in the editor. Tab to the grip and use ↑ or ↓,
+or drag to the insertion line. Each move reorders one top-level block, including
+the contents of a list, table or quote. Escape, losing pointer capture or a concurrent
+edit cancels the drag. The controls unmount in read-only mode. Use `addLabel` and
+`moveLabel` for translated button labels.
+
+The plus button uses `openAfterBlock(position)` from the slash extension. Pass the
+document offset immediately before the block. Choosing a command creates a paragraph
+below the block or reuses an empty paragraph. The command receives a collapsed range
+and `deleteTrigger()` has no effect. Dismissing the menu leaves the document and undo
+history unchanged. Custom renderers can check `state.blockPos` to identify this mode.
+
 ## Extensible slash commands
 
 Enable the built-in `/` command menu with `slashCommands: true` (styles are already included in `markora/styles.css`), or pass a `SlashCommandsOptions` object to extend, override, filter, or completely replace commands:
@@ -201,7 +236,7 @@ const editor = createEditor({
 
 ### Runtime registration, custom UI, and `markora/minimal`
 
-Compose `createSlashCommandsExtension()` directly from `markora/slash` (or root `markora`) when you want typed runtime commands (`registerItem`, `registerItems`, `unregisterItem`, `open`, `close`, `setEnabled`), state queries (`isOpen`, `isEnabled`, `getActiveState`, `getItems`), headless menu rendering via `renderMenu`, or `markora/minimal` support:
+Compose `createSlashCommandsExtension()` directly from `markora/slash` (or root `markora`) when you want typed runtime commands (`registerItem`, `registerItems`, `unregisterItem`, `open`, `openAfterBlock`, `close`, `setEnabled`), state queries (`isOpen`, `isEnabled`, `getActiveState`, `getItems`), headless menu rendering via `renderMenu`, or `markora/minimal` support:
 
 ```ts
 import { createEditor } from "markora/minimal";

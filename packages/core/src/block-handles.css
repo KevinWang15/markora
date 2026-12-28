@@ -1,0 +1,84 @@
+.mdw-host[data-mdw-block-handles] {
+  --mdw-block-gutter: 54px;
+  position: relative;
+}
+
+.mdw-host[data-mdw-block-handles] > .ProseMirror {
+  margin-inline-start: var(--mdw-block-gutter);
+}
+
+.mdw-block-handles:not([hidden]) {
+  display: flex;
+  justify-content: flex-end;
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: 0;
+  width: var(--mdw-block-gutter);
+  box-sizing: border-box;
+  padding-inline-end: 4px;
+  gap: 2px;
+  user-select: none;
+}
+
+.mdw-block-handles > button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mdw-editor-color, inherit);
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.mdw-block-handles > button[hidden] { display: none; }
+
+.mdw-block-handles > button:enabled:is(:hover, :focus-visible, :active) {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.mdw-block-handles > button:focus-visible {
+  outline: 2px solid var(--mdw-color-focus, #0969da);
+}
+
+.mdw-block-handles > .mdw-block-grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.mdw-block-grip::before {
+  content: "";
+  width: 10px;
+  height: 15px;
+  background: radial-gradient(circle, currentColor 1.4px, transparent 1.7px) 0 0 / 5px 5px;
+}
+
+.mdw-block-add::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: linear-gradient(currentColor 0 0) center / 100% 1.5px no-repeat,
+    linear-gradient(currentColor 0 0) center / 1.5px 100% no-repeat;
+}
+
+.mdw-block-handles > .mdw-block-grip:active { cursor: grabbing; }
+
+.mdw-block-drop {
+  position: absolute;
+  z-index: 2;
+  inset-inline: var(--mdw-block-gutter) 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--mdw-color-focus, #0969da);
+  pointer-events: none;
+}
+
+.mdw-block-handles > .mdw-block-grip:disabled {
+  opacity: 0.25;
+  cursor: default;
+}

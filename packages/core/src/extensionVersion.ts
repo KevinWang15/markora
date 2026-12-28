@@ -1,1 +1,1 @@
-export const MARKORA_VERSION = "0.1.30" as const;
+export const MARKORA_VERSION = "0.1.31" as const;
