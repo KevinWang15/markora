@@ -1,3 +1,4 @@
+import type { CommentActionOptions, CommentActions, CommentMutation } from "./actions";
 import { createPanelMarkdown, type CommentMarkdownOptions } from "./markdown";
 import type { MarkdownEditor } from "../editorApi";
 import type { MarkdownEditorExtension } from "../extension-api";
@@ -36,19 +37,11 @@ const CHECK_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="no
 const REOPEN_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
 const CLOSE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
 
-/** User intent only. Identity, persistence and reconciliation belong to the host. */
-export type CommentPanelMutation =
-  | { type: "createThread"; selection: CommentSelectionSnapshot; color: HighlightColor; body: string }
-  | { type: "reply"; threadId: string; body: string }
-  | { type: "editMessage"; threadId: string; messageId: string; body: string }
-  | { type: "deleteMessage"; threadId: string; messageId: string }
-  | { type: "setStatus"; threadId: string; status: CommentThread["status"] }
-  | { type: "setColor"; threadId: string; color: HighlightColor }
-  | { type: "deleteThread"; threadId: string };
+export type CommentPanelMutation = CommentMutation;
 
-export type CommentsPanelOptions = Readonly<{
+export type CommentsPanelOptions = CommentActionOptions & Readonly<{
   editor: MarkdownEditor;
-  comments: MarkdownEditorExtension<CommentsCommands, CommentsState, unknown>;
+  comments: MarkdownEditorExtension<CommentsCommands, CommentsState, CommentActions>;
   container: HTMLElement;
   /** Current user identity (used for reply authorship and edit/delete permissions). */
   currentUser?: CommentAuthor | (() => CommentAuthor);
@@ -58,18 +51,6 @@ export type CommentsPanelOptions = Readonly<{
   title?: string;
   /** Highlight colors available in the draft composer and card color menu. */
   colors?: readonly HighlightColorPreset[];
-  /** Optional custom permission check for editing/deleting an existing message. */
-  canEditMessage?: (message: CommentMessage, thread: CommentThread) => boolean;
-  /** Defaults to canEditMessage. */
-  canDeleteMessage?: (message: CommentMessage, thread: CommentThread) => boolean;
-  canDeleteThread?: (thread: CommentThread) => boolean;
-  canChangeThreadColor?: (thread: CommentThread) => boolean;
-  /**
-   * Controlled panel. Replaces local mutation commands. Apply accepted state with
-   * loadThreads/replaceThreads. Return true to clear the submitted draft, false to keep it.
-   */
-  onMutation?: (action: CommentPanelMutation) => Promise<boolean>;
-  onMutationError?: (error: unknown) => void;
   /** Optional `@mention` directory/search source for composer/reply autocomplete & pills. */
   mentions?: MentionSource;
   /** Render safe inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, `@mentions`). Default: `true`. */
@@ -154,6 +135,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
   const { editor, comments, container } = options;
   const ownerDocument = container.ownerDocument;
   const api = editor.extensions.get(comments);
+  const actions = api.storage;
   const markdown = options.markdown && createPanelMarkdown(options, options.markdown);
   const colors: readonly HighlightColorPreset[] =
     options.colors && options.colors.length > 0 ? options.colors : HIGHLIGHT_COLOR_PRESETS;
@@ -202,42 +184,24 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
   };
 
   const canEditMsg = (msg: CommentMessage, thread: CommentThread): boolean => {
-    if (options.canEditMessage) return options.canEditMessage(msg, thread);
+    const check = actions.get("canEditMessage");
+    if (check) return check(msg, thread);
     const me = resolveUser();
     if (me.id && msg.author.id) return me.id === msg.author.id;
     return me.name.trim().toLowerCase() === msg.author.name.trim().toLowerCase();
   };
 
-  // Keep the guard across re-renders caused by incoming changes. An unrelated
-  // thread remains interactive while a request is pending.
-  const pending = new Set<string | null>();
   function busy(card: HTMLElement, id: string | null) {
-    if (!pending.has(id)) return;
+    if (!actions.isPending(id)) return;
     card.inert = true;
     card.setAttribute("aria-busy", "true");
   }
 
-  function mutate(action: CommentPanelMutation, local: () => boolean, accepted?: () => void) {
-    if (destroyed || !api.state.canAnnotate()) return;
-    if (!options.onMutation) {
-      if (local()) accepted?.();
-      return;
-    }
-    const key = action.type === "createThread" ? null : action.threadId;
-    if (pending.has(key)) return;
-    pending.add(key);
-    render();
-    const submit = options.onMutation;
-    void (async () => {
-      try {
-        if (await submit(action) && !destroyed) accepted?.();
-      } catch (error) {
-        if (!destroyed) options.onMutationError?.(error);
-      } finally {
-        pending.delete(key);
-        render();
-      }
-    })();
+  function mutate(action: CommentMutation, local: () => boolean, accepted?: () => void) {
+    if (destroyed || editor.isDestroyed) return;
+    actions.mutate(api.state, action, local, () => {
+      if (!destroyed && !editor.isDestroyed) accepted?.();
+    });
   }
 
   const root = ownerDocument.createElement("aside");
@@ -416,8 +380,8 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       colorRow.append(dot);
     }
 
-    const actions = ownerDocument.createElement("div");
-    actions.className = "mdw-comment-composer__actions";
+    const buttons = ownerDocument.createElement("div");
+    buttons.className = "mdw-comment-composer__actions";
 
     const cancelBtn = ownerDocument.createElement("button");
     cancelBtn.type = "button";
@@ -479,8 +443,8 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       submit();
     });
 
-    actions.append(cancelBtn, submitBtn);
-    footer.append(colorRow, actions);
+    buttons.append(cancelBtn, submitBtn);
+    footer.append(colorRow, buttons);
     const input = field?.shell ?? textarea!;
     card.append(quote, input);
     if (formatBar) card.append(formatBar);
@@ -596,9 +560,9 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         mutate({ type: "deleteThread", threadId: thread.id }, () => api.commands.deleteThread(thread.id));
       });
 
-      topActions.append(statusBtn);
-      if (options.canDeleteThread?.(thread) ?? true) topActions.append(deleteBtn);
-      topRow.append(topActions);
+      if (actions.get("canChangeThreadStatus")?.(thread) ?? true) topActions.append(statusBtn);
+      if (actions.canDeleteThread(thread)) topActions.append(deleteBtn);
+      if (topActions.childElementCount) topRow.append(topActions);
     }
 
     card.append(topRow);
@@ -663,7 +627,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
         const open = allowMutations && thread.status === "open";
         const canEdit = open && canEditMsg(msg, thread);
-        const canDelete = open && (options.canDeleteMessage?.(msg, thread) ?? canEdit);
+        const canDelete = open && (actions.get("canDeleteMessage")?.(msg, thread) ?? canEdit);
         if (canEdit || canDelete) {
           const msgActions = ownerDocument.createElement("span");
           msgActions.className = "mdw-comment-msg__actions";
@@ -805,7 +769,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     }
 
     // Active card gets color picker & reply composer when annotation is permitted
-    if (allowMutations && isActive && thread.status === "open") {
+    if (allowMutations && isActive && actions.canReply(thread)) {
       const replyForm = ownerDocument.createElement("form");
       replyForm.className = "mdw-comment-card__reply";
 
@@ -856,7 +820,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       card.append(replyForm);
     }
 
-    if (allowMutations && isActive && thread.status === "open" && (options.canChangeThreadColor?.(thread) ?? true)) {
+    if (allowMutations && isActive && actions.canChangeColor(thread)) {
       const colorBar = ownerDocument.createElement("div");
       colorBar.className = "mdw-comment-card__color-bar";
       for (const color of colors) {
@@ -983,14 +947,14 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     render();
   });
 
-  render();
+  const stopActions = actions.subscribe(render, options);
 
   return Object.freeze({
     editorAt(target: Node) {
       return markdown?.editorAt(target) ?? null;
     },
     openComposer(selection: CommentSelectionSnapshot) {
-      if (destroyed || pending.has(null) || !api.state.canAnnotate()) return;
+      if (destroyed || actions.isPending(null) || !api.state.canAnnotate()) return;
       markdown?.discard("draft");
       draftSelection = selection;
       draftBody = "";
@@ -998,7 +962,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       render();
     },
     closeComposer() {
-      if (destroyed || pending.has(null) || !draftSelection) return;
+      if (destroyed || actions.isPending(null) || !draftSelection) return;
       draftSelection = null;
       draftBody = "";
       shouldFocusDraft = false;
@@ -1011,13 +975,14 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       render();
     },
     refresh() {
-      render();
+      if (!destroyed) actions.refresh();
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       clearAutocompletes();
       unsubscribe();
+      stopActions();
       markdown?.destroy();
       replyDrafts.clear();
       root.remove();

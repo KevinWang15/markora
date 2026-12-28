@@ -99,6 +99,104 @@ describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", ()
     await Promise.resolve();
   });
 
+  it("uses a mounted panel's handler for floating comments, keeps refused drafts and suppresses duplicates", async () => {
+    const comments = createCommentsExtension();
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    const submit = vi.fn<() => Promise<boolean>>().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(true);
+    const onError = vi.fn();
+    const panel = track(createCommentsPanel({
+      editor, comments, container: createHost(), onMutation: submit, onMutationError: onError,
+    }));
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, 1, 6)));
+    const button = () => document.querySelector<HTMLButtonElement>('[data-mdw-comment-action="comment"]');
+    await vi.waitFor(() => expect(button()).toBeTruthy());
+    button()!.click();
+    const field = document.querySelector<HTMLTextAreaElement>(".mdw-comment-popover textarea")!;
+    field.value = "Review this";
+    field.dispatchEvent(new Event("input"));
+    field.form!.requestSubmit();
+    panel.refresh();
+    field.form!.requestSubmit();
+    expect(submit).toHaveBeenCalledExactlyOnceWith({
+      type: "createThread", selection: expect.objectContaining({ from: 1, to: 6 }), body: "Review this", color: "yellow",
+    });
+    expect(field.closest('[aria-busy="true"]')).toBeTruthy();
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe("Review this");
+    field.form!.requestSubmit();
+    await Promise.resolve();
+    expect(field.isConnected).toBe(false);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(api.state.getThreads()).toHaveLength(0);
+  });
+
+  it("shares thread permissions and pending writes across the panel and floating controls", async () => {
+    let replies = true;
+    const submit = vi.fn(async () => false);
+    const comments = createCommentsExtension({
+      onMutation: submit, canReply: () => replies, canChangeThreadStatus: () => !replies,
+      canChangeThreadColor: () => false, canDeleteThread: () => false,
+    });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    const container = createHost();
+    const panel = track(createCommentsPanel({ editor, comments, container }));
+    api.commands.createThread({ from: 1, to: 6, id: "t", body: "First", activate: true });
+    api.commands.setActiveThread("t");
+    expect(container.querySelector('[aria-label="Resolve thread"]')).toBeNull();
+    expect(document.querySelector('[data-mdw-comment-action="delete"]')).toBeNull();
+    expect(document.querySelector(".mdw-comment-popover__swatch")).toBeNull();
+    document.querySelector<HTMLButtonElement>('[data-mdw-comment-action="reply"]')!.click();
+    expect(document.querySelector(".mdw-comment-popover__swatch")).toBeNull();
+    const field = document.querySelector<HTMLTextAreaElement>(".mdw-comment-popover textarea")!;
+    field.value = "Reply";
+    field.dispatchEvent(new Event("input"));
+    field.form!.requestSubmit();
+    expect(container.querySelector('[aria-busy="true"]')).toBeTruthy();
+    const other = container.querySelector<HTMLInputElement>(".mdw-comment-card__reply-input")!;
+    other.value = "Duplicate";
+    other.dispatchEvent(new Event("input"));
+    other.form!.requestSubmit();
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ type: "reply", threadId: "t", body: "Reply" });
+    await Promise.resolve();
+    expect(api.state.getThread("t")!.comments).toHaveLength(1);
+    expect(field.value).toBe("Reply");
+    replies = false;
+    panel.refresh();
+    expect(document.querySelector(".mdw-comment-popover")).toBeNull();
+    expect(container.querySelector(".mdw-comment-card__reply")).toBeNull();
+    container.querySelector<HTMLButtonElement>('[aria-label="Resolve thread"]')!.click();
+    expect(submit).toHaveBeenLastCalledWith({ type: "setStatus", threadId: "t", status: "resolved" });
+    expect(api.state.getThread("t")!.status).toBe("open");
+  });
+
+  it("routes highlights, recoloring and deletion to the host without a panel", async () => {
+    const submit = vi.fn(async () => false);
+    const comments = createCommentsExtension({ onMutation: submit });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    const click = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-mdw-comment-action="${name}"]`)!.click();
+    api.commands.createThread({ from: 1, to: 6, id: "t", activate: true });
+    api.commands.setActiveThread("t");
+    click("highlight-green");
+    expect(submit).toHaveBeenLastCalledWith({ type: "setColor", threadId: "t", color: "green" });
+    await Promise.resolve();
+    click("delete");
+    expect(submit).toHaveBeenLastCalledWith({ type: "deleteThread", threadId: "t" });
+    await Promise.resolve();
+    expect(api.state.getThread("t")?.color).toBe("yellow");
+    editor.view.dispatch(editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, 1, 6)));
+    await vi.waitFor(() => expect(document.querySelector('[data-target-kind="selection"]')).toBeTruthy());
+    click("highlight-green");
+    expect(submit).toHaveBeenLastCalledWith({
+      type: "createThread", selection: expect.objectContaining({ from: 1, to: 6 }), color: "green", body: "",
+    });
+    expect(api.state.getThreads()).toHaveLength(1);
+  });
+
   it("allows a host to disable annotations independently of editing", () => {
     const comments = createCommentsExtension({ canAnnotate: () => false });
     const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));

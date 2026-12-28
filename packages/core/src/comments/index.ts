@@ -28,6 +28,7 @@ import {
   sanitizeHighlightColor,
   trimRangeWhitespace,
 } from "./anchor";
+import { createCommentActions, type CommentActions } from "./actions";
 import type { CommentsPanelFilter, CommentsPanelHandle, CommentsPanelOptions } from "./panel";
 import { resolveAnnotatableSelection, sameSelectionSnapshot } from "./selection";
 import { createDefaultSelectionActionRenderer } from "./selectionPopover";
@@ -81,6 +82,7 @@ export {
   trimRangeWhitespace,
 } from "./anchor";
 export type { CommentMarkdownOptions } from "./markdown";
+export type { CommentActionOptions, CommentMutation } from "./actions";
 export type { CommentPanelMutation } from "./panel";
 export { createCommentsPanel } from "./panel";
 export { renderRichCommentBody } from "./richText";
@@ -646,7 +648,8 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
     name: "markora-comments",
     version: MARKORA_VERSION,
     compatibility: { extensionApi: "^1.5.0", markora: "^0.1.0" },
-    createRuntime({ getState, ids }) {
+    createStorage: () => createCommentActions(options),
+    createRuntime({ getState, ids, storage: actions }) {
       let attachedView: EditorView | null = null;
       let attachedEditor: MarkdownEditor | null = null;
       let latestSerialized: readonly SerializedCommentThread[] = Array.isArray(options.initialThreads)
@@ -814,6 +817,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           : options.selectionAction === false
             ? null
             : createDefaultSelectionActionRenderer({
+                actions,
                 actionOptions: isPlainObject(options.selectionAction)
                   ? options.selectionAction
                   : undefined,
@@ -821,6 +825,25 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
                 useInlineComposer: typeof options.onRequestCreateComment !== "function",
                 mentions: options.mentions,
               });
+
+      const createFromSelection = (
+        selection: CommentSelectionSnapshot | null, body: string, color = defaultColor, accepted?: () => void,
+      ) => {
+        if (!selection) return false;
+        const { from, to } = selection;
+        return actions.mutate(state, { type: "createThread", selection, body, color },
+          () => commands.createThread({ from, to, body, color, activate: true }),
+          () => {
+            if (!attachedView) return;
+            if (latestSelection?.from === from && latestSelection.to === to) {
+              selectionDismissedKey = `${from}:${to}`;
+              clearBrowserSelection(attachedView);
+              latestSelection = null;
+              notifySubscribers();
+            }
+            accepted?.();
+          });
+      };
 
       const updateSelectionOverlay = () => {
         if (!attachedEditor || !attachedView || attachedView.isDestroyed) return;
@@ -854,50 +877,21 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           activeThreadRect: visibleActiveRect,
           editor: attachedEditor,
           editable: attachedView.editable,
-          createHighlight: (color, target) => {
-            const sel = target ?? visibleSelection;
-            if (!sel) return false;
-            selectionDismissedKey = `${sel.from}:${sel.to}`;
-            const ok = commands.createThread({
-              from: sel.from,
-              to: sel.to,
-              color: color ?? defaultColor,
-              activate: true,
-            });
-            if (ok && attachedView) {
-              clearBrowserSelection(attachedView);
-              latestSelection = null;
-              notifySubscribers();
-            }
-            return ok;
-          },
-          createComment: (body, color, target) => {
-            const sel = target ?? visibleSelection;
-            if (!sel || !body.trim()) return false;
-            selectionDismissedKey = `${sel.from}:${sel.to}`;
-            const ok = commands.createThread({
-              from: sel.from,
-              to: sel.to,
-              body,
-              color: color ?? defaultColor,
-              activate: true,
-            });
-            if (ok && attachedView) {
-              clearBrowserSelection(attachedView);
-              latestSelection = null;
-              notifySubscribers();
-            }
-            return ok;
-          },
+          createHighlight: (color, target) => createFromSelection(target ?? visibleSelection, "", color),
+          createComment: (body, color, target, accepted) =>
+            !!body.trim() && createFromSelection(target ?? visibleSelection, body, color, accepted),
           requestComment: (target) => {
             const sel = target ?? visibleSelection;
             if (!sel) return;
             selectionDismissedKey = `${sel.from}:${sel.to}`;
             options.onRequestCreateComment?.(sel);
           },
-          setThreadColor: (threadId, color) => commands.setThreadColor(threadId, color),
-          replyToThread: (threadId, body) => commands.addReply(threadId, { body }),
-          deleteThread: (threadId) => commands.deleteThread(threadId),
+          setThreadColor: (threadId, color) => actions.mutate(state,
+            { type: "setColor", threadId, color }, () => commands.setThreadColor(threadId, color)),
+          replyToThread: (threadId, body, accepted) => !!body.trim() && actions.mutate(state,
+            { type: "reply", threadId, body }, () => commands.addReply(threadId, { body }), accepted),
+          deleteThread: (threadId) => actions.mutate(state,
+            { type: "deleteThread", threadId }, () => commands.deleteThread(threadId)),
           dismiss: () => {
             if (latestSelection) {
               selectionDismissedKey = `${latestSelection.from}:${latestSelection.to}`;
@@ -1519,6 +1513,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
         setup({ editor, view, lifecycle }) {
           attachedEditor = editor;
           attachedView = view;
+          lifecycle.addCleanup(actions.subscribe(updateSelectionOverlay));
 
           const initialState = getPluginState(view.state);
           lastNotifiedThreads = initialState.threads;
@@ -1772,7 +1767,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
           });
         },
       } satisfies MarkdownEditorExtensionRuntime<
-        undefined,
+        CommentActions,
         CommentsCommands,
         CommentsState
       >;

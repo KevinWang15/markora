@@ -1,3 +1,4 @@
+import type { CommentActionOptions } from "./actions";
 import type { MarkdownEditor } from "../editorApi";
 import type { MentionSource } from "../mentions/types";
 
@@ -193,6 +194,7 @@ export type CommentSelectionActionOptions = Readonly<{
   cancelLabel?: string;
 }>;
 
+/** Action callbacks return true when submitted. Use accepted to clear a draft after host confirmation. */
 export type CommentSelectionActionRenderer = (
   props: Readonly<{
     selection: CommentSelectionSnapshot | null;
@@ -201,10 +203,10 @@ export type CommentSelectionActionRenderer = (
     editor: MarkdownEditor;
     editable: boolean;
     createHighlight: (color?: HighlightColor, target?: CommentSelectionSnapshot) => boolean;
-    createComment: (body: string, color?: HighlightColor, target?: CommentSelectionSnapshot) => boolean;
+    createComment: (body: string, color?: HighlightColor, target?: CommentSelectionSnapshot, accepted?: () => void) => boolean;
     requestComment: (target?: CommentSelectionSnapshot) => void;
     setThreadColor: (threadId: string, color: HighlightColor) => boolean;
-    replyToThread: (threadId: string, body: string) => boolean;
+    replyToThread: (threadId: string, body: string, accepted?: () => void) => boolean;
     deleteThread: (threadId: string) => boolean;
     dismiss: () => void;
   }>,
@@ -218,7 +220,7 @@ export type CommentMentionedEvent = Readonly<{
   author: CommentAuthor;
 }>;
 
-export type CommentsExtensionOptions = Readonly<{
+export type CommentsExtensionOptions = CommentActionOptions & Readonly<{
   /** Initial persisted threads re-anchored onto the document at mount time. */
   initialThreads?: readonly SerializedCommentThread[];
   /** Default author for new comments & replies. */

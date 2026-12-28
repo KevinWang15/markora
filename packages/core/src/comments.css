@@ -188,7 +188,7 @@
 }
 
 .mdw-comment-popover__swatches,
-.mdw-comment-composer__colors {
+.mdw-comment-composer__colors:not([hidden]) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -903,6 +903,7 @@ button.mdw-comment-mention:hover {
 .mdw-comment-card__reply:has(.mdw-comment-markdown) { align-items: flex-start; }
 .mdw-comment-card__reply .mdw-comment-markdown + button { margin-top: 3px; }
 
+.mdw-comment-popover[aria-busy="true"],
 .mdw-comments-panel [aria-busy="true"][inert] {
   opacity: .65;
 }

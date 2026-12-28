@@ -1,3 +1,4 @@
+import type { CommentActions } from "./actions";
 import {
   attachMentionAutocomplete,
   type InputMentionAutocompleteHandle,
@@ -33,15 +34,14 @@ type ComposerTarget =
 
 export function createDefaultSelectionActionRenderer(
   options: Readonly<{
+    actions: CommentActions;
     actionOptions?: CommentSelectionActionOptions;
     portalRoot?: HTMLElement | ShadowRoot;
     useInlineComposer: boolean;
     mentions?: MentionSource;
   }>,
 ): CommentSelectionActionRenderer {
-  const showCommentButton = options.actionOptions?.showCommentButton !== false;
-  const showHighlightColors = options.actionOptions?.showHighlightColors !== false;
-  const showDeleteButton = options.actionOptions?.showDeleteButton !== false;
+  const { actions, actionOptions } = options;
   const showOnActiveHighlight = options.actionOptions?.showOnActiveHighlight !== false;
   const colors: readonly HighlightColorPreset[] =
     options.actionOptions?.colors && options.actionOptions.colors.length > 0
@@ -106,6 +106,12 @@ export function createDefaultSelectionActionRenderer(
       hideWhenAnchorOffscreen: !isComposer,
     });
 
+  function updateBusy(el: HTMLElement, target: ComposerTarget) {
+    el.inert = actions.isPending(target.kind === "thread" ? target.thread.id : null);
+    if (el.inert) el.setAttribute("aria-busy", "true");
+    else el.removeAttribute("aria-busy");
+  }
+
   const renderOverlay = (props: Parameters<CommentSelectionActionRenderer>[0]) => {
     currentProps = props;
 
@@ -123,9 +129,24 @@ export function createDefaultSelectionActionRenderer(
           rect: props.activeThreadRect,
         };
       }
+      if (composerTarget.kind === "thread") {
+        const { thread } = composerTarget;
+        if (!actions.canReply(thread)) {
+          teardown();
+          return;
+        }
+        const row = rootEl.querySelector<HTMLElement>(".mdw-comment-composer__colors");
+        if (row) {
+          row.hidden = !actions.canChangeColor(thread);
+          for (const dot of row.querySelectorAll<HTMLButtonElement>("button")) {
+            dot.dataset.selected = String(dot.dataset.mdwHighlightColor === thread.color);
+          }
+        }
+      }
       const rect = composerTarget.kind === "selection"
         ? composerTarget.selection.rect
         : composerTarget.rect;
+      updateBusy(rootEl, composerTarget);
       syncOverlayTheme(rootEl, props.editor.view.dom);
       positionOverlay(rootEl, rect, true);
       return;
@@ -143,11 +164,12 @@ export function createDefaultSelectionActionRenderer(
           ? { kind: "thread", thread: activeThread, rect: activeThreadRect }
           : null;
 
-    const hasAnyControl = target?.kind === "thread"
-      ? (showCommentButton || showHighlightColors || showDeleteButton)
-      : (showCommentButton || showHighlightColors);
+    const thread = target?.kind === "thread" ? target.thread : null;
+    const showCommentButton = actionOptions?.showCommentButton !== false && (!thread || actions.canReply(thread));
+    const showHighlightColors = actionOptions?.showHighlightColors !== false && (!thread || actions.canChangeColor(thread));
+    const showDeleteButton = actionOptions?.showDeleteButton !== false && thread && actions.canDeleteThread(thread);
 
-    if (!target || !hasAnyControl) {
+    if (!target || !(showCommentButton || showHighlightColors || showDeleteButton)) {
       teardown();
       return;
     }
@@ -163,7 +185,7 @@ export function createDefaultSelectionActionRenderer(
       portal.append(rootEl);
 
       const handleOutsidePointer = (event: Event) => {
-        if (!rootEl) return;
+        if (!rootEl || (composerOpen && rootEl.inert)) return;
         if (composerOpen) {
           if (isEventInside(event, [rootEl], ".mdw-mention-menu")) return;
           currentProps?.dismiss();
@@ -176,7 +198,7 @@ export function createDefaultSelectionActionRenderer(
       };
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (!rootEl || event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
+        if (!rootEl || rootEl.inert || event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
           return;
         }
         // Let an open @mention autocomplete dropdown consume Escape first without tearing down the composer.
@@ -205,6 +227,7 @@ export function createDefaultSelectionActionRenderer(
       };
     }
 
+    updateBusy(rootEl, target);
     syncOverlayTheme(rootEl, editorDom);
     rootEl.dataset.mode = composerOpen ? "composer" : "toolbar";
     rootEl.dataset.targetKind = target.kind;
@@ -296,8 +319,7 @@ export function createDefaultSelectionActionRenderer(
             event.preventDefault();
             event.stopPropagation();
             if (target.kind === "selection") {
-              currentProps?.createHighlight(color, target.selection);
-              teardown();
+              if (currentProps?.createHighlight(color, target.selection)) teardown();
             } else {
               currentProps?.setThreadColor(target.thread.id, color);
             }
@@ -322,8 +344,7 @@ export function createDefaultSelectionActionRenderer(
         delBtn.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          currentProps?.deleteThread(target.thread.id);
-          teardown();
+          if (currentProps?.deleteThread(target.thread.id)) teardown();
         });
         bar.append(delBtn);
       }
@@ -377,7 +398,7 @@ export function createDefaultSelectionActionRenderer(
 
     const colorRow = ownerDocument.createElement("div");
     colorRow.className = "mdw-comment-composer__colors";
-    for (const color of colors) {
+    for (const color of showHighlightColors ? colors : []) {
       const dot = ownerDocument.createElement("button");
       dot.type = "button";
       dot.className = "mdw-comment-popover__swatch";
@@ -385,19 +406,20 @@ export function createDefaultSelectionActionRenderer(
       dot.dataset.selected = color === composerColor ? "true" : "false";
       dot.setAttribute("aria-label", `Color ${color}`);
       dot.addEventListener("click", () => {
-        composerColor = color;
-        for (const child of colorRow.querySelectorAll<HTMLButtonElement>("button")) {
-          child.dataset.selected = child.dataset.mdwHighlightColor === color ? "true" : "false";
-        }
         if (capturedTarget.kind === "thread") {
           currentProps?.setThreadColor(capturedTarget.thread.id, color);
+          return;
+        }
+        composerColor = color;
+        for (const child of colorRow.querySelectorAll<HTMLButtonElement>("button")) {
+          child.dataset.selected = String(child.dataset.mdwHighlightColor === color);
         }
       });
       colorRow.append(dot);
     }
 
-    const actions = ownerDocument.createElement("div");
-    actions.className = "mdw-comment-composer__actions";
+    const buttons = ownerDocument.createElement("div");
+    buttons.className = "mdw-comment-composer__actions";
 
     const cancelBtn = ownerDocument.createElement("button");
     cancelBtn.type = "button";
@@ -418,15 +440,18 @@ export function createDefaultSelectionActionRenderer(
       submitBtn.disabled = textarea.value.trim().length === 0;
     });
 
+    const accepted = () => {
+      if (composer.isConnected) teardown(true);
+    };
     const submit = () => {
+      if (!composer.isConnected || rootEl?.inert) return;
       const body = textarea.value.trim();
       if (!body) return;
       if (capturedTarget.kind === "selection") {
-        currentProps?.createComment(body, composerColor, capturedTarget.selection);
+        currentProps?.createComment(body, composerColor, capturedTarget.selection, accepted);
       } else {
-        currentProps?.replyToThread(capturedTarget.thread.id, body);
+        currentProps?.replyToThread(capturedTarget.thread.id, body, accepted);
       }
-      teardown(true);
     };
 
     textarea.addEventListener("keydown", (event) => {
@@ -441,8 +466,8 @@ export function createDefaultSelectionActionRenderer(
       submit();
     });
 
-    actions.append(cancelBtn, submitBtn);
-    footer.append(colorRow, actions);
+    buttons.append(cancelBtn, submitBtn);
+    footer.append(colorRow, buttons);
     composer.append(quoteEl, textarea, footer);
     rootEl.append(composer);
 
