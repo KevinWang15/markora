@@ -902,3 +902,7 @@ button.mdw-comment-mention:hover {
 .mdw-comment-markdown__status button { color: var(--mdw-color-accent, #0969da); }
 .mdw-comment-card__reply:has(.mdw-comment-markdown) { align-items: flex-start; }
 .mdw-comment-card__reply .mdw-comment-markdown + button { margin-top: 3px; }
+
+.mdw-comments-panel [aria-busy="true"][inert] {
+  opacity: .65;
+}

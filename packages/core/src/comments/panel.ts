@@ -36,6 +36,16 @@ const CHECK_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="no
 const REOPEN_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
 const CLOSE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
 
+/** User intent only. Identity, persistence and reconciliation belong to the host. */
+export type CommentPanelMutation =
+  | { type: "createThread"; selection: CommentSelectionSnapshot; color: HighlightColor; body: string }
+  | { type: "reply"; threadId: string; body: string }
+  | { type: "editMessage"; threadId: string; messageId: string; body: string }
+  | { type: "deleteMessage"; threadId: string; messageId: string }
+  | { type: "setStatus"; threadId: string; status: CommentThread["status"] }
+  | { type: "setColor"; threadId: string; color: HighlightColor }
+  | { type: "deleteThread"; threadId: string };
+
 export type CommentsPanelOptions = Readonly<{
   editor: MarkdownEditor;
   comments: MarkdownEditorExtension<CommentsCommands, CommentsState, unknown>;
@@ -50,6 +60,16 @@ export type CommentsPanelOptions = Readonly<{
   colors?: readonly HighlightColorPreset[];
   /** Optional custom permission check for editing/deleting an existing message. */
   canEditMessage?: (message: CommentMessage, thread: CommentThread) => boolean;
+  /** Defaults to canEditMessage. */
+  canDeleteMessage?: (message: CommentMessage, thread: CommentThread) => boolean;
+  canDeleteThread?: (thread: CommentThread) => boolean;
+  canChangeThreadColor?: (thread: CommentThread) => boolean;
+  /**
+   * Controlled panel. Replaces local mutation commands. Apply accepted state with
+   * loadThreads/replaceThreads. Return true to clear the submitted draft, false to keep it.
+   */
+  onMutation?: (action: CommentPanelMutation) => Promise<boolean>;
+  onMutationError?: (error: unknown) => void;
   /** Optional `@mention` directory/search source for composer/reply autocomplete & pills. */
   mentions?: MentionSource;
   /** Render safe inline Markdown (`**bold**`, `*italic*`, `` `code` ``, links, `@mentions`). Default: `true`. */
@@ -187,6 +207,38 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     if (me.id && msg.author.id) return me.id === msg.author.id;
     return me.name.trim().toLowerCase() === msg.author.name.trim().toLowerCase();
   };
+
+  // Keep the guard across re-renders caused by incoming changes. An unrelated
+  // thread remains interactive while a request is pending.
+  const pending = new Set<string | null>();
+  function busy(card: HTMLElement, id: string | null) {
+    if (!pending.has(id)) return;
+    card.inert = true;
+    card.setAttribute("aria-busy", "true");
+  }
+
+  function mutate(action: CommentPanelMutation, local: () => boolean, accepted?: () => void) {
+    if (destroyed || !api.state.canAnnotate()) return;
+    if (!options.onMutation) {
+      if (local()) accepted?.();
+      return;
+    }
+    const key = action.type === "createThread" ? null : action.threadId;
+    if (pending.has(key)) return;
+    pending.add(key);
+    render();
+    const submit = options.onMutation;
+    void (async () => {
+      try {
+        if (await submit(action) && !destroyed) accepted?.();
+      } catch (error) {
+        if (!destroyed) options.onMutationError?.(error);
+      } finally {
+        pending.delete(key);
+        render();
+      }
+    })();
+  }
 
   const root = ownerDocument.createElement("aside");
   root.className = "mdw-comments-panel";
@@ -396,22 +448,17 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
     const submit = () => {
       const clean = field?.read() ?? textarea!.value.trim();
       if (!clean.trim() || submitBtn.disabled) return;
-      const author = resolveUser();
-      if (!api.commands.createThread({
-        from: selection.from,
-        to: selection.to,
-        body: clean,
-        author,
-        color: draftColor,
-        activate: true,
-      })) return;
-      draftSelection = null;
-      draftBody = "";
-      shouldFocusDraft = false;
-      if (filter === "resolved") {
-        filter = "open";
-      }
-      render();
+      mutate({ type: "createThread", selection, body: clean, color: draftColor }, () =>
+        api.commands.createThread({
+          from: selection.from, to: selection.to, body: clean, author: resolveUser(),
+          color: draftColor, activate: true,
+        }), () => {
+          draftSelection = null;
+          draftBody = "";
+          shouldFocusDraft = false;
+          if (filter === "resolved") filter = "open";
+          render();
+        });
     };
 
     textarea?.addEventListener("keydown", (event) => {
@@ -455,6 +502,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       });
     }
 
+    busy(card, null);
     return card;
   };
 
@@ -532,11 +580,9 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       statusBtn.innerHTML = thread.status === "open" ? CHECK_ICON_SVG : REOPEN_ICON_SVG;
       statusBtn.addEventListener("click", (event) => {
         event.stopPropagation();
-        if (thread.status === "open") {
-          api.commands.resolveThread(thread.id);
-        } else {
-          api.commands.reopenThread(thread.id);
-        }
+        const status = thread.status === "open" ? "resolved" : "open";
+        mutate({ type: "setStatus", threadId: thread.id, status }, () =>
+          api.commands.setThreadStatus(thread.id, status));
       });
 
       const deleteBtn = ownerDocument.createElement("button");
@@ -547,10 +593,11 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       deleteBtn.innerHTML = CLOSE_ICON_SVG;
       deleteBtn.addEventListener("click", (event) => {
         event.stopPropagation();
-        api.commands.deleteThread(thread.id);
+        mutate({ type: "deleteThread", threadId: thread.id }, () => api.commands.deleteThread(thread.id));
       });
 
-      topActions.append(statusBtn, deleteBtn);
+      topActions.append(statusBtn);
+      if (options.canDeleteThread?.(thread) ?? true) topActions.append(deleteBtn);
       topRow.append(topActions);
     }
 
@@ -614,7 +661,10 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
 
         meta.append(avatar, authorName, time);
 
-        if (allowMutations && canEditMsg(msg, thread) && thread.status === "open") {
+        const open = allowMutations && thread.status === "open";
+        const canEdit = open && canEditMsg(msg, thread);
+        const canDelete = open && (options.canDeleteMessage?.(msg, thread) ?? canEdit);
+        if (canEdit || canDelete) {
           const msgActions = ownerDocument.createElement("span");
           msgActions.className = "mdw-comment-msg__actions";
 
@@ -635,17 +685,19 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
           removeBtn.textContent = "Delete";
           removeBtn.addEventListener("click", (event) => {
             event.stopPropagation();
-            api.commands.deleteComment(thread.id, msg.id);
+            mutate({ type: "deleteMessage", threadId: thread.id, messageId: msg.id }, () =>
+              api.commands.deleteComment(thread.id, msg.id));
           });
 
-          msgActions.append(editBtn, removeBtn);
+          if (canEdit) msgActions.append(editBtn);
+          if (canDelete) msgActions.append(removeBtn);
           meta.append(msgActions);
         }
 
         row.append(meta);
 
         if (
-          allowMutations
+          canEdit
           && editingMessage
           && editingMessage.threadId === thread.id
           && editingMessage.commentId === msg.id
@@ -691,10 +743,15 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
             event.preventDefault();
             const next = field?.read() ?? input!.value.trim();
             if (!next.trim() || saveEdit.disabled) return;
-            if (next !== msg.body && !api.commands.editComment(thread.id, msg.id, next)) return;
-            editingMessage = null;
-            shouldFocusEdit = false;
-            render();
+            const close = () => {
+              if (editingMessage?.commentId !== msg.id || editingMessage.threadId !== thread.id) return;
+              editingMessage = null;
+              shouldFocusEdit = false;
+              render();
+            };
+            if (next === msg.body) return close();
+            mutate({ type: "editMessage", threadId: thread.id, messageId: msg.id, body: next }, () =>
+              api.commands.editComment(thread.id, msg.id, next), close);
           });
 
           input?.addEventListener("keydown", (event) => {
@@ -788,16 +845,18 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         event.preventDefault();
         const body = field?.read() ?? replyDrafts.get(thread.id)?.trim() ?? "";
         if (!body.trim() || sendBtn.disabled) return;
-        if (!api.commands.addReply(thread.id, { body, author: resolveUser() })) return;
-        replyDrafts.delete(thread.id);
-        if (markdown) {
-          markdown.discard(key);
-          render();
-        }
+        mutate({ type: "reply", threadId: thread.id, body }, () =>
+          api.commands.addReply(thread.id, { body, author: resolveUser() }), () => {
+            replyDrafts.delete(thread.id);
+            markdown?.discard(key);
+            render();
+          });
       });
       replyForm.append(sendBtn);
       card.append(replyForm);
+    }
 
+    if (allowMutations && isActive && thread.status === "open" && (options.canChangeThreadColor?.(thread) ?? true)) {
       const colorBar = ownerDocument.createElement("div");
       colorBar.className = "mdw-comment-card__color-bar";
       for (const color of colors) {
@@ -809,13 +868,15 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
         dot.setAttribute("aria-label", `Change highlight color to ${color}`);
         dot.addEventListener("click", (event) => {
           event.stopPropagation();
-          api.commands.setThreadColor(thread.id, color);
+          mutate({ type: "setColor", threadId: thread.id, color }, () =>
+            api.commands.setThreadColor(thread.id, color));
         });
         colorBar.append(dot);
       }
       card.append(colorBar);
     }
 
+    busy(card, thread.id);
     return card;
   };
 
@@ -929,7 +990,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       return markdown?.editorAt(target) ?? null;
     },
     openComposer(selection: CommentSelectionSnapshot) {
-      if (destroyed || !api.state.canAnnotate()) return;
+      if (destroyed || pending.has(null) || !api.state.canAnnotate()) return;
       markdown?.discard("draft");
       draftSelection = selection;
       draftBody = "";
@@ -937,7 +998,7 @@ export function createCommentsPanel(options: CommentsPanelOptions): CommentsPane
       render();
     },
     closeComposer() {
-      if (destroyed || !draftSelection) return;
+      if (destroyed || pending.has(null) || !draftSelection) return;
       draftSelection = null;
       draftBody = "";
       shouldFocusDraft = false;

@@ -81,6 +81,7 @@ export {
   trimRangeWhitespace,
 } from "./anchor";
 export type { CommentMarkdownOptions } from "./markdown";
+export type { CommentPanelMutation } from "./panel";
 export { createCommentsPanel } from "./panel";
 export { renderRichCommentBody } from "./richText";
 export { HIGHLIGHT_COLOR_PRESETS } from "./types";
@@ -792,7 +793,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions = {}) 
       const canAnnotate = (): boolean => {
         const view = attachedView;
         if (!view || view.isDestroyed) return false;
-        return view.editable || allowInReadOnly;
+        return (view.editable || allowInReadOnly) && (options.canAnnotate?.() ?? true);
       };
 
       const dispatchMeta = (action: CommentsMetaAction): boolean => {

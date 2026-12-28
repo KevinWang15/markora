@@ -9,6 +9,8 @@ import {
   createBroadcastChannelSync,
   createCollabExtension,
   createYjsCommentsSync,
+  encodeYjsRange,
+  resolveYjsRange,
 } from "../src/collab";
 import {
   computeHighlightSegments,
@@ -55,6 +57,67 @@ afterEach(() => {
 });
 
 describe("markora/comments — anchoring, overlaps, read-only, and Yjs sync", () => {
+
+  it("defers controlled mutations to the host and retains refused drafts across refreshes", async () => {
+    const comments = createCommentsExtension({ selectionAction: false });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    const container = createHost();
+    let finish!: (ok: boolean) => void;
+    const submit = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    const panel = track(createCommentsPanel({
+      editor, comments, container, onMutation: submit, markdown: { createEditor },
+      canEditMessage: () => false, canDeleteMessage: () => true,
+      canDeleteThread: () => false, canChangeThreadColor: () => false,
+    }));
+    api.commands.createThread({ ...findTextRange(editor, "Alpha"), id: "t", body: "First", activate: true });
+    expect(container.querySelector('[aria-label="Delete thread"]')).toBeNull();
+    expect(container.querySelector(".mdw-comment-card__color-bar")).toBeNull();
+    expect(container.querySelector(".mdw-comment-msg__actions")?.textContent).toBe("Delete");
+    const form = () => container.querySelector<HTMLFormElement>(".mdw-comment-card__reply")!;
+    const field = panel.editorAt(form().querySelector(".ProseMirror")!)!;
+    field.commands.pastePlainText("New");
+    field.flushChange();
+    form().requestSubmit();
+    panel.refresh();
+    form().requestSubmit();
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ type: "reply", threadId: "t", body: "New" });
+    expect(container.querySelector('[aria-busy=true]')).toBeTruthy();
+    finish(false);
+    await Promise.resolve();
+    expect(field.getMarkdown()).toBe("New");
+    expect(container.querySelector('[aria-busy=true]')).toBeNull();
+    form().requestSubmit();
+    finish(true);
+    await Promise.resolve();
+    expect(field.isDestroyed).toBe(true);
+    expect(api.state.getThread("t")?.comments).toHaveLength(1);
+    container.querySelector<HTMLButtonElement>('[aria-label="Resolve thread"]')!.click();
+    expect(submit).toHaveBeenLastCalledWith({ type: "setStatus", threadId: "t", status: "resolved" });
+    expect(api.state.getThread("t")?.status).toBe("open");
+    finish(true);
+    await Promise.resolve();
+  });
+
+  it("allows a host to disable annotations independently of editing", () => {
+    const comments = createCommentsExtension({ canAnnotate: () => false });
+    const editor = track(createEditor({ element: createHost(), markdown: "Alpha", extensions: [comments] }));
+    const api = editor.extensions.get(comments);
+    expect(editor.view.editable).toBe(true);
+    expect(api.state.canAnnotate()).toBe(false);
+    expect(api.commands.createThread({ ...findTextRange(editor, "Alpha"), body: "No" })).toBe(false);
+  });
+
+  it("round trips a portable Yjs range through edits without syncing a comment collection", () => {
+    const doc = track(new Y.Doc());
+    const collab = createCollabExtension({ doc, initialMarkdown: "Alpha beta" });
+    const editor = track(createEditor({ element: createHost(), extensions: [collab] }));
+    const range = encodeYjsRange(doc, editor, findTextRange(editor, "beta"));
+    expect(range).toBeTruthy();
+    editor.view.dispatch(editor.view.state.tr.insertText("Prefix ", 1));
+    expect(resolveYjsRange(doc, editor, JSON.parse(JSON.stringify(range)))).toEqual(findTextRange(editor, "beta"));
+    expect(doc.share.has("markora-comments")).toBe(false);
+  });
 
   it("edits full Markdown in a compact reply without changing the parent document", () => {
     const user = { name: "Ada", id: "ada" };

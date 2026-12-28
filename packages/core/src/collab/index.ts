@@ -53,6 +53,8 @@ import {
   type YjsCommentsSyncOptions,
 } from "./commentsSync";
 
+export { encodeYjsRange, resolveYjsRange, type YjsRange } from "./commentsSync";
+
 export {
   Awareness,
   COLLAB_CURSOR_PALETTE,

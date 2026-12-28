@@ -440,6 +440,23 @@ For custom file drop confirmation, intercept files in capture and call `panel.ed
 
 ### Rich comment bodies & `@mentions` in comments
 
+For a **server-controlled panel**, pass `onMutation: async action => …` to
+`createCommentsPanel`. The panel sends one intent per interaction and skips
+local mutation commands. The host applies authoritative state via
+`commands.loadThreads` or `commands.replaceThreads` and returns `true` to
+clear the submitted draft. Return `false` or reject to keep the draft.
+Use `onMutationError` to surface exceptions. The affected card stays busy
+while the request is pending. Use `canEditMessage`, `canDeleteMessage`,
+`canDeleteThread` and `canChangeThreadColor` to tailor visible actions.
+The comments extension also accepts a `canAnnotate` callback that can
+disable annotation even while the main editor remains editable.
+
+These hooks only control the panel. Hosts must enforce permissions on every
+write and control any additional UI such as selection actions. For external
+storage, `encodeYjsRange` and `resolveYjsRange` from `markora/collab` preserve
+selection endpoints across edits without sharing the discussion through Yjs.
+Keep the quote for matching when a range no longer resolves.
+
 Without the `markdown` option, comment messages render inline Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, sanitized `https://` links, bullet lists, line breaks) and `@handle` pills using pure DOM construction (zero `innerHTML`). Pass `mentions` to `createCommentsExtension()` / `createCommentsPanel()` to enable `@` autocomplete in comment composers and reply boxes, and listen to `onMentioned` for host notifications (inline code spans like `` `@ada` `` are automatically ignored). Pass `richBody: false` on `createCommentsPanel()` to render plain text instead.
 
 ## Inline suggestions / tracked changes (`markora/suggestions`)

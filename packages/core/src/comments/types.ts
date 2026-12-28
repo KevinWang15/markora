@@ -233,6 +233,8 @@ export type CommentsExtensionOptions = Readonly<{
   trimWhitespace?: boolean;
   /** Allow creating and managing highlights/comments while `editable: false`. Default: `true`. */
   allowInReadOnly?: boolean;
+  /** Additional host veto for annotation commands and controls, even in an editable document. */
+  canAnnotate?: () => boolean;
   /**
    * Optional mention candidates for `@` autocomplete inside the built-in
    * inline comment composer.

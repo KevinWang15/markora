@@ -192,6 +192,29 @@ function decodeRelativePos(
   return null;
 }
 
+/** Stable, JSON-compatible endpoints for externally stored annotations. */
+export type YjsRange = Readonly<{ from: Record<string, unknown>; to: Record<string, unknown> }>;
+
+export function encodeYjsRange(
+  doc: Y.Doc, editor: MarkdownEditor, range: { from: number; to: number }, field = DEFAULT_FIELD_NAME,
+): YjsRange | null {
+  if (editor.isDestroyed || range.from < 0 || range.to <= range.from || range.to > editor.view.state.doc.content.size) return null;
+  const fragment = doc.getXmlFragment(field);
+  const from = encodeRelativePos(doc, editor, fragment, range.from, 0);
+  const to = encodeRelativePos(doc, editor, fragment, range.to, -1);
+  return from && to ? { from, to } : null;
+}
+
+export function resolveYjsRange(
+  doc: Y.Doc, editor: MarkdownEditor, range: YjsRange, field = DEFAULT_FIELD_NAME,
+): { from: number; to: number } | null {
+  if (editor.isDestroyed) return null;
+  const fragment = doc.getXmlFragment(field);
+  const from = decodeRelativePos(doc, editor, fragment, range.from);
+  const to = decodeRelativePos(doc, editor, fragment, range.to);
+  return from !== null && to !== null && from < to ? { from, to } : null;
+}
+
 /**
  * Synchronize `markora/comments` threads and anchors live across collaborators
  * via a shared `Y.Doc`.
