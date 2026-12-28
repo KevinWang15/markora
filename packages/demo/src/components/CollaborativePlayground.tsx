@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { createEditor, type MarkdownEditor } from "markora";
+import { TextSelection } from "prosemirror-state";
+import { createEditor, createMarkdownEditorCodec, type MarkdownEditor } from "markora";
+import { createBlockHandlesExtension } from "markora/block-handles";
+import "markora/block-handles.css";
 import {
   Awareness,
   Y,
@@ -8,6 +11,10 @@ import {
   createCollabExtension,
   createWebSocketSync,
   createYjsCommentsSync,
+  encodeYjsRange,
+  resolveYjsRange,
+  yFragmentToMarkdown,
+  type YjsRange,
   pickCollabColor,
   pickCollabContrastColor,
   type CollabCommands,
@@ -27,6 +34,7 @@ import { createDefaultUi } from "markora-ui";
 import "markora/collab.css";
 import "markora/comments.css";
 import "markora/mentions.css";
+import { markdownComments, mentionDirectory } from "../lib/playgroundComments";
 import "../pages/collab.css";
 
 const DEFAULT_PLAYGROUND_WS_BASE =
@@ -221,6 +229,10 @@ export function CollaborativePlayground() {
   const [wsStatus, setWsStatus] = useState<WebSocketSyncStatus>("disconnected");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const docRef = useRef<Y.Doc | null>(null);
+  const [canBookmark, setCanBookmark] = useState(false);
+  const [bookmark, setBookmark] = useState<YjsRange | null>(null);
+  const [bookmarkNotice, setBookmarkNotice] = useState("");
   const [markdown, setMarkdown] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
   const [showComments, setShowComments] = useState(true);
@@ -237,6 +249,9 @@ export function CollaborativePlayground() {
 
     setPeers([]);
     const doc = new Y.Doc();
+    docRef.current = doc;
+    setBookmark(null);
+    setBookmarkNotice("");
     const awareness = new Awareness(doc);
     // Use BroadcastChannel ONLY in local-only (`?ws=off`) mode; when connected
     // to a WebSocket relay, all tabs sync through the server without echoing or
@@ -244,8 +259,9 @@ export function CollaborativePlayground() {
     const localChannel = `markora-playground-collab:${urlConfig.room}`;
     const bcSync = wsUrl ? null : createBroadcastChannelSync(doc, awareness, localChannel);
 
+    const fragment = doc.getXmlFragment("prosemirror");
     const collab = createCollabExtension({
-      doc,
+      fragment,
       awareness,
       user: initialIdentityRef.current,
       cursors: {
@@ -271,13 +287,12 @@ export function CollaborativePlayground() {
       return list;
     };
 
-    const mentions = createMentionsExtension({
-      items: resolveCollabMentions,
-    });
+    const directory = mentionDirectory(resolveCollabMentions);
+    const mentions = createMentionsExtension({ items: directory });
 
     const comments = createCommentsExtension({
       currentUser: () => initialIdentityRef.current,
-      mentions: resolveCollabMentions,
+      mentions: directory,
       allowInReadOnly: true,
       onThreadsChange: (threads) => {
         setCommentCount(threads.filter((t) => t.status === "open").length);
@@ -298,14 +313,19 @@ export function CollaborativePlayground() {
       attributes: urlConfig.readOnly ? { role: "document", tabindex: "-1" } : {},
       slashCommands: { extraItems: CUSTOM_SLASH_ITEMS },
       ui: createDefaultUi(),
-      extensions: [collab, mentions, comments],
-      onChange: (nextMd) => setMarkdown(nextMd),
+      extensions: [collab, mentions, comments, createBlockHandlesExtension()],
     });
 
     editorRef.current = editor;
     const handle = editor.extensions.get(collab);
     collabCommandsRef.current = handle.commands;
     const commentsSync = createYjsCommentsSync(doc, editor, comments);
+
+    // Use the same schema as the editor, but serialize the shared fragment without a view.
+    const codec = createMarkdownEditorCodec({ extensions: [mentions] });
+    const updateSnapshot = () => setMarkdown(yFragmentToMarkdown(codec, fragment));
+    fragment.observeDeep(updateSnapshot);
+    updateSnapshot();
 
     let panel: CommentsPanelHandle | null = null;
     if (commentsPanelHostRef.current) {
@@ -314,25 +334,27 @@ export function CollaborativePlayground() {
         comments,
         container: commentsPanelHostRef.current,
         currentUser: () => initialIdentityRef.current,
-        mentions: resolveCollabMentions,
+        mentions: directory,
+        markdown: markdownComments,
         title: "Synced comments",
       });
       commentsPanelRef.current = panel;
     }
 
-    const updateHistoryButtons = () => {
+    const updateControls = () => {
+      const selection = editor.view.state.selection;
+      setCanBookmark(selection instanceof TextSelection && !selection.empty);
       setCanUndo(editor.state.can.undo());
       setCanRedo(editor.state.can.redo());
     };
-    const stopState = editor.subscribe("state", updateHistoryButtons);
-    updateHistoryButtons();
+    const stopState = editor.subscribe("state", updateControls);
+    updateControls();
 
     let seededOrSynced = false;
     const maybeSeedDefault = () => {
       if (seededOrSynced || urlConfig.joinOnly) return;
       seededOrSynced = true;
       handle.commands.seedFromMarkdown(INITIAL_COLLAB_MARKDOWN, { force: false });
-      setMarkdown(editor.getMarkdown());
     };
 
     let wsSync: WebSocketSyncHandle | null = null;
@@ -359,13 +381,13 @@ export function CollaborativePlayground() {
       }
     }
 
-    setMarkdown(editor.getMarkdown());
-
     return () => {
       if (fallbackSeedTimer !== null) clearTimeout(fallbackSeedTimer);
       stopState();
       panel?.destroy();
       commentsPanelRef.current = null;
+      fragment.unobserveDeep(updateSnapshot);
+      docRef.current = null;
       commentsSync.destroy();
       collabCommandsRef.current = null;
       editorRef.current = null;
@@ -394,6 +416,32 @@ export function CollaborativePlayground() {
     }
     commentsPanelRef.current?.refresh();
   }, [effectiveName, userColor]);
+
+  const saveSelection = () => {
+    const editor = editorRef.current;
+    const doc = docRef.current;
+    if (!editor || !doc) return;
+    const range = encodeYjsRange(doc, editor, editor.view.state.selection);
+    if (range) setBookmark(range);
+    setBookmarkNotice(range ? "Selection saved in this tab." : "Select some text first.");
+  };
+
+  const revisitSelection = () => {
+    const editor = editorRef.current;
+    const doc = docRef.current;
+    if (!bookmark || !editor || !doc) return;
+    const range = resolveYjsRange(doc, editor, bookmark);
+    if (!range) {
+      setBookmark(null);
+      setBookmarkNotice("The selected text is gone.");
+      return;
+    }
+    const { state } = editor.view;
+    const selection = TextSelection.between(state.doc.resolve(range.from), state.doc.resolve(range.to));
+    editor.view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+    editor.focus();
+    setBookmarkNotice("");
+  };
 
   const handleNameChange = (nextValue: string) => {
     setDisplayName(nextValue);
@@ -595,6 +643,21 @@ export function CollaborativePlayground() {
           </span>
         </div>
 
+        {!urlConfig.readOnly && (
+          <div className="collab-pane-bar">
+            <span className="collab-pane-actions">
+              <button type="button" className="collab-mini-btn" disabled={!canBookmark} onClick={saveSelection}>
+                Bookmark selection
+              </button>
+              <button type="button" className="collab-mini-btn" disabled={!bookmark} onClick={revisitSelection}>
+                Jump back
+              </button>
+            </span>
+            <span className="collab-presence-hint" role="status">
+              {bookmarkNotice || "Select text to track it through edits."}
+            </span>
+          </div>
+        )}
         <div className="collab-editor-host" ref={hostRef} />
       </section>
 
@@ -608,7 +671,7 @@ export function CollaborativePlayground() {
       <section className="panel panel-output">
         <div className="panel-header">
           <h2>Live canonical Markdown</h2>
-          <p>Shared CRDT document serialized continuously as collaborators edit.</p>
+          <p>A standalone Markdown codec reads the Yjs document as collaborators edit.</p>
         </div>
         <pre
           className="collab-markdown-preview"

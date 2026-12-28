@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { createEditor, type MarkdownEditor } from "markora";
+import { createBlockHandlesExtension } from "markora/block-handles";
+import "markora/block-handles.css";
 import {
   createCommentsExtension,
   createCommentsPanel,
@@ -22,6 +24,7 @@ import { createDefaultUi } from "markora-ui";
 import "markora/comments.css";
 import "markora/mentions.css";
 import "markora/suggestions.css";
+import { createLocalReviewFiles, mentionDirectory } from "../lib/playgroundComments";
 import "../pages/comments.css";
 
 type PlaygroundReviewMode = "editing" | "suggesting" | "readonly";
@@ -35,6 +38,8 @@ const DEMO_MENTIONS: readonly MentionItem[] = Object.freeze([
   { id: "u-margaret", handle: "margaret", label: "Margaret Hamilton", description: "Reliability Eng", color: "#7c3aed" },
   { id: "u-alan", handle: "alan", label: "Alan Turing", description: "CRDT & Sync", color: "#d97706" },
 ]);
+
+const directory = mentionDirectory(() => DEMO_MENTIONS);
 
 const INITIAL_REVIEW_MARKDOWN = [
   "# Q4 Launch Architecture Review",
@@ -180,6 +185,8 @@ export function CommentsPlayground() {
   );
   const [outputTab, setOutputTab] = useState<OutputTab>("markdown");
   const [overlapPolicy, setOverlapPolicy] = useState<OverlappingHighlightPolicy>(initialParams.overlap);
+  const handles = useMemo(() => createBlockHandlesExtension(), []);
+  const canModerate = useRef(true);
   const [reviewerName, setReviewerName] = useState("Reviewer");
   const [markdown, setMarkdown] = useState(INITIAL_REVIEW_MARKDOWN);
   const [acceptedMarkdown, setAcceptedMarkdown] = useState(INITIAL_REVIEW_MARKDOWN);
@@ -225,9 +232,7 @@ export function CommentsPlayground() {
       color: "#0969da",
     });
 
-    const mentions = createMentionsExtension({
-      items: DEMO_MENTIONS,
-    });
+    const mentions = createMentionsExtension({ items: directory });
 
     const suggestions = createSuggestionsExtension({
       initialMode: reviewMode === "suggesting" ? "suggesting" : "editing",
@@ -244,7 +249,10 @@ export function CommentsPlayground() {
     const comments = createCommentsExtension({
       initialThreads: INITIAL_THREADS,
       currentUser: getUser,
-      mentions: DEMO_MENTIONS,
+      mentions: directory,
+      canChangeThreadStatus: () => canModerate.current,
+      canChangeThreadColor: () => canModerate.current,
+      canDeleteThread: () => canModerate.current,
       overlappingHighlight: overlapPolicy,
       allowInReadOnly: true,
       onThreadsChange: (threads) => {
@@ -269,7 +277,7 @@ export function CommentsPlayground() {
       attributes: readOnly ? { role: "document", tabindex: "-1" } : {},
       slashCommands: true,
       ui: createDefaultUi(),
-      extensions: [mentions, suggestions, comments],
+      extensions: [mentions, suggestions, comments, handles],
       onChange: (nextMd) => {
         setMarkdown(nextMd);
         const sApi = suggestionsApiRef.current;
@@ -304,12 +312,14 @@ export function CommentsPlayground() {
       });
     }
 
+    const files = createLocalReviewFiles();
     const cPanel = createCommentsPanel({
+      markdown: files.markdown,
       editor,
       comments,
       container: commentsHost,
       currentUser: getUser,
-      mentions: DEMO_MENTIONS,
+      mentions: directory,
       title: "Comments & Highlights",
     });
     const sPanel = createSuggestionsPanel({
@@ -330,6 +340,7 @@ export function CommentsPlayground() {
     return () => {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       cPanel.destroy();
+      files.destroy();
       sPanel.destroy();
       commentsPanelRef.current = null;
       suggestionsPanelRef.current = null;
@@ -351,10 +362,11 @@ export function CommentsPlayground() {
       ariaLabel: readOnly ? "Read-only document review" : "Document review editor",
       attributes: readOnly ? { role: "document", tabindex: "-1" } : {},
     });
+    editor.extensions.get(handles).commands.setEnabled(reviewMode === "editing");
     if (sApi && !readOnly) {
       sApi.commands.setMode(reviewMode === "suggesting" ? "suggesting" : "editing");
     }
-  }, [reviewMode]);
+  }, [reviewMode, handles]);
 
   useEffect(() => {
     commentsApiRef.current?.commands.setOverlappingPolicy(overlapPolicy);
@@ -465,6 +477,18 @@ export function CommentsPlayground() {
         </div>
 
         <div className="comments-control-group">
+          <label className="comments-inline-field">
+            <input
+              type="checkbox"
+              defaultChecked
+              onChange={(event) => {
+                canModerate.current = event.target.checked;
+                commentsPanelRef.current?.refresh();
+              }}
+            />
+            Moderate threads
+          </label>
+
           <label className="comments-inline-field">
             <span>Overlap</span>
             <select

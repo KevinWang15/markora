@@ -1,3 +1,4 @@
+import * as recipes from "../lib/editorRecipes";
 import { CodeBlock } from "../components/CodeBlock";
 import { DocPageNav } from "../components/DocPageNav";
 
@@ -100,40 +101,10 @@ const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms
   },
 });`,
   },
-  {
-    title: "Google Docs–style highlights & comments",
-    summary: "Add opt-in highlights, rich Markdown comment threads, and read-only reviewing without polluting Markdown.",
-    snippet: `import { createEditor } from "markora";
-import { createCommentsExtension, createCommentsPanel } from "markora/comments";
-import "markora/styles.css";
-import "markora/comments.css";
-
-const comments = createCommentsExtension({
-  currentUser: { name: "Ada", color: "#2563eb" },
-  overlappingHighlight: "allow",
-  allowInReadOnly: true,
-  mentions: teamDirectory,
-  onThreadsChange: () => {
-    saveThreads(editor.extensions.get(comments).state.serializeThreads());
-  },
-  onRequestCreateComment: (selection) => panel.openComposer(selection),
-});
-
-const editor = createEditor({
-  element,
-  markdown,
-  editable: false, // Strip editing controls while keeping highlight/comment review active
-  attributes: { role: "document", tabindex: "-1" },
-  extensions: [comments],
-});
-
-const panel = createCommentsPanel({
-  editor,
-  comments,
-  container: sidebarElement,
-  mentions: teamDirectory,
-});`,
-  },
+  recipes.markdownCodec,
+  recipes.selectionBookmarks,
+  recipes.markdownThreads,
+  recipes.commentActions,
   {
     title: "Inline suggestions / tracked changes",
     summary: "Enable Suggesting mode with native ProseMirror marks, Accept/Reject UI, CJK/IME support, and clean canonical Markdown.",
@@ -156,24 +127,8 @@ const acceptedPreview = api.state.getMarkdown("accepted");
 
 const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarElement });`,
   },
-  {
-    title: "@mentions in editor & comment boxes",
-    summary: "Wire sync or async @mention autocomplete into both the Markora editor and standalone comment inputs.",
-    snippet: `import { createEditor } from "markora";
-import { attachMentionAutocomplete, createMentionsExtension } from "markora/mentions";
-import "markora/styles.css";
-import "markora/mentions.css";
-
-const mentions = createMentionsExtension({
-  items: async (query) => searchTeammates(query),
-  onMentionClick: ({ handle }) => openProfile(handle),
-});
-
-const editor = createEditor({ element, markdown, extensions: [mentions] });
-const stopInputPicker = attachMentionAutocomplete(replyTextarea, {
-  items: async (query) => searchTeammates(query),
-});`,
-  },
+  recipes.mentionProvider,
+  recipes.blockHandles,
   {
     title: "Extensible slash commands & native callouts",
     summary: "Enable the / command palette, add or override items, and configure or opt out of built-in GitHub-style callouts.",
@@ -293,7 +248,7 @@ saveButton.addEventListener("click", () => {
   },
 ] as const;
 
-const recipes = [
+const integrationNotes = [
   {
     heading: "Apply host state intentionally",
     body: "Use `reconcileMarkdown()` for ordinary authoritative snapshots; it maps selection/history and preserves plugin state (overlapping undo entries can become no-ops). Use `resetMarkdown()` only when switching documents or deliberately clearing transient state.",
@@ -508,7 +463,7 @@ export function ExamplesPage() {
       </section>
 
       <section className="docs-grid docs-grid-two">
-        {recipes.map((recipe) => (
+        {integrationNotes.map((recipe) => (
           <article key={recipe.heading} className="feature-card">
             <h2>{recipe.heading}</h2>
             <p>{recipe.body}</p>

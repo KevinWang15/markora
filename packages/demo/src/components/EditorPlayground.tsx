@@ -14,6 +14,8 @@ import {
 } from "@lucide/icons";
 import { buildLucideIconElement } from "@lucide/icons/build";
 import { createEditor, type MarkdownEditor } from "markora";
+import { createBlockHandlesExtension } from "markora/block-handles";
+import "markora/block-handles.css";
 import { createMathExtension } from "markora-extension-math";
 import { createMathContextMenuProvider } from "@markora/react-ui/mathContextMenu";
 import { createDiagramContextMenuProvider } from "@markora/react-ui/diagramContextMenu";
@@ -590,9 +592,9 @@ export function EditorPlayground({
         : "Try the Markora editor.";
   const subtitle =
     mode === "collab"
-      ? "Everyone joining gets a random editable name with a deterministic cursor color — synced via Yjs CRDT."
+      ? "Edit together, bookmark a selection across changes, and inspect Markdown serialized directly from Yjs."
       : mode === "comments"
-        ? "Google Docs–style highlights, rich @mention comments, and tracked suggestions across editing, suggesting, and clean read-only modes."
+        ? "Select text to start a thread. Try @mentions, tables, and files in a Markdown reply. Files stay in this tab."
         : "Write naturally, format with the toolbar, or edit Markdown source — switch themes from the top bar.";
 
   return (
@@ -641,13 +643,13 @@ export function EditorPlayground({
               <>
                 <span>Edit · Suggest · Read-only</span>
                 <span>@Mentions</span>
-                <span>Quote anchors</span>
+                <span>Markdown replies</span>
               </>
             ) : (
               <>
                 <span>CommonMark + GFM</span>
                 <span>Math · Diagrams</span>
-                <span>Virtualized</span>
+                <span>Block handles</span>
                 <span>8 Themes</span>
               </>
             )}
@@ -933,7 +935,7 @@ function SoloPlaygroundBody() {
       slashCommands: true,
       virtualization: true,
       ui: createDefaultUi({ contextMenu: { providers: [createMathContextMenuProvider(math, openMath), createDiagramContextMenuProvider(diagrams)] } }),
-      extensions: [math, diagrams],
+      extensions: [math, diagrams, createBlockHandlesExtension()],
       onChange(markdown) {
         const sourceMarkdown = sourceTextareaRef.current?.value
           ?? playgroundRouteSession.sourceMarkdown;
@@ -1089,7 +1091,7 @@ function SoloPlaygroundBody() {
         <section className="panel panel-editor">
           <div className="panel-header">
             <h2>Visual editor</h2>
-            <p>Headings, tasks, tables, math (Σ), and diagrams.</p>
+            <p>Hover a block or press Alt+F10. Use + to insert or drag the grip to move.</p>
           </div>
           <div ref={toolbarElementRef} className="mdw-toolbar" />
           <div ref={editorElementRef} id="editor" />

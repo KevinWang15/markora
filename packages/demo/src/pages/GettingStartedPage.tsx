@@ -61,17 +61,16 @@ export function GettingStartedPage() {
         <article className="feature-card">
           <h3>Mature interactions</h3>
           <p>
-            Native GitHub-style callouts, extensible slash commands, clipboard modes, table operations,
-            {" "}task lists, typing assistance, lazy code runtimes, and host-owned file uploads cover the
-            {" "}awkward parts of a real editor.
+            Enable <code>markora/block-handles</code> to reorder top-level blocks with the mouse or keyboard.
+            {" "}The insert button uses the same commands as the slash menu, including custom actions.
           </p>
         </article>
         <article className="feature-card">
           <h3>Collaboration, review &amp; opt-in syntax</h3>
           <p>
-            Opt into <code>markora/collab</code> (Yjs CRDT + colored cursors), <code>markora/comments</code>{" "}
-            (Google Docs–style highlights &amp; threads in editing and read-only modes),{" "}
-            <code>markora/suggestions</code> (tracked changes), and <code>markora/mentions</code> — plus optional
+            Opt into <code>markora/collab</code> (Yjs, selection bookmarks and Markdown snapshots), <code>markora/comments</code>{" "}
+            (highlights, Markdown replies and host-controlled actions),{" "}
+            <code>markora/suggestions</code> (tracked changes), and <code>markora/mentions</code> (shared autocomplete for editors and inputs) — plus optional
             {" "}packages for front matter, footnotes, math, TOCs, HTML, diagrams, and custom components without
             {" "}bloating the base bundle.
           </p>

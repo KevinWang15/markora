@@ -62,7 +62,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await expect(commentBtn).toBeVisible();
     await commentBtn.click();
 
-    const draftInput = page.locator(".mdw-comment-card--draft textarea");
+    const draftInput = page.getByRole("textbox", { name: "New comment", exact: true });
     await expect(draftInput).toBeVisible();
     await draftInput.fill("Verified clean Markdown serialization!");
     await page.locator('.mdw-comment-card--draft button[type="submit"]').click();
@@ -76,7 +76,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
 
     // Add a reply to the active card
     const activeCard = page.locator('.mdw-comment-card[data-active="true"]');
-    await activeCard.locator(".mdw-comment-card__reply-input").fill("Follow-up reply from E2E");
+    await activeCard.getByRole("textbox", { name: "Reply", exact: true }).fill("Follow-up reply from E2E");
     await activeCard.locator('.mdw-comment-card__reply button[type="submit"]').click();
     await expect(activeCard).toContainText("Follow-up reply from E2E");
 
@@ -144,7 +144,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await expect(commentBtn).toBeVisible();
     await commentBtn.click();
 
-    await page.locator(".mdw-comment-card--draft textarea").fill("Comment added in read-only mode");
+    await page.getByRole("textbox", { name: "New comment", exact: true }).fill("Comment added in read-only mode");
     await page.locator('.mdw-comment-card--draft button[type="submit"]').click();
 
     await expect(page.locator(".mdw-comment-card", { hasText: "Comment added in read-only mode" })).toBeVisible();
@@ -186,7 +186,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
       await selectTextInLocator(pageReadOnly, roPara, "live document");
 
       await pageReadOnly.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
-      await pageReadOnly.locator(".mdw-comment-card--draft textarea").fill("Synced from read-only Bob");
+      await pageReadOnly.getByRole("textbox", { name: "New comment", exact: true }).fill("Synced from read-only Bob");
       await pageReadOnly.locator('.mdw-comment-card--draft button[type="submit"]').click();
 
       // Editing peer Alice immediately sees Bob's highlight AND comment card live!
@@ -246,7 +246,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await selectTextInLocator(page, collabPara, "colored remote cursors");
     await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
     await expect(page.locator(".collab-comments-sidebar")).toBeVisible();
-    await expect(page.locator(".collab-comments-sidebar .mdw-comment-card--draft textarea")).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "New comment", exact: true })).toBeFocused();
 
     expect(errors).toEqual([]);
   });
@@ -268,7 +268,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await expect(editor.locator('.mdw-mention[data-mdw-mention-handle="ada"]')).toBeVisible();
     await expect(page.locator(".mdw-comment-msg__body strong", { hasText: "rich comments" })).toBeVisible();
     await expect(page.locator(".mdw-comment-msg__body code", { hasText: "editable: false" })).toBeVisible();
-    await expect(page.locator('.mdw-comment-msg__body .mdw-comment-mention[data-mdw-mention-handle="grace"]')).toBeVisible();
+    await expect(page.locator('.mdw-comment-msg__body .mdw-mention[data-mdw-mention-handle="grace"]')).toBeVisible();
 
     // 2. Pre-seeded tracked suggestion renders semantic <del>/<ins> while canonical Markdown stays clean
     await expect(editor.locator('del.mdw-suggestion--delete[data-mdw-suggestion-id="demo-suggestion-1"]')).toContainText("self-hosted relay");
@@ -313,7 +313,9 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await page.locator('button[data-sidebar-tab="comments"]').click();
     await selectTextInLocator(page, lastPara, "structured annotation layer");
     await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
-    const draft = page.locator(".mdw-comment-card--draft textarea");
+    const composer = page.locator(".mdw-comment-card--draft");
+    await composer.getByRole("button", { name: "Markdown source" }).click();
+    const draft = composer.locator("textarea");
     await draft.fill("Looks **great** `v2` @lin");
     await expect(page.locator(".mdw-mention-menu__item")).toHaveCount(1);
     await draft.press("Enter");
@@ -323,7 +325,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     const activeCard = page.locator('.mdw-comment-card[data-active="true"]');
     await expect(activeCard.locator(".mdw-comment-msg__body strong", { hasText: "great" })).toBeVisible();
     await expect(activeCard.locator(".mdw-comment-msg__body code", { hasText: "v2" })).toBeVisible();
-    await expect(activeCard.locator('.mdw-comment-msg__body .mdw-comment-mention[data-mdw-mention-handle="linus"]')).toBeVisible();
+    await expect(activeCard.locator('.mdw-comment-msg__body .mdw-mention[data-mdw-mention-handle="linus"]')).toBeVisible();
 
     // 6. Portable Comments JSON tab + Simulate reload & re-anchor preserves all highlights cleanly
     await page.locator('button[data-output-tab="json"]').click();
@@ -352,6 +354,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await page.locator('.mdw-suggestion-card[data-suggestion-id="demo-suggestion-1"] button[data-mdw-suggestion-action="accept"]').click();
     await expect(page.locator(".mdw-suggestion-card")).toHaveCount(0);
 
+    await expect(page.locator('[data-comments-markdown="true"]')).toContainText("self-hosted Yjs relay");
     const baselineCanonical = (await page.locator('[data-comments-markdown="true"]').textContent()) ?? "";
     const cdp = await page.context().newCDPSession(page);
 
@@ -546,7 +549,7 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     expect(Math.abs(scrollAfterOpen - scrollBeforeEditorMention)).toBeLessThanOrEqual(2);
 
     const options = menu.locator(".mdw-mention-menu__item");
-    expect(await options.count()).toBeGreaterThanOrEqual(3);
+    await expect(options.nth(2)).toBeVisible();
     await expect(options.nth(0)).toHaveAttribute("data-active", "true");
 
     // Hovering stationary pointer over option 0 must not fight ArrowDown/ArrowUp
@@ -574,11 +577,11 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     await expect(menu).toHaveCount(0);
     await expect(firstPara).toContainText(secondHandle!.trim());
 
-    // 2. Comment composer <textarea> @mention: zero scroll jump + ArrowDown/Enter selection
+    // 2. Markdown composer @mention: zero scroll jump + ArrowDown/Enter selection
     const lastPara = editor.locator("p", { hasText: "Canonical Markdown stays completely clean" });
     await selectTextInLocator(page, lastPara, "portable text quotes");
     await page.locator('.mdw-comment-popover button[data-mdw-comment-action="comment"]').click();
-    const draft = page.locator(".mdw-comment-card--draft textarea");
+    const draft = page.getByRole("textbox", { name: "New comment", exact: true });
     await expect(draft).toBeVisible();
     const scrollBeforeDraftMention = await page.evaluate(() => window.scrollY);
 
@@ -587,12 +590,13 @@ test.describe("Google Docs–style highlights and comments E2E", () => {
     const scrollAfterDraftOpen = await page.evaluate(() => window.scrollY);
     expect(Math.abs(scrollAfterDraftOpen - scrollBeforeDraftMention)).toBeLessThanOrEqual(2);
 
+    await expect(menu.locator(".mdw-mention-menu__item").nth(1)).toBeVisible();
     await draft.press("ArrowDown");
     await expect(menu.locator(".mdw-mention-menu__item").nth(1)).toHaveAttribute("data-active", "true");
     const draftSecondHandle = await menu.locator(".mdw-mention-menu__item").nth(1).locator(".mdw-mention-menu__handle").textContent();
     await draft.press("Enter");
     await expect(menu).toHaveCount(0);
-    await expect(draft).toHaveValue(`cc ${draftSecondHandle!.trim()} `);
+    await expect(draft).toHaveText(`cc ${draftSecondHandle!.trim()}`);
     const scrollAfterDraftSelect = await page.evaluate(() => window.scrollY);
     expect(Math.abs(scrollAfterDraftSelect - scrollBeforeDraftMention)).toBeLessThanOrEqual(2);
 

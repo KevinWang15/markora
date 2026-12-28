@@ -10,15 +10,15 @@ export const publicRouteMetadata: Record<string, typeof defaultDocumentMetadata>
   },
   "/docs/collab": {
     title: "Collaborative Playground — Markora",
-    description: "Try live Yjs CRDT multiplayer editing with colored remote cursors, slash commands, GitHub callouts, and synced comments.",
+    description: "Try live Yjs editing with block handles, remote cursors, shared Markdown threads, selection bookmarks, and view-free Markdown snapshots.",
   },
   "/docs/comments": {
     title: "Comments & Suggestions — Markora",
-    description: "Try Google Docs–style highlights, rich @mention comments, and tracked inline suggestions across editing, suggesting, and read-only modes.",
+    description: "Try Markdown replies with tables, files and @mentions. Switch between editing, suggesting and read-only modes and explore moderation controls.",
   },
   "/": {
     title: "Core Playground — Markora",
-    description: "Try Markora's embedded core editor and optional UI in a realistic host-controlled playground.",
+    description: "Try Markora’s Markdown editor with drag handles, slash commands, tables, math, diagrams and live source editing.",
   },
   "/docs/getting-started": {
     title: "Getting Started — Markora",
@@ -38,6 +38,6 @@ export const publicRouteMetadata: Record<string, typeof defaultDocumentMetadata>
   },
   "/demo": {
     title: "Core Playground — Markora",
-    description: "Try Markora's embedded core editor and optional UI in a realistic host-controlled playground.",
+    description: "Try Markora’s Markdown editor with drag handles, slash commands, tables, math, diagrams and live source editing.",
   },
 };

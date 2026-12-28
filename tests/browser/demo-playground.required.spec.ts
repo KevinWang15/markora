@@ -423,10 +423,11 @@ test("@required overflowing code regions have concise non-landmark names", async
 });
 
 test("@required code headers are direct figure captions", async ({ page }) => {
-  for (const [route, count] of [["/docs/api", 17], ["/docs/examples", 11]] as const) {
+  for (const route of ["/docs/api", "/docs/examples"]) {
     await page.goto(route);
     const figures = page.locator("figure.code-block");
-    await expect(figures).toHaveCount(count);
+    await expect(figures.first()).toBeVisible();
+    const count = await figures.count();
     await expect(page.locator("figure.code-block > figcaption.code-block-header")).toHaveCount(count);
     await expect(page.locator("figure.code-block figcaption figcaption")).toHaveCount(0);
   }
@@ -843,14 +844,15 @@ test("@required code-copy controls are distinguishable and report success or fai
   });
   await page.goto("/docs/api");
   const buttons = page.locator(".code-block-copy");
-  await expect(buttons).toHaveCount(17);
+  await expect(buttons.nth(1)).toBeVisible();
+  await expect(buttons).toHaveCount(await page.locator("figure.code-block").count());
   const labels = await buttons.evaluateAll((elements) => (
     elements.map((element) => element.getAttribute("aria-label"))
   ));
   expect(labels.every(Boolean)).toBe(true);
   expect(new Set(labels).size).toBe(labels.length);
 
-  const failedButton = buttons.first();
+  const failedButton = page.getByRole("button", { name: /Host resource policy and upload pipeline/ });
   await failedButton.click();
   await expect(failedButton).toHaveText("Copy failed");
   await expect(failedButton).toHaveAttribute("aria-label", /Host resource policy and upload pipeline/);

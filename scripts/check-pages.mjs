@@ -86,6 +86,79 @@ try {
   await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Core playground", exact: true }).click();
   await expect(editor).toContainText("Pages CDP edit");
   await expect(editor.locator(".mdw-math math")).toHaveCount(3);
+  // Exercise the deployed bundle under the repository base path, including lazy chunks.
+  await editor.locator("p").first().click();
+  await page.keyboard.press("Alt+F10");
+  const add = page.locator("#editor .mdw-block-add");
+  await expect(add).toBeFocused();
+  await add.click();
+  await page.locator(".mdw-slash-item").filter({ hasText: "Heading 2" }).click();
+  await page.keyboard.type("Pages block demo");
+  const heading = editor.locator("h2", { hasText: "Pages block demo" });
+  await expect(heading).toBeVisible();
+  const blockIndex = () => heading.evaluate(el => Array.from(el.parentElement.children).indexOf(el));
+  const originalIndex = await blockIndex();
+  await page.keyboard.press("Alt+F10");
+  await page.keyboard.press("Tab");
+  const grip = page.locator("#editor .mdw-block-grip");
+  await expect(grip).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(blockIndex).toBe(originalIndex - 1);
+  const paragraph = editor.locator(":scope > p").first();
+  await heading.hover();
+  await grip.dragTo(paragraph, {
+    targetPosition: { x: 10, y: (await paragraph.boundingBox()).height - 2 },
+  });
+  await expect.poll(blockIndex).toBe(originalIndex);
+
+  await page.goto(origin + base + "docs/comments/");
+  const thread = page.locator('.mdw-comment-card[data-thread-id="demo-thread-1"]');
+  await thread.locator(".mdw-comment-card__quote-btn").click();
+  const reply = thread.locator(".mdw-comment-card__reply .ProseMirror");
+  await reply.click();
+  await page.keyboard.type("@lin");
+  await expect(page.locator(".mdw-mention-menu__item")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(reply.locator(".mdw-mention")).toHaveAttribute("data-mdw-mention-handle", "linus");
+  await thread.getByRole("button", { name: "Insert table" }).click();
+  await expect(reply.locator("table")).toBeVisible();
+  await thread.locator('button[type="submit"]').click();
+  await expect(thread.locator(".mdw-comment-msg__body table")).toBeVisible();
+  await reply.click();
+  await thread.locator('input[type="file"]').setInputFiles([
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Local demo file") },
+    { name: "pixel.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+WJkAAAAASUVORK5CYII=", "base64") },
+  ]);
+  await expect(reply).toContainText("notes.txt");
+  await thread.locator('button[type="submit"]').click();
+  const message = thread.locator(".mdw-comment-msg__body").last();
+  await expect(message.locator("a")).toHaveAttribute("href", /^blob:/);
+  await expect(message.locator('img[alt="pixel.png"]')).toHaveJSProperty("naturalWidth", 1);
+  await expect(thread.getByRole("button", { name: "Resolve thread" })).toBeVisible();
+  await page.getByLabel("Moderate threads").uncheck();
+  await expect(thread.getByRole("button", { name: "Resolve thread" })).toBeHidden();
+
+  // Use local sync for this check so deployment never writes to a public room.
+  await page.goto(origin + base + "docs/collab/?ws=off");
+  const shared = page.locator(".collab-editor-host .ProseMirror");
+  await shared.locator("h1").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await page.getByRole("button", { name: "Bookmark selection" }).click();
+  await shared.locator("h1").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Updated ");
+  await expect(page.locator("[data-collab-markdown]")).toContainText("Updated Collaborative Markora Playground");
+  await page.getByRole("button", { name: "Jump back" }).click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("Collaborative Markora Playground");
+
+  for (const route of ["docs/api/", "docs/examples/"]) {
+    await page.goto(origin + base + route);
+    const snippets = page.locator(".code-block-code");
+    for (const api of ["createBlockHandlesExtension", "MentionProvider", "onMutation", "createMarkdownEditorCodec", "encodeYjsRange", "resolveYjsRange", "createCommentsPanel"]) {
+      await expect(snippets.filter({ hasText: api }).first()).toBeAttached();
+    }
+  }
   for (const [route, metadata] of Object.entries(publicRouteMetadata)) {
     const response = await page.goto(origin + base + route.slice(1));
     assert.equal(response.status(), 200, `Direct navigation: ${route}`);
@@ -96,7 +169,7 @@ try {
     if (route === "/docs/getting-started") await expect(page.locator("#site-hero")).toBeVisible();
   }
   assert.deepEqual(errors, []);
-  console.log(`Pages checks passed: ${Object.keys(publicRouteMetadata).length} routes, refresh, base path, theme persistence, CDP editing, context menus, and math insertion/previews.`);
+  console.log(`Pages checks passed: ${Object.keys(publicRouteMetadata).length} routes, refresh, base path, theme persistence, CDP editing, context menus, math, block handles, Markdown comments, mentions, moderation, Yjs bookmarks and documentation.`);
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

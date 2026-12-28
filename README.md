@@ -31,6 +31,7 @@ A hackable, Typora-style Markdown editor — use it on the desktop or embed it a
 - Semantic import/edit/export for the documented dialect: a CommonMark-derived subset, pipe tables, strikethrough, task items, and native GitHub-style callout blocks (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`)
 - Inert, exact-source atoms for conservatively recognized front matter, display math, HTML, comments, and directives
 - Inline marks for bold, italic, code, strike, and links
+- Optional block handles (`markora/block-handles`) for drag or keyboard reordering and insertion from the slash menu
 - Extensible slash command menu (`slashCommands` / `markora/slash`) with inline keyword hint, grouped icons, keyboard navigation, runtime item registration, and custom headless rendering
 - Transport-agnostic real-time collaborative CRDT editing (`markora/collab`) powered by Yjs with per-user undo/redo, colored remote cursors (including inside CodeMirror code blocks), and WebSocket / BroadcastChannel transports
 - Optional Google Docs–style highlights and comment threads (`markora/comments`) with rich Markdown bodies, `@mentions`, clean read-only reviewing (`editable: false`), four overlap modes, and optional Yjs sync (`createYjsCommentsSync`)
@@ -174,6 +175,12 @@ const editor = createEditor({
 });
 ```
 
+### Block handles
+
+[Try the solo playground](https://KevinWang15.github.io/markora/). Hover a top-level block or press **Alt+F10**. Use **+** to insert below it, drag the grip to reorder, or tab to the grip and press **↑** or **↓**. **Escape** cancels.
+
+Import `createBlockHandlesExtension` from `markora/block-handles` and load `markora/block-handles.css`. Add `createBlockHandlesExtension()` to the editor's `extensions` array to opt in. The grip works independently. Enabling slash commands adds the insert button and includes any custom commands. Read-only editors hide both controls.
+
 ### Collaborative (CRDT) editing
 
 `markora/collab` pairs Yjs with Markora's extension kernel for conflict-free multi-user editing, per-user undo/redo, and colored remote cursors (with high-contrast floating name badges in both ProseMirror text and active CodeMirror code blocks). It is transport-agnostic and ships built-in `createWebSocketSync` (`y-protocols` framing) and `createBroadcastChannelSync` (multi-tab/local) helpers:
@@ -208,18 +215,22 @@ const sync = createWebSocketSync(doc, awareness, "wss://collab.example.com/rooms
 
 See the full API reference in [`packages/core/README.md`](./packages/core/README.md#collaborative-crdt-editing) and the self-hosted relay server guide in [`packages/collab-server/README.md`](./packages/collab-server/README.md).
 
+In the [collaborative playground](https://KevinWang15.github.io/markora/docs/collab/), bookmark a selection, edit before it, then jump back. The bookmark uses `encodeYjsRange` and `resolveYjsRange` from `markora/collab`. The Markdown preview uses `yFragmentToMarkdown` with `createMarkdownEditorCodec`, which also works in Node without mounting a view. Use matching schema extensions on both sides.
+
 ### Highlights & comments (`markora/comments`)
 
-Opt-in Google Docs–style highlights and comment threads work in both **editing mode** and clean **read-only mode** (`editable: false` with zero editing controls or syntax markers), never modify serialized Markdown, support all four overlap policies (`"allow"`, `"merge"`, `"deleteOverlappedHighlight"`, `"dontCreateNewHighlight"`), highlight inside CodeMirror code blocks, render safe rich Markdown comment bodies with `@mentions` autocomplete, re-anchor across reloads via portable text quotes, and optionally sync live over Yjs via `createYjsCommentsSync()`. [Try the live Comments & Review playground](https://KevinWang15.github.io/markora/docs/comments/).
+[Try Markdown threads and moderation](https://KevinWang15.github.io/markora/docs/comments/). Highlights and comments live separately from document Markdown, support overlapping ranges and work in read-only documents. The optional `markdown` panel setting gives each comment, reply and edit a compact editor with independent history, plus read-only message previews. Pass a shared mention directory and configure asset handling for your host. The local playground keeps files in this tab.
 
 ```ts
 import { createEditor } from "markora";
 import { createCommentsExtension, createCommentsPanel } from "markora/comments";
 import "markora/styles.css";
 import "markora/comments.css";
+import "markora/mentions.css";
 
 const comments = createCommentsExtension({
   currentUser: { name: "Ada", color: "#2563eb" },
+  mentions: directory,
   overlappingHighlight: "allow",
   allowInReadOnly: true,
   onRequestCreateComment: (selection) => panel.openComposer(selection),
@@ -232,8 +243,14 @@ const editor = createEditor({
   extensions: [comments],
 });
 
-const panel = createCommentsPanel({ editor, comments, container: sidebarHost, mentions: team });
+const panel = createCommentsPanel({
+  editor, comments, container: sidebarHost,
+  mentions: directory,
+  markdown: { createEditor, maxLength: 10_000 },
+});
 ```
+
+For host-managed writes, set `onMutation` and action permissions on `createCommentsExtension`. The sidebar and floating controls share the hooks and prevent duplicate submissions. Apply saved threads before returning `true`. Return `false` or throw to keep the draft. Enforce permissions on the server. See the [integration examples](https://KevinWang15.github.io/markora/docs/examples/).
 
 See the full API reference in [`packages/core/README.md`](./packages/core/README.md#highlights--comments-markoracomments).
 
@@ -270,13 +287,20 @@ import { createMentionsExtension, attachMentionAutocomplete } from "markora/ment
 import "markora/styles.css";
 import "markora/mentions.css";
 
+const directory = {
+  search: (query: string, signal: AbortSignal) => searchDirectory(query, signal),
+  resolve: (handle: string) => peopleByHandle.get(handle) ?? null,
+  emptyMessage: "No matching people",
+  errorMessage: "Could not load people",
+};
 const mentions = createMentionsExtension({
-  items: async (query) => searchDirectory(query),
+  items: directory,
   onMentionClick: ({ handle, item }) => openProfile(handle, item),
 });
 
 const editor = createEditor({ element: editorHost, markdown, extensions: [mentions] });
-const stopInputMentions = attachMentionAutocomplete(replyTextarea, { items: searchDirectory });
+const picker = attachMentionAutocomplete(replyTextarea, { items: directory });
+// Call picker.destroy() on teardown.
 ```
 
 See the full API reference in [`packages/core/README.md`](./packages/core/README.md#mentions-markoramentions).

@@ -1,9 +1,11 @@
+import * as recipes from "../lib/editorRecipes";
 import { Fragment } from "react";
 import { CodeBlock } from "../components/CodeBlock";
 import { DocPageNav } from "../components/DocPageNav";
 
 const apiRows = [
   ["createEditor(options: CreateEditorOptions)", "Creates the editor view and returns the host API."],
+  ["createMarkdownEditorCodec(options?)", "Compiles the editor Markdown dialect for parsing and serialization without a DOM."],
   ["editor.focus(target?) / editor.blur()", "Moves focus without reaching into the raw ProseMirror view."],
   ["editor.subscribe(type, listener)", "Subscribes to typed focus, blur, state, selection, update, asset, or error events and returns an idempotent unsubscribe function."],
   ["editor.updateOptions(options)", "Updates editable state, placeholder, attributes, accessible naming, and callbacks without rebuilding editor state."],
@@ -290,41 +292,6 @@ const plain = createEditor({ element: otherHost, callouts: false });
 // import { createAlertsExtension } from "markora/alerts";
 // import "markora/alerts.css";`;
 
-const commentsCode = `import { createEditor } from "markora";
-import { createCommentsExtension, createCommentsPanel } from "markora/comments";
-import "markora/styles.css";
-import "markora/comments.css";
-
-const comments = createCommentsExtension({
-  currentUser: { name: "Ada Lovelace", color: "#2563eb" },
-  overlappingHighlight: "allow", // "allow" | "merge" | "deleteOverlappedHighlight" | "dontCreateNewHighlight"
-  allowInReadOnly: true,
-  mentions: teamDirectory,
-  onThreadsChange: () => {
-    saveThreads(editor.extensions.get(comments).state.serializeThreads());
-  },
-  onMentioned: ({ handles, threadId }) => notifyTeam(handles, threadId),
-  onRequestCreateComment: (selection) => panel.openComposer(selection),
-});
-
-const editor = createEditor({
-  element: editorHost,
-  markdown,
-  editable: false, // Clean read-only reviewing with zero editing visuals
-  attributes: { role: "document", tabindex: "-1" },
-  extensions: [comments],
-});
-
-const panel = createCommentsPanel({
-  editor,
-  comments,
-  container: sidebarHost,
-  mentions: teamDirectory,
-  richBody: true, // Safe inline Markdown + @handle pills (zero innerHTML)
-});
-
-// Optional: sync comments live over Yjs with createYjsCommentsSync(doc, editor, comments) from "markora/collab".`;
-
 const suggestionsCode = `import { createEditor } from "markora";
 import { createSuggestionsExtension, createSuggestionsPanel } from "markora/suggestions";
 import "markora/styles.css";
@@ -351,29 +318,15 @@ api.commands.acceptAll();              // Single atomic undoable transaction
 
 const panel = createSuggestionsPanel({ editor, suggestions, container: sidebarHost });`;
 
-const mentionsCode = `import { createEditor } from "markora";
-import {
-  attachMentionAutocomplete,
-  createMentionsExtension,
-  extractMentionsFromText,
-} from "markora/mentions";
-import "markora/styles.css";
-import "markora/mentions.css";
-
-const mentions = createMentionsExtension({
-  items: async (query) => searchDirectory(query), // Stale async results cancel automatically
-  onMentionClick: ({ handle, item }) => openProfile(handle, item),
-});
-
-const editor = createEditor({
-  element: editorHost,
-  markdown: "Ping @ada for review.",
-  extensions: [mentions],
-});
-
-// Reuse the same autocomplete on any standalone <textarea> or <input>:
-const inputPicker = attachMentionAutocomplete(replyTextarea, { items: searchDirectory });
-const handles = extractMentionsFromText(replyTextarea.value);`;
+function Recipe({ example }: { example: recipes.EditorRecipe }) {
+  return (
+    <>
+      <h3>{example.title}</h3>
+      <p>{example.summary}</p>
+      <CodeBlock code={example.snippet} language="ts" title={example.title} />
+    </>
+  );
+}
 
 const createEditorOptionsType = `type MarkdownEditorDomAttributes = Readonly<Record<string, string>>;
 
@@ -764,6 +717,8 @@ export function ApiPage() {
           {" "}work automatically.
         </p>
         <CodeBlock code={collabCode} language="ts" title="Yjs collaboration with markora/collab" />
+        <Recipe example={recipes.markdownCodec} />
+        <Recipe example={recipes.selectionBookmarks} />
       </section>
 
       <section className="docs-grid docs-grid-two">
@@ -777,6 +732,12 @@ export function ApiPage() {
             <code>markora/slash.css</code> for <code>markora/minimal</code>).
           </p>
           <CodeBlock code={slashCommandsCode} language="ts" title="Slash commands" />
+          <Recipe example={recipes.blockHandles} />
+          <p>
+            The grip moves a whole top-level block. Enable slash commands for the insert button.
+            Custom controls can call <code>openAfterBlock(position)</code> with the offset before the block.
+            Dismissing the menu leaves document history unchanged.
+          </p>
         </article>
         <article className="doc-card">
           <span className="card-kicker">Native callouts</span>
@@ -802,7 +763,20 @@ export function ApiPage() {
           <code>serializeThreads()</code> / <code>loadThreads()</code>. Pair with{" "}
           <code>createYjsCommentsSync()</code> from <code>markora/collab</code> for real-time collaborative sync.
         </p>
-        <CodeBlock code={commentsCode} language="ts" title="Highlights, rich comments, and read-only reviewing" />
+        <Recipe example={recipes.markdownThreads} />
+        <p>
+          Return fresh extensions from <code>configure</code> for each editor. To confirm a file drop,
+          locate the draft with <code>panel.editorAt(target)</code> and verify it is still mounted before uploading.
+          Omit <code>markdown</code> to use plain input fields and lightweight inline rendering.
+        </p>
+        <Recipe example={recipes.commentActions} />
+        <p>
+          Without <code>onMutation</code>, actions update the local editor. For local persistence,
+          save <code>state.serializeThreads()</code> in <code>onThreadsChange</code>.
+          Use <code>canAnnotate</code> to gate all annotations, and <code>canEditMessage</code> or{" "}
+          <code>canDeleteMessage</code> for individual messages. Extension hooks take precedence over panel
+          hooks and stay active when the panel closes.
+        </p>
       </section>
 
       <section className="docs-grid docs-grid-two">
@@ -827,7 +801,7 @@ export function ApiPage() {
             {" "}portable <code>@handle</code> Markdown, ignore emails and scoped packages, and support sync arrays,
             {" "}async search, and custom <code>renderMenu</code> UI.
           </p>
-          <CodeBlock code={mentionsCode} language="ts" title="Editor and standalone input @mentions" />
+          <Recipe example={recipes.mentionProvider} />
         </article>
       </section>
 
